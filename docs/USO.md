@@ -62,11 +62,35 @@ cd .. && git add backend && git commit -m "chore: update backend pointer" && git
 `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:` en minúsculas
 e imperativo ("add", no "added").
 
-## 5. Variables de entorno y Supabase
+## 5. Variables de entorno y arranque
 
-Ver **[SUPABASE.md](SUPABASE.md)**: setup del `.env`, tabla de variables,
-arquitectura (`SupabaseModule`, `SupabaseService`, `GET /health`),
-política de keys, roadmap RLS y troubleshooting.
+```bash
+cp .env.example .env   # y rellena tus valores; .env jamás se commitea
+npm install            # instala dependencias
+npm run start:dev      # arranca en modo watch en http://localhost:3000
+curl http://localhost:3000/health   # debe devolver {"status":"ok",...}
+```
+
+| Variable                    | Obligatoria | Qué es y de dónde sale                                                                  |
+| --------------------------- | ----------- | --------------------------------------------------------------------------------------- |
+| `SUPABASE_URL`              | Sí          | URL del proyecto (`https://<ref>.supabase.co`). Dashboard → Project Settings → Data API |
+| `SUPABASE_ANON_KEY`         | Sí          | Clave pública anon (respeta RLS). Dashboard → API Keys                                  |
+| `SUPABASE_SERVICE_ROLE_KEY` | No (futuro) | Solo servidor, bypass RLS. Solo se añade cuando un caso lo exija                        |
+| `PORT`                      | No (3000)   | Puerto local                                                                            |
+
+`src/config/env.validation.ts` valida todo al arrancar (fail-fast):
+sin URL o key válidas la app no arranca. Para rotar una key: genera la
+nueva en Dashboard → actualiza tu `.env` → avisa al equipo. Las keys
+nunca van en código, PRs ni capturas.
+
+| Script                                 | Uso                       |
+| -------------------------------------- | ------------------------- |
+| `npm run start:dev`                    | Desarrollo con recarga    |
+| `npm run build` + `npm run start:prod` | Compilar y servir `dist/` |
+| `npm test` / `test:e2e` / `test:cov`   | Tests (ver §6)            |
+
+Detalle a fondo (arquitectura, política de keys, RLS, troubleshooting):
+**[SUPABASE.md](SUPABASE.md)**.
 
 ## 6. Tests
 
