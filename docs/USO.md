@@ -60,3 +60,21 @@ cd .. && git add backend && git commit -m "chore: update backend pointer" && git
 
 `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:` en minúsculas
 e imperativo ("add", no "added").
+
+## 5. Variables de entorno y Supabase
+
+```bash
+cp .env.example .env   # y rellena tus valores; .env jamás se commitea
+```
+
+| Variable | Qué es |
+|---|---|
+| `SUPABASE_URL` | URL del proyecto (`https://<ref>.supabase.co`) |
+| `SUPABASE_ANON_KEY` | Clave pública anon: respeta RLS, puede usarse en cliente y servidor |
+| `SUPABASE_SERVICE_ROLE_KEY` | Solo servidor, bypass RLS. Solo se añade cuando un caso lo exija |
+| `PORT` | Puerto local (defecto 3000) |
+
+`src/config/env.validation.ts` valida todo al arrancar (fail-fast).
+Para rotar una key: genera la nueva en Supabase Dashboard → actualiza tu
+`.env` local → avisa al equipo para que actualice el suyo. Las keys nunca
+van en código, ni en PRs, ni en capturas.
