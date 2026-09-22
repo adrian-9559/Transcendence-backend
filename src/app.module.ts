@@ -5,8 +5,8 @@ import { SupabaseModule } from './supabase/supabase.module';
 import { HealthController } from './health/health.controller';
 
 @Module({
-  imports: [SupabaseModule],
-  controllers: [AppController, HealthController],
-  providers: [AppService],
+	imports: [SupabaseModule],
+	controllers: [AppController, HealthController],
+	providers: [AppService],
 })
 export class AppModule {}
