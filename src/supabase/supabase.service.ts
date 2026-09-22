@@ -27,9 +27,13 @@ export class SupabaseService {
    * se usa el endpoint de health de Auth, válido con anon key.
    */
   async ping(): Promise<boolean> {
-    const res = await fetch(`${this.url}/auth/v1/health`, {
-      headers: { apikey: this.anonKey },
-    });
-    return res.ok;
+    try {
+      const res = await fetch(`${this.url}/auth/v1/health`, {
+        headers: { apikey: this.anonKey },
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
   }
 }
