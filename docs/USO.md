@@ -14,7 +14,21 @@ docs propias del backend.
 **No:** código de frontend (va en `Transcendence-frontend`), SQL suelto
 (va en `database/` del padre), secretos (`.env` nunca se commitea).
 
-## 2. Flujo de trabajo
+## 2. Mapa de ramas
+
+| Rama | Propósito | Se mergea a | Protegida |
+|---|---|---|---|
+| `main` | Código estable. El padre solo apunta a commits de aquí | — (destino final) | Sí, solo vía PR desde `develop` |
+| `develop` | Integración: aquí se juntan los apartados antes de liberar | `main` | Sí, solo vía PR |
+| `test` | Infraestructura de tests: config de Jest, `supertest`, `pg-mem`, tests base | `develop` | No (PR recomendado) |
+| `autenticacion` | Login 42, JWT, 2FA **con sus tests** | `develop` | No (PR recomendado) |
+
+Convención para futuros apartados: una rama por tema con nombre en
+minúsculas (`juego`, `chat`, `perfil`…), siempre creada **desde `develop`**,
+nunca desde `main`. Cada rama de apartado incluye sus propios tests:
+no se mergea a `develop` sin tests en verde.
+
+## 3. Flujo de trabajo
 
 Se trabaja siempre desde la copia integrada en el padre
 (`Transcendence/backend`), nunca clonando este repo por separado,
@@ -22,35 +36,27 @@ para no perder la referencia del puntero.
 
 ```bash
 cd Transcendence/backend
-git checkout main && git pull          # partir de un main limpio
-git checkout -b feat/mi-cambio
+git checkout develop && git pull        # partir de un develop actualizado
+git checkout <apartado>                 # test, autenticacion, ...
 # ... editar ...
 git add -A
 git commit -m "feat: descripción en imperativo"
-git push -u origin feat/mi-cambio
+git push
 ```
 
-PR en GitHub contra `Transcendence-backend`, merge a `main`. Tras el merge:
+PR en GitHub del apartado contra `develop` (`Transcendence-backend`).
+Cuando `develop` integra lo previsto, PR de `develop` → `main`.
+Tras cada merge a `main`, alguien actualiza el puntero en el padre:
 
 ```bash
-git checkout main && git pull          # traer el merge
-```
-
-Y alguien actualiza el puntero en el padre (ver guía del padre):
-
-```bash
+git checkout main && git pull          # traer el merge (dentro de backend/)
 cd .. && git add backend && git commit -m "chore: update backend pointer" && git push
 ```
 
 > Sin ese último paso el equipo sigue viendo el backend antiguo aunque tu
 > código ya esté en `main`.
 
-## 3. Convención de commits
+## 4. Convención de commits
 
 `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:` en minúsculas
 e imperativo ("add", no "added").
-
-## 4. Ramas
-
-`main` protegida (solo vía PR). Ramas de trabajo: `feat/*`, `fix/*`.
-Borra la rama tras el merge para mantener el repo limpio.
