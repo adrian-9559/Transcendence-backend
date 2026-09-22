@@ -60,3 +60,42 @@ el primer día. Hasta entonces no hay nada que configurar.
 | La app no arranca: "Variables de entorno inválidas" | Falta `SUPABASE_URL` o `SUPABASE_ANON_KEY` en `.env` | Copia `.env.example` y rellena                               |
 | `GET /health` → 503 local                           | Sin red o key revocada                               | Revisa conexión y que la key siga válida en Dashboard        |
 | `GET /rest/v1/` → 401 "Only service_role"           | La raíz PostgREST exige service_role                 | Normal: el health usa `/auth/v1/health`, válido con anon key |
+
+## 6. Schema-sync (verificación de tablas al arrancar)
+
+Al arrancar, `SchemaSyncService.sync()` (desde `main.ts`, antes del
+`listen`) compara `src/database/table.registry.ts` con
+`information_schema.tables` y actúa según `DB_SYNC`:
+
+| Situación             | Sin `DB_SYNC`   | Con `DB_SYNC=true`       |
+| --------------------- | --------------- | ------------------------ |
+| Sin `SUPABASE_DB_URL` | Omite (warning) | Omite (warning)          |
+| Tabla existe          | Nada            | Nada                     |
+| Tabla falta           | Warning         | Ejecuta su DDL y la crea |
+
+Detalles:
+
+- Conexión SQL directa con el paquete `postgres` (`supabase-js` no
+  ejecuta DDL). Usa el pooler Supavisor (puerto 6543) con
+  `prepare: false` (obligatorio en modo transacción) y una sola
+  conexión (`max: 1`).
+- Sin `SUPABASE_DB_URL` la app arranca igual (solo warning).
+- Con `SUPABASE_DB_URL` pero BD inalcanzable, el arranque falla
+  (fail-fast): suele ser password mal copiada.
+- Todo el DDL del registro lleva `IF NOT EXISTS`: idempotente ante
+  arranques simultáneos (varias réplicas no se pisan).
+
+### Añadir una tabla (3 pasos)
+
+1. Añade `{ name, ddl }` a `TABLES` en `table.registry.ts`
+   (snake_case + `CREATE TABLE IF NOT EXISTS`).
+2. `table.registry.spec.ts` impone la convención automáticamente.
+3. Arranca con `DB_SYNC=true` una vez (o deja que el deploy lo haga).
+
+### Troubleshooting schema-sync
+
+| Síntoma                                 | Causa                       | Solución                                                   |
+| --------------------------------------- | --------------------------- | ---------------------------------------------------------- |
+| `SASL : password authentication failed` | Password mal copiada        | Pégala de Dashboard → Database; si lleva `@#%`, URL-encode |
+| `prepared statement already exists`     | Pooler sin `prepare: false` | No tocar la opción `prepare: false` del servicio           |
+| Crea la tabla pero el health sigue 503  | Son checks distintos        | `/health` mira Auth API, no las tablas: revisa la key      |
