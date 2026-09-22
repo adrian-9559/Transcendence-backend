@@ -1,23 +1,14 @@
-# Transcendence-backend (submódulo, repo privado independiente)
+# Transcendence-backend (privado)
 
-Todo el código del backend vive aquí. Stack aún sin definir: este README solo
-cubre el uso Git correcto del submódulo.
+Todo el código del backend vive aquí: API, juego, chat y autenticación.
+Stack aún sin definir.
 
-## Uso correcto
+Repo independiente pero integrado como submódulo en
+[`Transcendence`](https://github.com/adrian-9559/Transcendence) (padre).
 
-```bash
-# entrar al hijo y trabajar en rama
-cd backend
-git checkout -b feat/mi-cambio
-# ... editar ...
-git add -A && git commit -m "feat: ..." && git push -u origin feat/mi-cambio
-# PR en GitHub contra Transcendence-backend, merge a main
-```
+## Documentación
 
-Después de cada merge, alguien debe actualizar el puntero en el repo padre
-(ver `Transcendence/README.md` §3).
-
-## Prohibido
-
-- No editar código de frontend o SQL suelto aquí.
-- No commitear `.env` ni secretos.
+- **[docs/USO.md](docs/USO.md)** — alcance del repo, flujo de ramas y PRs,
+  convención de commits. Léelo antes de tu primer `commit`.
+- La operativa de submódulos (punteros, clonado) está en la
+  [guía de equipo del padre](https://github.com/adrian-9559/Transcendence/blob/main/docs/GUIA-EQUIPO.md).
