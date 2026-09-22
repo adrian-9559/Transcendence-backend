@@ -9,7 +9,11 @@ Repo independiente pero integrado como submódulo en
 ## Documentación
 
 - **[docs/USO.md](docs/USO.md)** — alcance del repo, mapa de ramas
-  (`main`, `develop`, `test`, `autenticacion`), flujo de PRs, conexión
-  Supabase, tests y convención de commits. Léelo antes de tu primer `commit`.
+  (`main`, `develop`, `test`, `autenticacion`), flujo de PRs y convención
+  de commits. Léelo antes de tu primer `commit`.
+- **[docs/SUPABASE.md](docs/SUPABASE.md)** — conexión, env vars, política
+  de keys y troubleshooting de la base de datos.
+- **[docs/TESTS.md](docs/TESTS.md)** — cómo escribir tus propios tests
+  (plantillas unit/e2e) y checklist pre-merge.
 - La operativa de submódulos (punteros, clonado) está en la
   [guía de equipo del padre](https://github.com/adrian-9559/Transcendence/blob/main/docs/GUIA-EQUIPO.md).
