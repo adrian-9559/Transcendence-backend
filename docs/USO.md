@@ -99,3 +99,9 @@ Reglas:
   directo; mientras todo pase por `supabase-js`, basta con mocks.
 - Toda rama de apartado mergea a `develop` solo con `npm run test:cov`
   en verde.
+
+## 7. Estilo de código
+
+Tabs, no espacios. Lo imponen `.prettierrc` (`useTabs`) y `.editorconfig`;
+`npx prettier --check` y el lint deben pasar antes de cada push.
+Los `.md` quedan con espacios a propósito.
