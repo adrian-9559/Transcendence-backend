@@ -23,6 +23,7 @@ docs propias del backend.
 | `develop`       | Integración: aquí se juntan los apartados antes de liberar                  | `main`            | Sí, solo vía PR                 |
 | `test`          | Infraestructura de tests: config de Jest, `supertest`, `pg-mem`, tests base | `develop`         | No (PR recomendado)             |
 | `autenticacion` | Login 42, JWT, 2FA **con sus tests**                                        | `develop`         | No (PR recomendado)             |
+| `schema-sync`   | Verificación y creación de tablas al arrancar                               | `develop`         | No (PR recomendado)             |
 
 Convención para futuros apartados: una rama por tema con nombre en
 minúsculas (`juego`, `chat`, `perfil`…), siempre creada **desde `develop`**,
