@@ -78,3 +78,24 @@ cp .env.example .env   # y rellena tus valores; .env jamás se commitea
 Para rotar una key: genera la nueva en Supabase Dashboard → actualiza tu
 `.env` local → avisa al equipo para que actualice el suyo. Las keys nunca
 van en código, ni en PRs, ni en capturas.
+
+## 6. Tests
+
+```bash
+npm test          # unitarios (*.spec.ts junto al código)
+npm run test:e2e  # end-to-end (test/*.e2e-spec.ts, app real)
+npm run test:cov  # cobertura; falla bajo el 80% (bloqueante)
+```
+
+Reglas:
+
+- **Unit: prohibida la red.** `SupabaseService` siempre mockeado
+  (`useValue` en el módulo de test o `jest.spyOn(global, 'fetch')`).
+  Ver `supabase.service.spec.ts` y `health.controller.spec.ts`.
+- **E2E: app real con `supertest`.** Los que necesiten Supabase leen el
+  `.env` y se saltan sin credenciales (`describe.skip`), para no acoplar
+  el CI a la nube. Ver `test/health.e2e-spec.ts`.
+- **`pg-mem`** está instalado para cuando haya repositorios con SQL
+  directo; mientras todo pase por `supabase-js`, basta con mocks.
+- Toda rama de apartado mergea a `develop` solo con `npm run test:cov`
+  en verde.

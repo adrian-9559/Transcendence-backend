@@ -7,7 +7,7 @@ export class HealthController {
 
   @Get()
   async check() {
-    const connected = await this.supabase.ping().catch(() => false);
+    const connected = await this.supabase.ping();
     if (!connected) {
       throw new HttpException(
         { status: 'error', supabase: 'unreachable' },
