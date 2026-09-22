@@ -17,12 +17,12 @@ docs propias del backend.
 
 ## 2. Mapa de ramas
 
-| Rama | Propósito | Se mergea a | Protegida |
-|---|---|---|---|
-| `main` | Código estable. El padre solo apunta a commits de aquí | — (destino final) | Sí, solo vía PR desde `develop` |
-| `develop` | Integración: aquí se juntan los apartados antes de liberar | `main` | Sí, solo vía PR |
-| `test` | Infraestructura de tests: config de Jest, `supertest`, `pg-mem`, tests base | `develop` | No (PR recomendado) |
-| `autenticacion` | Login 42, JWT, 2FA **con sus tests** | `develop` | No (PR recomendado) |
+| Rama            | Propósito                                                                   | Se mergea a       | Protegida                       |
+| --------------- | --------------------------------------------------------------------------- | ----------------- | ------------------------------- |
+| `main`          | Código estable. El padre solo apunta a commits de aquí                      | — (destino final) | Sí, solo vía PR desde `develop` |
+| `develop`       | Integración: aquí se juntan los apartados antes de liberar                  | `main`            | Sí, solo vía PR                 |
+| `test`          | Infraestructura de tests: config de Jest, `supertest`, `pg-mem`, tests base | `develop`         | No (PR recomendado)             |
+| `autenticacion` | Login 42, JWT, 2FA **con sus tests**                                        | `develop`         | No (PR recomendado)             |
 
 Convención para futuros apartados: una rama por tema con nombre en
 minúsculas (`juego`, `chat`, `perfil`…), siempre creada **desde `develop`**,

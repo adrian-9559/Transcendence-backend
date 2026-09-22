@@ -10,12 +10,12 @@ Sin tablas aún: el schema llegará en su propia rama.
 cp .env.example .env   # y rellena tus valores; .env jamás se commitea
 ```
 
-| Variable | Qué es |
-|---|---|
-| `SUPABASE_URL` | URL del proyecto (`https://<ref>.supabase.co`) |
-| `SUPABASE_ANON_KEY` | Clave pública anon: respeta RLS, vale en cliente y servidor |
+| Variable                    | Qué es                                                           |
+| --------------------------- | ---------------------------------------------------------------- |
+| `SUPABASE_URL`              | URL del proyecto (`https://<ref>.supabase.co`)                   |
+| `SUPABASE_ANON_KEY`         | Clave pública anon: respeta RLS, vale en cliente y servidor      |
 | `SUPABASE_SERVICE_ROLE_KEY` | Solo servidor, bypass RLS. Solo se añade cuando un caso lo exija |
-| `PORT` | Puerto local (defecto 3000) |
+| `PORT`                      | Puerto local (defecto 3000)                                      |
 
 `src/config/env.validation.ts` valida todo al arrancar (fail-fast):
 si falta la URL o la key, la app no arranca en vez de petar en la
@@ -55,8 +55,8 @@ el primer día. Hasta entonces no hay nada que configurar.
 
 ## 5. Troubleshooting
 
-| Síntoma | Causa | Solución |
-|---|---|---|
-| La app no arranca: "Variables de entorno inválidas" | Falta `SUPABASE_URL` o `SUPABASE_ANON_KEY` en `.env` | Copia `.env.example` y rellena |
-| `GET /health` → 503 local | Sin red o key revocada | Revisa conexión y que la key siga válida en Dashboard |
-| `GET /rest/v1/` → 401 "Only service_role" | La raíz PostgREST exige service_role | Normal: el health usa `/auth/v1/health`, válido con anon key |
+| Síntoma                                             | Causa                                                | Solución                                                     |
+| --------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------ |
+| La app no arranca: "Variables de entorno inválidas" | Falta `SUPABASE_URL` o `SUPABASE_ANON_KEY` en `.env` | Copia `.env.example` y rellena                               |
+| `GET /health` → 503 local                           | Sin red o key revocada                               | Revisa conexión y que la key siga válida en Dashboard        |
+| `GET /rest/v1/` → 401 "Only service_role"           | La raíz PostgREST exige service_role                 | Normal: el health usa `/auth/v1/health`, válido con anon key |
