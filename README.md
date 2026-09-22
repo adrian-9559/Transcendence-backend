@@ -15,5 +15,7 @@ Repo independiente pero integrado como submódulo en
   de keys y troubleshooting de la base de datos.
 - **[docs/TESTS.md](docs/TESTS.md)** — cómo escribir tus propios tests
   (plantillas unit/e2e) y checklist pre-merge.
+- **[docs/SCHEMA-SYNC.md](docs/SCHEMA-SYNC.md)** — herramienta de
+  verificación y creación de tablas al arrancar.
 - La operativa de submódulos (punteros, clonado) está en la
   [guía de equipo del padre](https://github.com/adrian-9559/Transcendence/blob/main/docs/GUIA-EQUIPO.md).
