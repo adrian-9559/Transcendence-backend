@@ -60,3 +60,15 @@ el primer día. Hasta entonces no hay nada que configurar.
 | La app no arranca: "Variables de entorno inválidas" | Falta `SUPABASE_URL` o `SUPABASE_ANON_KEY` en `.env` | Copia `.env.example` y rellena                               |
 | `GET /health` → 503 local                           | Sin red o key revocada                               | Revisa conexión y que la key siga válida en Dashboard        |
 | `GET /rest/v1/` → 401 "Only service_role"           | La raíz PostgREST exige service_role                 | Normal: el health usa `/auth/v1/health`, válido con anon key |
+
+## 6. Schema-sync (verificación de tablas al arrancar)
+
+Ver **[SCHEMA-SYNC.md](SCHEMA-SYNC.md)**: flujo de verificación/creación,
+por qué conexión SQL directa, archivos, cómo añadir una tabla (3 pasos),
+variables (`SUPABASE_DB_URL`, `DB_SYNC`), prueba live realizada, tests
+y troubleshooting.
+
+Resumen: al arrancar, `SchemaSyncService.sync()` compara el registro
+(`table.registry.ts`) con `information_schema`; sin `DB_SYNC` solo
+informa, con `DB_SYNC=true` crea lo que falte (DDL con `IF NOT EXISTS`,
+idempotente).

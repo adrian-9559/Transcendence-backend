@@ -25,4 +25,22 @@ describe('validateEnv', () => {
 		delete rest.SUPABASE_ANON_KEY;
 		expect(() => validateEnv(rest)).toThrow(/SUPABASE_ANON_KEY/);
 	});
+
+	it('defaults DB_SYNC to false and SUPABASE_DB_URL to undefined', () => {
+		const env = validateEnv({ ...valid });
+		expect(env.DB_SYNC).toBe(false);
+		expect(env.SUPABASE_DB_URL).toBeUndefined();
+	});
+
+	it('parses DB_SYNC=true as boolean true', () => {
+		expect(validateEnv({ ...valid, DB_SYNC: 'true' })).toMatchObject({
+			DB_SYNC: true,
+		});
+	});
+
+	it('rejects a SUPABASE_DB_URL without postgresql:// scheme', () => {
+		expect(() =>
+			validateEnv({ ...valid, SUPABASE_DB_URL: 'https://x.supabase.co' }),
+		).toThrow(/SUPABASE_DB_URL/);
+	});
 });
