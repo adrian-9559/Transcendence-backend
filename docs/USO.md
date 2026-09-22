@@ -1,7 +1,8 @@
 # Uso del repositorio backend
 
 Todo el código del backend de Transcendence vive aquí: API, lógica del juego
-en tiempo real, chat y autenticación. Stack aún sin definir.
+en tiempo real, chat y autenticación. Stack: **NestJS 11 + Supabase**
+(Postgres gestionado).
 
 Este repo es un **submódulo** del padre `Transcendence`: GitHub lo versiona
 por separado y el padre solo guarda un puntero a su commit.
@@ -78,6 +79,31 @@ cp .env.example .env   # y rellena tus valores; .env jamás se commitea
 Para rotar una key: genera la nueva en Supabase Dashboard → actualiza tu
 `.env` local → avisa al equipo para que actualice el suyo. Las keys nunca
 van en código, ni en PRs, ni en capturas.
+
+### 5.1 Arquitectura de la conexión
+
+- `src/supabase/supabase.module.ts` — módulo `@Global()`: el cliente está
+  disponible en toda la app sin importar el módulo en cada sitio.
+- `src/supabase/supabase.service.ts` — `SupabaseService` con `client`
+  (`supabase-js`) y `ping()` (health contra `/auth/v1/health`).
+- `src/health/health.controller.ts` — `GET /health` → 200
+  `{ status: 'ok', supabase: 'connected' }` o 503 si no hay conexión.
+
+Para usar la BD en un servicio nuevo, inyecta y listo:
+
+```ts
+constructor(private readonly supabase: SupabaseService) {}
+// this.supabase.client.from('users').select('*')
+```
+
+### 5.2 Política de keys y roadmap RLS
+
+- Hoy solo existe la **anon key**: respeta RLS y vale para cliente y servidor.
+- La **service_role** (bypass RLS) solo se añadirá cuando un caso lo exija
+  (p. ej. tareas admin), vivirá solo en el `.env` del servidor y jamás
+  saldrá de ahí.
+- Aún no hay tablas en el proyecto Supabase `trascendence`: cuando se cree
+  el schema llegará con sus políticas RLS desde el primer día.
 
 ## 6. Tests
 
