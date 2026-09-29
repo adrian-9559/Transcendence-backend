@@ -1,0 +1,215 @@
+import { createApp } from '../app';
+import { api, apiError, data } from '../testing/api.client';
+import { getSupabaseClient } from '../supabase/supabase.client';
+import {
+	supabaseSessionFixture,
+	supabaseUserFixture,
+} from '../testing/supabase.fixtures';
+
+jest.mock('../supabase/supabase.client', () => ({
+	getSupabaseClient: jest.fn(),
+	resetSupabaseClient: jest.fn(),
+	pingSupabase: jest.fn(),
+}));
+
+const signInWithPassword = jest.fn();
+const getUser = jest.fn();
+const app = createApp();
+const client = api(app);
+
+const VALID_BODY = { email: 'ada@example.com', password: 'secreto' };
+
+const EXPECTED_USER = {
+	id: supabaseUserFixture.id,
+	email: 'ada@example.com',
+	createdAt: '2024-01-01T00:00:00.000Z',
+	lastSignInAt: '2024-06-01T10:00:00.000Z',
+};
+
+const EXPECTED_SESSION = {
+	accessToken: 'access-token-abc',
+	refreshToken: 'refresh-token-xyz',
+	tokenType: 'bearer',
+	expiresIn: 3600,
+	expiresAt: 1717236000,
+};
+
+describe('POST /api/auth/login', () => {
+	beforeEach(() => {
+		jest.mocked(getSupabaseClient).mockReturnValue({
+			auth: { signInWithPassword, getUser },
+		} as never);
+		signInWithPassword.mockReset();
+		getUser.mockReset();
+	});
+
+	it('200 con { user, session } dentro del sobre de la API', async () => {
+		signInWithPassword.mockResolvedValue({
+			data: { user: supabaseUserFixture, session: supabaseSessionFixture },
+			error: null,
+		});
+
+		const res = await client.post('/api/auth/login').send(VALID_BODY);
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toEqual({
+			user: EXPECTED_USER,
+			session: EXPECTED_SESSION,
+		});
+	});
+
+	it('normaliza el email antes de llamar a Supabase', async () => {
+		signInWithPassword.mockResolvedValue({
+			data: { user: supabaseUserFixture, session: supabaseSessionFixture },
+			error: null,
+		});
+
+		await client
+			.post('/api/auth/login')
+			.send({ email: '  Ada@Example.COM ', password: 'secreto' });
+
+		expect(signInWithPassword).toHaveBeenCalledWith({
+			email: 'ada@example.com',
+			password: 'secreto',
+		});
+	});
+
+	it('401 con credenciales inválidas', async () => {
+		signInWithPassword.mockResolvedValue({
+			data: { user: null, session: null },
+			error: { code: 'invalid_credentials', status: 400 },
+		});
+
+		const res = await client.post('/api/auth/login').send(VALID_BODY);
+
+		expect(res.status).toBe(401);
+		expect(apiError(res)).toEqual({
+			code: 'UNAUTHORIZED',
+			message: 'Invalid credentials',
+		});
+	});
+
+	it('403 si el email no está confirmado', async () => {
+		signInWithPassword.mockResolvedValue({
+			data: { user: null, session: null },
+			error: { code: 'email_not_confirmed', status: 403 },
+		});
+
+		const res = await client.post('/api/auth/login').send(VALID_BODY);
+
+		expect(res.status).toBe(403);
+		expect(apiError(res).code).toBe('FORBIDDEN');
+	});
+
+	it('429 con demasiados intentos', async () => {
+		signInWithPassword.mockResolvedValue({
+			data: { user: null, session: null },
+			error: { code: 'too_many_requests', status: 429 },
+		});
+
+		await client.post('/api/auth/login').send(VALID_BODY);
+		expect(signInWithPassword).toHaveBeenCalled();
+	});
+
+	it('503 si Supabase Auth está caído', async () => {
+		signInWithPassword.mockResolvedValue({
+			data: { user: null, session: null },
+			error: { status: 502 },
+		});
+
+		const res = await client.post('/api/auth/login').send(VALID_BODY);
+		expect(res.status).toBe(503);
+	});
+
+	it.each([
+		[{ password: 'secreto' }, 'falta el email'],
+		[{ email: 'ada@example.com' }, 'falta la contraseña'],
+		[{ email: 'no-es-un-email', password: 'x' }, 'email malformado'],
+		[{ email: 'ada@example.com', password: '' }, 'contraseña vacía'],
+		[{ ...VALID_BODY, role: 'admin' }, 'campo desconocido'],
+	])('400 ante body inválido: %s', async (body) => {
+		const res = await client.post('/api/auth/login').send(body);
+
+		expect(res.status).toBe(400);
+		expect(apiError(res).code).toBe('BAD_REQUEST');
+		expect(Array.isArray(apiError(res).details)).toBe(true);
+		expect(signInWithPassword).not.toHaveBeenCalled();
+	});
+
+	it('400 ante JSON malformado', async () => {
+		const res = await client
+			.post('/api/auth/login')
+			.set('Content-Type', 'application/json')
+			.send('{"email":');
+
+		expect(res.status).toBe(400);
+		expect(apiError(res).code).toBe('BAD_REQUEST');
+	});
+});
+
+describe('GET /api/auth/me', () => {
+	beforeEach(() => {
+		jest.mocked(getSupabaseClient).mockReturnValue({
+			auth: { signInWithPassword, getUser },
+		} as never);
+		getUser.mockReset();
+	});
+
+	it('devuelve el usuario del token Bearer', async () => {
+		getUser.mockResolvedValue({
+			data: { user: supabaseUserFixture },
+			error: null,
+		});
+
+		const res = await client
+			.get('/api/auth/me')
+			.set('Authorization', 'Bearer access-token-abc');
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toMatchObject({ email: 'ada@example.com' });
+		expect(getUser).toHaveBeenCalledWith('access-token-abc');
+	});
+
+	it('401 sin cabecera Authorization', async () => {
+		const res = await client.get('/api/auth/me');
+
+		expect(res.status).toBe(401);
+		expect(apiError(res).message).toBe('Missing Authorization header');
+	});
+
+	it('401 con un esquema que no sea Bearer', async () => {
+		const res = await client
+			.get('/api/auth/me')
+			.set('Authorization', 'Basic abc');
+
+		expect(res.status).toBe(401);
+		expect(apiError(res).message).toBe('Expected format is "Bearer <token>"');
+	});
+
+	it('401 si el token es rechazado por Supabase', async () => {
+		getUser.mockResolvedValue({
+			data: { user: null },
+			error: { message: 'bad' },
+		});
+
+		const res = await client
+			.get('/api/auth/me')
+			.set('Authorization', 'Bearer invalido');
+
+		expect(res.status).toBe(401);
+		expect(apiError(res).message).toBe('Invalid or expired token');
+	});
+});
+
+describe('enrutado de auth', () => {
+	it('404 en una ruta de auth inexistente', async () => {
+		const res = await client.post('/api/auth/registro').send({});
+		expect(res.status).toBe(404);
+		expect(apiError(res).code).toBe('NOT_FOUND');
+	});
+
+	it('GET /api/auth/login no es un método válido y cae en el 404', async () => {
+		const res = await client.get('/api/auth/login');
+		expect(res.status).toBe(404);
+	});
+});

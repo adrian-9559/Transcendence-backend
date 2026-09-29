@@ -1,29 +1,30 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
-import request from 'supertest';
-import { App } from 'supertest/types';
-import { AppModule } from './../src/app.module';
+import { createApp } from '../src/app';
+import { api, apiError, data } from '../src/testing/api.client';
 
-describe('AppController (e2e)', () => {
-	let app: INestApplication<App>;
+describe('API (e2e)', () => {
+	const client = api(createApp());
 
-	beforeEach(async () => {
-		const moduleFixture: TestingModule = await Test.createTestingModule({
-			imports: [AppModule],
-		}).compile();
+	it('GET / responde 200 con la envoltura de la API', async () => {
+		const res = await client.get('/');
 
-		app = moduleFixture.createNestApplication();
-		await app.init();
+		expect(res.status).toBe(200);
+		expect(data<{ name: string }>(res).name).toBe('Transcendence API');
 	});
 
-	it('/ (GET)', () => {
-		return request(app.getHttpServer())
-			.get('/')
-			.expect(200)
-			.expect('Hello World!');
+	it('GET /no-existe responde 404 con el sobre de error', async () => {
+		const res = await client.get('/no-existe');
+
+		expect(res.status).toBe(404);
+		expect(apiError(res)).toEqual({
+			code: 'NOT_FOUND',
+			message: 'Route not found: GET /no-existe',
+		});
 	});
 
-	afterEach(async () => {
-		await app.close();
+	it('POST /api/auth/login sin body responde 400, no 500', async () => {
+		const res = await client.post('/api/auth/login');
+
+		expect(res.status).toBe(400);
+		expect(apiError(res).code).toBe('BAD_REQUEST');
 	});
 });

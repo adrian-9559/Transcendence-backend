@@ -1,35 +1,33 @@
-import { INestApplication } from '@nestjs/common';
-import { Test, TestingModule } from '@nestjs/testing';
-import { Server } from 'http';
-import request from 'supertest';
-import { AppModule } from '../src/app.module';
+import { createApp } from '../src/app';
+import { api, data } from '../src/testing/api.client';
+import { pingSupabase } from '../src/supabase/supabase.client';
 
-/**
- * Boots the real app. Requires SUPABASE_URL + SUPABASE_ANON_KEY
- * (loaded from .env via dotenv in jest-e2e config). Skipped without
- * credentials so CI without secrets stays green.
- */
-const hasEnv = !!process.env.SUPABASE_URL && !!process.env.SUPABASE_ANON_KEY;
-const describeIf = hasEnv ? describe : describe.skip;
+jest.mock('../src/supabase/supabase.client', () => ({
+	getSupabaseClient: jest.fn(),
+	resetSupabaseClient: jest.fn(),
+	pingSupabase: jest.fn(),
+}));
 
-describeIf('Health (e2e)', () => {
-	let app: INestApplication;
+const client = api(createApp());
 
-	beforeAll(async () => {
-		const moduleFixture: TestingModule = await Test.createTestingModule({
-			imports: [AppModule],
-		}).compile();
-		app = moduleFixture.createNestApplication();
-		await app.init();
+describe('Health (e2e)', () => {
+	beforeEach(() => {
+		jest.mocked(pingSupabase).mockReset();
 	});
 
-	afterAll(async () => {
-		await app.close();
+	it('/health (GET) responde 200 cuando Supabase está accesible', async () => {
+		jest.mocked(pingSupabase).mockResolvedValue(true);
+
+		const res = await client.get('/health');
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toMatchObject({ status: 'ok', supabase: 'connected' });
 	});
 
-	it('/health (GET)', () =>
-		request(app.getHttpServer() as Server)
-			.get('/health')
-			.expect(200)
-			.expect({ status: 'ok', supabase: 'connected' }));
+	it('/health (GET) responde 503 cuando Supabase no responde', async () => {
+		jest.mocked(pingSupabase).mockResolvedValue(false);
+
+		const res = await client.get('/health');
+		expect(res.status).toBe(503);
+	});
 });
