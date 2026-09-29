@@ -6,7 +6,7 @@
 	"private": true,
 	"license": "UNLICENSED",
 	"engines": {
-		"node": ">=20"
+		"node": "24.x"
 	},
 	"overrides": {
 		"multer": "^2.4.0"

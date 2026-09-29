@@ -20,7 +20,7 @@ export const healthRouter = Router();
 /**
  * `GET /health` — liveness: la app está viva. No consulta ninguna
  * dependencia, así que responde 200 aunque Supabase esté caído.
- * Es lo que vigila el health check de Koyeb: con la versión anterior
+ * Es lo que vigila el health check de la plataforma (Render): con la versión anterior
  * (que devolvía 503 sin Supabase), una caída del proveedor provocaba
  * un ciclo de reinicios de instancias.
  */
@@ -35,7 +35,7 @@ healthRouter.get('/', (_req, res) => {
  * `GET /health/ready` — readiness: vida de la API más conectividad con
  * Supabase. Responde 503 si Supabase no contesta. Útil para diagnóstico
  * y para un balanceador que quiera sacar la instancia de rotación, pero
- * no como health check de Koyeb.
+ * no como health check de la plataforma.
  */
 healthRouter.get(
 	'/ready',
