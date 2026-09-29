@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
 const envSchema = z.object({
-	SUPABASE_URL: z.string().url('SUPABASE_URL debe ser una URL válida'),
-	SUPABASE_ANON_KEY: z.string().min(1, 'SUPABASE_ANON_KEY es obligatoria'),
+	SUPABASE_URL: z.string().url('SUPABASE_URL must be a valid URL'),
+	SUPABASE_ANON_KEY: z.string().min(1, 'SUPABASE_ANON_KEY is required'),
 	SUPABASE_DB_URL: z.string().min(1).startsWith('postgresql://').optional(),
 	DB_SYNC: z
 		.string()
@@ -24,7 +24,7 @@ export function validateEnv(source: NodeJS.ProcessEnv = process.env): Env {
 		const details = parsed.error.issues
 			.map((i) => `${i.path.join('.')}: ${i.message}`)
 			.join('; ');
-		throw new Error(`Variables de entorno inválidas: ${details}`);
+		throw new Error(`Invalid environment variables: ${details}`);
 	}
 	return parsed.data;
 }

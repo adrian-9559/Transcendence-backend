@@ -1,17 +1,28 @@
 import 'dotenv/config';
-import { Logger } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
-import { AppModule } from './app.module';
+import { syncSchema } from './database/schema-sync';
 import { validateEnv } from './config/env.validation';
-import { SchemaSyncService } from './database/schema-sync.service';
+import { createApp } from './app';
+import { logger } from './common/logger';
 
-async function bootstrap() {
+async function bootstrap(): Promise<void> {
 	const env = validateEnv(); // fail-fast si falta SUPABASE_URL / SUPABASE_ANON_KEY
-	const app = await NestFactory.create(AppModule);
-	const report = await app.get(SchemaSyncService).sync();
-	new Logger('Bootstrap').log(
+
+	const report = await syncSchema();
+	logger.log(
 		`Schema sync: ${report.checked} checked, ${report.created.length} created`,
 	);
-	await app.listen(env.PORT);
+
+	const app = createApp();
+	const server = app.listen(env.PORT, () => {
+		logger.log(`API listening on http://localhost:${env.PORT}`);
+	});
+
+	const shutdown = (signal: string) => {
+		logger.log(`${signal} received, shutting down the server`);
+		server.close(() => process.exit(0));
+	};
+	process.on('SIGINT', () => shutdown('SIGINT'));
+	process.on('SIGTERM', () => shutdown('SIGTERM'));
 }
+
 void bootstrap();
