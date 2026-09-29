@@ -1,8 +1,8 @@
 # Uso del repositorio backend
 
 Todo el código del backend de Transcendence vive aquí: API, lógica del juego
-en tiempo real, chat y autenticación. Stack: **NestJS 11 + Supabase**
-(Postgres gestionado).
+en tiempo real, chat y autenticación. Stack: **Express 5 + TypeScript +
+Supabase** (Postgres gestionado).
 
 Este repo es un **submódulo** del padre `Transcendence`: GitHub lo versiona
 por separado y el padre solo guarda un puntero a su commit.
@@ -22,7 +22,7 @@ docs propias del backend.
 | `main`          | Código estable. El padre solo apunta a commits de aquí                      | — (destino final) | Sí, solo vía PR desde `develop` |
 | `develop`       | Integración: aquí se juntan los apartados antes de liberar                  | `main`            | Sí, solo vía PR                 |
 | `test`          | Infraestructura de tests: config de Jest, `supertest`, `pg-mem`, tests base | `develop`         | No (PR recomendado)             |
-| `autenticacion` | Login 42, JWT, 2FA **con sus tests**                                        | `develop`         | No (PR recomendado)             |
+| `autenticacion` | Login con Supabase Auth, refresh, 2FA **con sus tests**                      | `develop`         | No (PR recomendado)             |
 | `schema-sync`   | Verificación y creación de tablas al arrancar                               | `develop`         | No (PR recomendado)             |
 
 Convención para futuros apartados: una rama por tema con nombre en
@@ -78,6 +78,8 @@ curl http://localhost:3000/health   # debe devolver {"status":"ok",...}
 | `SUPABASE_ANON_KEY`         | Sí          | Clave pública anon (respeta RLS). Dashboard → API Keys                                  |
 | `SUPABASE_SERVICE_ROLE_KEY` | No (futuro) | Solo servidor, bypass RLS. Solo se añade cuando un caso lo exija                        |
 | `PORT`                      | No (3000)   | Puerto local                                                                            |
+| `TEST_USER_EMAIL`           | No          | Solo tests: email de un usuario de prueba para el e2e de login                        |
+| `TEST_USER_PASSWORD`        | No          | Solo tests: contraseña de ese usuario (nunca se commitea)                              |
 
 `src/config/env.validation.ts` valida todo al arrancar (fail-fast):
 sin URL o key válidas la app no arranca. Para rotar una key: genera la
@@ -86,12 +88,13 @@ nunca van en código, PRs ni capturas.
 
 | Script                                 | Uso                       |
 | -------------------------------------- | ------------------------- |
-| `npm run start:dev`                    | Desarrollo con recarga    |
-| `npm run build` + `npm run start:prod` | Compilar y servir `dist/` |
+| `npm run start:dev`                    | Desarrollo con recarga (`tsx watch`) |
+| `npm run build` + `npm run start:prod` | Compilar con `tsc` y servir `dist/` |
 | `npm test` / `test:e2e` / `test:cov`   | Tests (ver §6)            |
 
-Detalle a fondo (arquitectura, política de keys, RLS, troubleshooting):
-**[SUPABASE.md](SUPABASE.md)**.
+El contrato HTTP (envoltura `{ success, data, error }`, rutas y códigos
+de error) está en **[API.md](API.md)**. Detalle a fondo de la base de
+datos (política de keys, RLS, troubleshooting): **[SUPABASE.md](SUPABASE.md)**.
 
 ## 6. Tests
 

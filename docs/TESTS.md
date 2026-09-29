@@ -1,9 +1,10 @@
 # Tests — cómo escribir los tuyos
 
-Infraestructura: Jest 30 + ts-jest + `@nestjs/testing` + `supertest` +
-`pg-mem` (reservado para SQL directo). Umbral de cobertura **80%
-bloqueante** en branches/functions/lines/statements (`test:cov` falla
-por debajo; `src/main.ts` y `*.module.ts` excluidos por convención Nest).
+Infraestructura: Jest 30 + ts-jest + `supertest` + `pg-mem` (reservado
+para SQL directo). Umbral de cobertura **80% bloqueante** en
+branches/functions/lines/statements (`test:cov` falla por debajo;
+`src/main.ts` y `src/testing/` quedan excluidos por ser arranque y
+utilidades de test).
 
 ```bash
 npm test            # unitarios (*.spec.ts junto al código)
@@ -19,9 +20,59 @@ npx jest -t "ping"  # solo tests cuyo nombre coincida
 - `src/**/*.spec.ts` — unitarios, **junto al archivo que prueban**.
 - `test/*.e2e-spec.ts` — end-to-end contra la app real.
 
-## 2. Unit de función pura
+## 2. Tester una ruta (supertest tipado)
 
-Sin dependencias externas: casos válido/inválido. Ejemplo real:
+No llames a `request(app)` a pelo: su `res.body` es `any` y eslint lo
+marca. Usa el cliente de `src/testing/api.client.ts`, que devuelve la
+envoltura tipada y te da `data()` y `apiError()` para leer cada mitad
+sin castear.
+
+```ts
+import { createApp } from '../app';
+import { api, apiError, data } from '../testing/api.client';
+
+const client = api(createApp());
+
+it('200 con la sesión', async () => {
+	const res = await client
+		.post('/api/auth/login')
+		.send({ email: 'ada@example.com', password: 'secreto' });
+
+	expect(res.status).toBe(200);
+	expect(data<LoginResponse>(res).session.accessToken).toEqual(expect.any(String));
+});
+
+it('401 genérico sin filtrar si el email existe', async () => {
+	const res = await client.post('/api/auth/login').send({ email, password: 'mala' });
+
+	expect(res.status).toBe(401);
+	expect(apiError(res)).toEqual({
+		code: 'UNAUTHORIZED',
+		message: 'Invalid credentials',
+	});
+});
+```
+
+Mockea el módulo entero, no el método suelto: así el test no abre red.
+
+```ts
+jest.mock('../supabase/supabase.client', () => ({
+	getSupabaseClient: jest.fn(),
+	resetSupabaseClient: jest.fn(),
+	pingSupabase: jest.fn(),
+}));
+
+jest.mocked(getSupabaseClient).mockReturnValue({
+	auth: { signInWithPassword, getUser },
+} as never);
+```
+
+Los doubles de Supabase Auth (usuario y sesión) están en
+`src/testing/supabase.fixtures.ts`.
+
+## 3. Unit de función pura
+
+Sin dependencias externas: casos válido/inálido. Ejemplo real:
 `src/config/env.validation.spec.ts`.
 
 ```ts
@@ -32,137 +83,85 @@ describe('validateEnv', () => {
 		expect(
 			validateEnv({
 				SUPABASE_URL: 'https://test.supabase.co',
-				SUPABASE_ANON_KEY: 'test-key',
-				PORT: '3000',
+				SUPABASE_ANON_KEY: 'k',
 			}),
 		).toMatchObject({ PORT: 3000 });
 	});
-
-	it('rejects an invalid SUPABASE_URL', () => {
-		expect(() =>
-			validateEnv({ SUPABASE_URL: 'not-a-url', SUPABASE_ANON_KEY: 'k' }),
-		).toThrow(/SUPABASE_URL/);
-	});
 });
 ```
 
-## 3. Unit de servicio con dependencia externa
+## 4. Unit de servicio con dependencia externa
 
 **Prohibida la red.** Env dummy + `fetch` mockeado. Ejemplo real:
-`src/supabase/supabase.service.spec.ts`.
+`src/supabase/supabase.client.spec.ts`.
 
 ```ts
-import { SupabaseService } from './supabase.service';
-
-describe('SupabaseService', () => {
-	const OLD_ENV = process.env;
-
-	beforeEach(() => {
-		process.env = {
-			...OLD_ENV,
-			SUPABASE_URL: 'https://test.supabase.co',
-			SUPABASE_ANON_KEY: 'test-key',
-		};
-	});
-
-	afterEach(() => jest.restoreAllMocks());
-	afterAll(() => {
-		process.env = OLD_ENV;
-	});
-
-	it('ping() returns true on HTTP 200', async () => {
-		jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true } as Response);
-		await expect(new SupabaseService().ping()).resolves.toBe(true);
-	});
-
-	it('ping() returns false on network failure', async () => {
+describe('pingSupabase', () => {
+	it('returns false on a network failure', async () => {
 		jest.spyOn(global, 'fetch').mockRejectedValue(new Error('down'));
-		await expect(new SupabaseService().ping()).resolves.toBe(false);
+		await expect(pingSupabase()).resolves.toBe(false);
+	});
+
+	it('returns false when the env is invalid', async () => {
+		process.env.SUPABASE_URL = 'no-es-una-url';
+		await expect(pingSupabase()).resolves.toBe(false);
 	});
 });
 ```
 
-Claves: el constructor usa el env dummy (nunca el `.env` real),
-`createClient()` no hace red al construirse, y cada test restaura
-los mocks para no contaminar a los demás.
+Claves: el constructor usa el env dummy (nunca el `.env` real) y cada
+test restaura los mocks (`resetSupabaseClient()`, `jest.restoreAllMocks()`)
+para no contaminar a los demás.
 
-## 4. Unit de controlador
+## 5. Unit de middleware
 
-Se mockea el servicio con `useValue` en el módulo de test. Ejemplo
-real: `src/health/health.controller.spec.ts`.
+Los middlewares se prueban con dobles de `req`/`res` y un `next` spy.
+`src/testing/express.fixtures.ts` da un `res` con `status()` encadenable,
+que es como lo usa `sendOk`.
 
 ```ts
-import { Test, TestingModule } from '@nestjs/testing';
-import { HealthController } from './health.controller';
-import { SupabaseService } from '../supabase/supabase.service';
+const spy = jest.fn<(err?: unknown) => void>();
+requireAuth()(fakeReq({ authorization: 'Bearer abc' }), fakeRes(), spy);
+await new Promise(process.nextTick);
 
-describe('HealthController', () => {
-	let controller: HealthController;
-	const ping = jest.fn();
-
-	beforeEach(async () => {
-		const module: TestingModule = await Test.createTestingModule({
-			controllers: [HealthController],
-			providers: [{ provide: SupabaseService, useValue: { ping } }],
-		}).compile();
-		controller = module.get<HealthController>(HealthController);
-		ping.mockReset();
-	});
-
-	it('returns ok when supabase is reachable', async () => {
-		ping.mockResolvedValue(true);
-		await expect(controller.check()).resolves.toEqual({
-			status: 'ok',
-			supabase: 'connected',
-		});
-	});
-});
+expect((spy.mock.calls[0]?.[0] as ApiError).status).toBe(401);
 ```
 
-## 5. E2E con app real
+## 6. E2E con app real
 
-`supertest` contra la app levantada en memoria. Los que necesiten
-Supabase leen el `.env` y **se saltan sin credenciales**
-(`describe.skip`) para no acoplar el CI a la nube. Ejemplo real:
-`test/health.e2e-spec.ts`.
+`supertest` contra `createApp()` en memoria. Los que necesiten Supabase
+leen el `.env` y **se saltan sin credenciales** (`describe.skip`) para no
+acoplar el CI a la nube. Ejemplo real: `test/health.e2e-spec.ts`.
 
 ```ts
-import { INestApplication } from '@nestjs/common';
-import { Test, TestingModule } from '@nestjs/testing';
-import { Server } from 'http';
-import request from 'supertest';
-import { AppModule } from '../src/app.module';
+const email = process.env.TEST_USER_EMAIL;
+const password = process.env.TEST_USER_PASSWORD;
+const describeIf = email && password ? describe : describe.skip;
 
-const hasEnv = !!process.env.SUPABASE_URL && !!process.env.SUPABASE_ANON_KEY;
-const describeIf = hasEnv ? describe : describe.skip;
+describeIf('Auth (e2e)', () => {
+	const client = api(createApp());
 
-describeIf('Health (e2e)', () => {
-	let app: INestApplication;
-
-	beforeAll(async () => {
-		const moduleFixture: TestingModule = await Test.createTestingModule({
-			imports: [AppModule],
-		}).compile();
-		app = moduleFixture.createNestApplication();
-		await app.init();
+	it('acepta credenciales válidas', async () => {
+		const res = await client.post('/api/auth/login').send({ email, password });
+		expect(res.status).toBe(200);
 	});
-
-	afterAll(async () => {
-		await app.close();
-	});
-
-	it('/health (GET)', () =>
-		request(app.getHttpServer() as Server)
-			.get('/health')
-			.expect(200)
-			.expect({ status: 'ok', supabase: 'connected' }));
 });
 ```
 
-## 6. Checklist pre-merge
+Para activarlo en local, crea un usuario en Supabase Dashboard →
+Authentication y pon en tu `.env`:
+
+```
+TEST_USER_EMAIL=ada@example.com
+TEST_USER_PASSWORD=una-contrasena-de-prueba
+```
+
+Nunca commitees esas credenciales.
+
+## 7. Checklist pre-merge
 
 1. `npx prettier --check "src/**/*.ts" "test/**/*.ts"` en verde (tabs).
-2. `npx eslint "{src,apps,libs,test}/**/*.ts"` sin errores.
+2. `npm run lint` sin errores.
 3. `npm run test:cov` en verde (≥80%).
 4. `npm run test:e2e` en verde.
 5. Toda rama de apartado mergea a `develop` solo con el punto 3 en verde.

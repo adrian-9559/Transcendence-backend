@@ -7,7 +7,7 @@ servidor, antes de escuchar peticiones.
 ## 1. Qué hace (flujo)
 
 ```
-arranque → validateEnv() → SchemaSyncService.sync() → app.listen()
+arranque → validateEnv() → syncSchema() → app.listen()
                                   │
               ┌───────────────────┼───────────────────┐
               │                   │                   │
@@ -36,9 +36,8 @@ usa el paquete `postgres` contra el pooler Supavisor (puerto 6543) con
 | Archivo                               | Rol                                                       |
 | ------------------------------------- | --------------------------------------------------------- |
 | `src/database/table.registry.ts`      | Fuente de verdad: `TABLES: TableDefinition[]` (hoy vacío) |
-| `src/database/schema-sync.service.ts` | Lógica de verificación/creación + reporte                 |
-| `src/database/database.module.ts`     | Módulo Nest que expone el servicio                        |
-| `src/main.ts`                         | Invoca `sync()` antes del `listen` y loguea el reporte    |
+| `src/database/schema-sync.ts`         | Lógica de verificación/creación + reporte                 |
+| `src/main.ts`                         | Invoca `syncSchema()` antes del `listen` y loguea el reporte |
 
 ## 4. Añadir una tabla (3 pasos)
 
@@ -88,7 +87,7 @@ Probado contra el proyecto real `trascendence`:
 
 - `table.registry.spec.ts` — impone la convención del registro
   (pasa en vacío y protege las tablas futuras).
-- `schema-sync.service.spec.ts` — módulo `postgres` mockeado:
+- `schema-sync.spec.ts` — módulo `postgres` mockeado:
   sin tablas (no conecta), tabla existe, falta sin flag (warning),
   falta con flag (crea), fallo de conexión (propaga, fail-fast).
 - Sin red en unitarios; el live solo se prueba manualmente como en §6.
