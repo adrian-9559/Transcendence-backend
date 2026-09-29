@@ -1,11 +1,43 @@
-# API — contrato HTTP
+# API — catálogo de rutas
 
-Base: `http://localhost:3000`. Formato JSON.
+Referencia de las rutas del backend, qué sirve cada una y qué datos
+admite. Base local: `http://localhost:3000` · Producción:
+<https://transcendence-backend-6pzf.onrender.com>
 
-## 1. Envoltura de respuesta
+Formato de todo el tráfico: **JSON UTF-8**.
 
-Toda respuesta (éxito o error) tiene las mismas tres claves, para que
-el cliente nunca tenga que adivinar la forma:
+---
+
+## 1. Resumen
+
+| # | Método | Ruta              | Auth    | Para qué sirve                              |
+| - | ------ | ----------------- | ------- | ------------------------------------------- |
+| 1 | `GET`  | `/`               | —       | Identidad y versión de la API               |
+| 2 | `GET`  | `/health`         | —       | Liveness: ¿sigue viva la app?               |
+| 3 | `GET`  | `/health/ready`   | —       | Readiness: ¿responde Supabase?               |
+| 4 | `POST` | `/api/auth/login` | —       | Autenticar y obtener sesión                  |
+| 5 | `GET`  | `/api/auth/me`    | Bearer  | Perfil del portador del token                |
+
+Lo que cuelgue de `/api` es el contrato versionado del producto. `/` y
+`/health` son operativos y quedan fuera de ese contrato.
+
+**Ninguna ruta acepta hoy parámetros de query ni de ruta.** Los datos de
+entrada solo entran por `body` (JSON) y por cabeceras.
+
+### Requisitos comunes a todas
+
+| Requisito | Valor | Por qué |
+| --------- | ----- | ------- |
+| `Content-Type` | `application/json` | Obligatorio en las rutas con body. Sin él el body no se parsea y el validación falla con 400 `BAD_REQUEST` |
+| Tamaño de body | ≤ 100 KB | `express.json({ limit: '100kb' })`; por encima, 400 |
+| Origen (CORS) | Cabecera `Origin` | Solo se responde si está en `CORS_ORIGIN`; si la variable está vacía, se permite cualquiera |
+| TLS | Obligatorio en producción | Render lo termina; el cliente usa `https://` |
+
+---
+
+## 2. Envoltura de respuesta
+
+Toda respuesta, éxito o error, tiene las mismas tres claves:
 
 ```jsonc
 // éxito
@@ -15,51 +47,155 @@ el cliente nunca tenga que adivinar la forma:
 {
   "success": false,
   "data": null,
-  "error": { "code": "UNAUTHORIZED", "message": "Invalid credentials", "details": [] }
+  "error": { "code": "UNAUTHORIZED", "message": "Invalid credentials" }
 }
 ```
 
-`code` es estable y programable; `message` es para humanos y puede
-cambiar. `details` solo aparece en errores de validación (400) y lista
-`{ field, message }` por campo.
+- `code` — estable y programable. Es lo que debe consumir el cliente.
+- `message` — para humanos; puede cambiar sin romper nada.
+- `error.details` — solo en errores de validación (400). Lista
+  `{ field, message }`, uno por dato que no cuadra.
 
-> **Convención:** todo texto que sale del servidor hacia el cliente va en
-> inglés (mensajes de error, validaciones y logs). Los comentarios del
-> código y esta documentación siguen en español. `code` nunca se
-> traduce: es un identificador para el cliente.
+> **Convención:** todo texto que sale del servidor va en inglés
+> (errores, validaciones y logs). Los `code` y los nombres de campo
+> **no** se traducen: son identificadores de contrato.
 
-| `code`               | Status | Cuándo                                        |
-| -------------------- | ------ | ---------------------------------------------- |
-| `BAD_REQUEST`        | 400    | Body/query inválido o JSON malformado         |
-| `UNAUTHORIZED`       | 401    | Credenciales o token inválidos/vencidos       |
-| `FORBIDDEN`          | 403    | Identidad válida pero sin permiso             |
-| `NOT_FOUND`          | 404    | Ruta inexistente                              |
-| `TOO_MANY_REQUESTS`  | 429    | Rate limit (login)                            |
-| `INTERNAL_ERROR`     | 500    | Fallo nuestro; nunca se filtra el detalle     |
-| `SERVICE_UNAVAILABLE`| 503    | Supabase no responde                          |
+### Códigos de error
 
-## 2. Rutas
+| `code`                | Status | Cuándo                                          |
+| --------------------- | ------ | ----------------------------------------------- |
+| `BAD_REQUEST`         | 400    | Body inválido, campo que falta o JSON malformado |
+| `UNAUTHORIZED`        | 401    | Credenciales o token inválidos/vencidos          |
+| `FORBIDDEN`           | 403    | Identidad válida pero sin permiso                |
+| `NOT_FOUND`           | 404    | Ruta o método inexistente                        |
+| `PAYLOAD_TOO_LARGE`   | 413    | Body por encima del límite de 100 KB             |
+| `TOO_MANY_REQUESTS`   | 429    | Rate limit (login)                               |
+| `INTERNAL_ERROR`      | 500    | Fallo del servidor; no se filtra el detalle      |
+| `SERVICE_UNAVAILABLE` | 503    | Supabase no responde                             |
 
-| Método | Ruta             | Auth | Descripción                            |
-| ------ | ---------------- | ---- | -------------------------------------- |
-| `GET`  | `/`              | —    | Identidad y versión de la API          |
-| `GET`  | `/health`        | —    | Liveness: la app está viva (sin dependencias) |
-| `GET`  | `/health/ready`  | —    | Readiness: vida de la API + conectividad Supabase |
-| `POST` | `/api/auth/login`| —    | Login con email y contraseña           |
-| `GET`  | `/api/auth/me`   | Bearer| Perfil del portador del token          |
+---
 
-Lo que cuelgue de `/api` es el contrato versionado; lo que no, no.
+## 3. `GET /`
 
-## 3. `POST /api/auth/login`
+Identidad y versión del servicio. Útil para comprobar a qué entorno
+apunta el cliente.
 
-Autentica contra Supabase Auth. El email se normaliza (recorta
-espacios y pasa a minúsculas) antes de validarse.
+**Admite:** nada. Sin body, sin cabeceras obligatorias, sin query.
+
+**Devuelve** (200):
+
+```json
+{
+  "success": true,
+  "data": { "name": "Transcendence API", "version": "0.0.1", "docs": "/api" },
+  "error": null
+}
+```
+
+| Campo de `data` | Tipo   | Significado                     |
+| --------------- | ------ | ------------------------------- |
+| `name`          | string | Nombre del servicio             |
+| `version`       | string | Versión del `package.json`      |
+| `docs`          | string | Ruta base del contrato versionado |
+
+```bash
+curl https://transcendence-backend-6pzf.onrender.com/
+```
+
+**Errores:** ninguno propio. Si la ruta no existiera, 404 `NOT_FOUND`.
+
+---
+
+## 4. `GET /health`
+
+**Liveness.** Responde 200 en cuanto el proceso levanta. No consulta
+ninguna dependencia, así que da 200 aunque Supabase esté caído.
+
+Es la ruta que vigila el health check de la plataforma de despliegue.
+Por eso **no** debe usarse `/health/ready` para eso: si el proveedor cae,
+el orquestador reiniciaría instancias que están perfectamente sanas.
+
+**Admite:** nada.
+
+**Devuelve** (200):
+
+```json
+{ "success": true, "data": { "status": "ok", "uptime": 160 }, "error": null }
+```
+
+| Campo de `data` | Tipo   | Significado                          |
+| --------------- | ------ | ------------------------------------ |
+| `status`        | `"ok"` | Siempre `ok` si responde            |
+| `uptime`        | number | Segundos desde el arranque, redondeados |
+
+```bash
+curl https://transcendence-backend-6pzf.onrender.com/health
+```
+
+**Errores:** ninguno. Siempre 200 mientras el proceso esté vivo.
+
+---
+
+## 5. `GET /health/ready`
+
+**Readiness.** Liveness más una comprobación real de conectividad con
+Supabase (llama a su endpoint de salud de Auth).
+
+Sirve para diagnóstico y para un balanceador que quiera sacar la
+instancia de rotación. **No** como health check de despliegue.
+
+**Admite:** nada.
+
+**Devuelve** (200):
+
+```json
+{
+  "success": true,
+  "data": { "status": "ok", "supabase": "connected", "uptime": 161 },
+  "error": null
+}
+```
+
+| Campo de `data` | Tipo             | Significado                  |
+| --------------- | ---------------- | ---------------------------- |
+| `status`        | `"ok"`           | Siempre `ok` si responde    |
+| `supabase`      | `"connected"`    | El proveedor respondió 200  |
+| `uptime`        | number           | Segundos desde el arranque   |
+
+**Errores:**
+
+| Status | `code`                | Causa                              |
+| ------ | --------------------- | ---------------------------------- |
+| 503    | `SERVICE_UNAVAILABLE` | Sin red, key revocada o Supabase caído |
+
+```bash
+curl https://transcendence-backend-6pzf.onrender.com/health/ready
+```
+
+---
+
+## 6. `POST /api/auth/login`
+
+Autentica contra Supabase Auth con email y contraseña, y devuelve la
+sesión. Es la única vía de entrada al resto de la API autenticada.
+
+**Admite — body (JSON), ambos campos obligatorios:**
+
+| Campo      | Tipo   | Restricciones                                          | Obligatorio |
+| ---------- | ------ | ------------------------------------------------------ | ----------- |
+| `email`    | string | Formato de email válido. Se normaliza antes: recorta espacios y pasa a minúsculas, así que `"  Ada@Example.COM "` funciona | Sí |
+| `password` | string | 1 a 200 caracteres                                     | Sí |
+
+El objeto es **estricto**: cualquier clave adicional (por ejemplo
+`role: "admin"`) provoca 400 en lugar de ignorarse.
 
 ```bash
 curl -X POST http://localhost:3000/api/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"email":"ada@example.com","password":"secreto"}'
 ```
+
+**Devuelve** (200):
 
 ```json
 {
@@ -83,58 +219,192 @@ curl -X POST http://localhost:3000/api/auth/login \
 }
 ```
 
-`user` es el **modelo público** (`src/models/user.model.ts`): nunca
-incluye metadata de Supabase Auth. `accessToken` caduca en
-`expiresIn` segundos; el cliente debe refrescarlo con el
-`refreshToken` (endpoint pendiente).
+### `data.user` — modelo público de usuario
 
-### Errores
+Definido en `src/models/user.model.ts`.
 
-| Status | `code`                | Causa                                        |
-| ------ | --------------------- | -------------------------------------------- |
-| 400    | `BAD_REQUEST`         | Falta un campo, email mal formado, campo extra |
-| 401    | `UNAUTHORIZED`        | Credenciales incorrectas, email inexistente  |
-| 403    | `FORBIDDEN`           | Email sin confirmar                          |
-| 429    | `TOO_MANY_REQUESTS`   | Demasiados intentos                          |
-| 503    | `SERVICE_UNAVAILABLE` | Supabase Auth caído                          |
+| Campo          | Tipo              | Significado                                            |
+| -------------- | ----------------- | ------------------------------------------------------ |
+| `id`           | string (UUID)     | Identificador del usuario en Supabase                  |
+| `email`        | string            | Email; cadena vacía en usuarios de teléfono            |
+| `createdAt`    | string (ISO 8601) | Fecha de alta                                           |
+| `lastSignInAt` | string \| null    | Último acceso; `null` si nunca ha entrado              |
 
-**El 401 es siempre el mismo**, exista o no el email: responder distinto
-permitiría enumerar cuentas. El código real de Supabase solo se registra
-en el log del servidor.
+Este objeto **nunca** incluye metadata de Supabase Auth
+(`app_metadata`, `factors`, …): es dato sensible del proveedor y no
+sale del servidor. Hay un test que lo garantiza.
 
-## 4. `GET /api/auth/me`
+### `data.session` — sesión
 
-Devuelve el modelo público del portador del token. El token se valida
-contra el servidor de Auth, no solo por firma, así que un token
-caducado o revocado se rechaza.
+Definida en `src/models/session.model.ts`.
+
+| Campo          | Tipo   | Significado                                                |
+| -------------- | ------ | ---------------------------------------------------------- |
+| `accessToken`  | string | JWT de acceso. Viajar en `Authorization: Bearer <token>`     |
+| `refreshToken` | string | Para renovar la sesión. No guardarlo sin cifrar             |
+| `tokenType`    | string | Normalmente `bearer`                                        |
+| `expiresIn`    | number | Segundos de validez del `accessToken`                       |
+| `expiresAt`    | number | Unix timestamp (segundos) de caducidad                       |
+
+`accessToken` caduca en `expiresIn` segundos. **El endpoint de refresco
+todavía no existe**: de momento, si caduca, hay que volver a hacer
+login.
+
+**Errores:**
+
+| Status | `code`                | Causa                                             |
+| ------ | --------------------- | ------------------------------------------------- |
+| 400    | `BAD_REQUEST`         | Falta un campo, email mal formado, clave extra     |
+| 401    | `UNAUTHORIZED`        | Credenciales incorrectas o email inexistente      |
+| 403    | `FORBIDDEN`           | Email registrado pero sin confirmar               |
+| 429    | `TOO_MANY_REQUESTS`   | Rate limit de Supabase; reintentar más tarde      |
+| 503    | `SERVICE_UNAVAILABLE` | Supabase Auth caído                               |
+
+> **El 401 es siempre idéntico** exista o no el email. Responder distinto
+> según el caso permitiría enumerar cuentas registradas. El código real
+> que devuelve Supabase solo se escribe en el log del servidor.
+
+Ejemplo de 400 con detalle por campo:
+
+```json
+{
+  "success": false,
+  "data": null,
+  "error": {
+    "code": "BAD_REQUEST",
+    "message": "Invalid request data",
+    "details": [
+      { "field": "email", "message": "Email is not a valid email address" },
+      { "field": "password", "message": "Password is required" }
+    ]
+  }
+}
+```
+
+---
+
+## 7. `GET /api/auth/me`
+
+Perfil del portador del token. Sirve para que el cliente valide su
+`accessToken` al arrancar la sesión y sepa con quién está.
+
+El token se valida **contra el servidor de Auth**, no solo por firma, así
+que un token caducado, falsificado o revocado se rechaza.
+
+**Admite:** ninguna cabecera aparte de la de autenticación.
+
+| Cabecera                        | Formato                        | Obligatoria |
+| ------------------------------- | ------------------------------ | ----------- |
+| `Authorization`                 | `Bearer <accessToken>`         | Sí |
+
+El esquema es `Bearer` (admite `bearer` en minúscula). Cualquier otro
+esquema, o token vacío, se rechaza.
+
+**Devuelve** (200) — el mismo `data.user` del login:
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "email": "ada@example.com",
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "lastSignInAt": "2024-06-01T10:00:00.000Z"
+  },
+  "error": null
+}
+```
 
 ```bash
 curl http://localhost:3000/api/auth/me \
   -H "Authorization: Bearer $ACCESS_TOKEN"
 ```
 
-Sin cabecera o con un esquema distinto de `Bearer` → 401.
+**Errores:**
 
-## 5. Modelos
+| Status | `code`         | `message`                          | Causa                              |
+| ------ | -------------- | ---------------------------------- | ---------------------------------- |
+| 401    | `UNAUTHORIZED` | `Missing Authorization header`     | No se envió la cabecera             |
+| 401    | `UNAUTHORIZED` | `Expected format is "Bearer <token>"` | Esquema distinto de `Bearer`    |
+| 401    | `UNAUTHORIZED` | `Invalid or expired token`         | Token caducado, revocado o falso   |
 
-Viven en `src/models/` y son la fuente de verdad del contrato:
+---
 
-| Archivo              | Qué define                                       |
-| -------------------- | ------------------------------------------------ |
-| `user.model.ts`      | `userSchema` / `User` — perfil público           |
-| `session.model.ts`   | `sessionSchema` / `Session` — tokens y caducidad |
-| `auth.model.ts`      | `loginRequestSchema` / `LoginRequest` / `LoginResponse` |
+## 8. Comportamiento transversal
 
-Cada esquema es Zod: valida a la vez. `z.infer` genera el tipo, así que
-el tipo y la validación no pueden desincronizarse. Para añadir un campo
-al perfil se toca el modelo, no el controlador.
+### 404
 
-## 6. Añadir un endpoint
+Cualquier ruta o método no registrado devuelve 404 con el detalle de
+qué se pidió:
 
-1. Modelo en `src/models/` (esquema Zod + tipo).
-2. Lógica en `src/<dominio>/<dominio>.service.ts`; lanza `ApiError` con
-   un código de la tabla de §1.
-3. Ruta en `src/<dominio>/<dominio>.routes.ts`: valida con
-   `parseOrThrow`, responde con `sendOk`.
-4. Montea el router en `src/routes.ts` bajo `/api`.
-5. Test en `<dominio>.routes.spec.ts` con el cliente de `src/testing/`.
+```json
+{
+  "success": false,
+  "data": null,
+  "error": { "code": "NOT_FOUND", "message": "Route not found: GET /no-existe" }
+}
+```
+
+### Límite de body
+
+Los bodies de más de 100 KB se rechazan **antes de llegar a cualquier
+handler**, con 413 `PAYLOAD_TOO_LARGE`:
+
+```json
+{
+  "success": false,
+  "data": null,
+  "error": { "code": "PAYLOAD_TOO_LARGE", "message": "Request body is too large (limit 100kb)" }
+}
+```
+
+Un body que sí cabe pero con el JSON roto devuelve 400 `BAD_REQUEST`
+con `message: "Malformed JSON"`.
+
+### CORS
+
+El origen se valida contra la variable `CORS_ORIGIN` (lista separada por
+comas; se normalizan espacios y barras finales). Si la variable **no
+está definida o está vacía**, se responde con
+`Access-Control-Allow-Origin: *` — así funciona en desarrollo, y en
+producción hay que fijarla al dominio del frontend.
+
+### Cierre ordenado
+
+El proceso atiende `SIGTERM` y `SIGINT`: deja de aceptar conexiones y
+espera a que terminen las peticiones en vuelo antes de salir. Es lo que
+permite despliegues sin cortes.
+
+---
+
+## 9. Modelos
+
+Viven en `src/models/` y son la fuente de verdad del contrato. Cada uno
+es un esquema Zod que valida y genera su tipo a la vez (`z.infer`), así
+que tipo y validación no pueden desincronizarse.
+
+| Archivo            | Qué define                                             |
+| ------------------ | ------------------------------------------------------ |
+| `user.model.ts`    | `userSchema` / `User` — perfil público                 |
+| `session.model.ts` | `sessionSchema` / `Session` — tokens y caducidad       |
+| `auth.model.ts`    | `loginRequestSchema` / `LoginRequest` / `LoginResponse` |
+
+Para añadir un campo al perfil se toca el modelo, no la ruta.
+
+---
+
+## 10. Cómo añadir una ruta nueva
+
+1. **Modelo** en `src/models/`: esquema Zod + tipo. Si acepta datos de
+   entrada, ese esquema es también su validación.
+2. **Lógica** en `src/<dominio>/<dominio>.service.ts`. Para fallar, lanza
+   `ApiError` con uno de los códigos de §2.
+3. **Ruta** en `src/<dominio>/<dominio>.routes.ts`: valida con
+   `parseOrThrow(schema, req.body)` y responde con `sendOk(res, dato)`.
+   Envoltura en `asyncHandler` y cierra a `next` con `requireAuth()` si
+   necesita token.
+4. **Montaje** del router en `src/routes.ts` bajo `/api`.
+5. **Tests** en `<dominio>.routes.spec.ts` con el cliente de
+   `src/testing/api.client.ts`, mockeando
+   `src/supabase/supabase.client` para no salir a la red. Luego actualiza
+   el §1 de este documento.
