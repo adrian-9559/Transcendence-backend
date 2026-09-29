@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import { errorHandler } from './common/middleware/error-handler';
 import { notFoundHandler } from './common/middleware/not-found';
 import { sendOk } from './common/http/respond';
+import { validateEnv } from './config/env.validation';
 import { healthRouter } from './health/health.routes';
 import { apiRouter } from './routes';
 
@@ -22,10 +23,19 @@ export interface RootPayload {
  */
 export function createApp(): Express {
 	const app = express();
+	const env = validateEnv();
 
 	app.disable('x-powered-by');
 	app.use(helmet());
-	app.use(cors());
+	// Sin CORS_ORIGIN se permite todo (dev y tests). En producción se
+	// fija al dominio del frontend: CORS_ORIGIN=https://app.ejemplo.com
+	app.use(
+		cors(
+			env.CORS_ORIGIN.length > 0
+				? { origin: env.CORS_ORIGIN, credentials: true }
+				: undefined,
+		),
+	);
 	app.use(express.json({ limit: '100kb' }));
 
 	app.get('/', (_req, res) => {

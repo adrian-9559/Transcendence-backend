@@ -26,9 +26,40 @@ describe('createApp', () => {
 		expect(res.headers['x-content-type-options']).toBe('nosniff');
 	});
 
-	it('expone CORS', async () => {
+	it('expone CORS abierto sin CORS_ORIGIN', async () => {
 		const res = await client.get('/').set('Origin', 'http://localhost:3001');
 		expect(res.headers['access-control-allow-origin']).toBe('*');
+	});
+
+	describe('con CORS_ORIGIN fijado', () => {
+		const OLD_ENV = process.env;
+
+		beforeEach(() => {
+			process.env = {
+				...OLD_ENV,
+				CORS_ORIGIN: 'https://app.example.com, https://admin.example.com/',
+			};
+		});
+
+		afterAll(() => {
+			process.env = OLD_ENV;
+		});
+
+		it('refleja solo los orígenes permitidos', async () => {
+			const restricted = api(createApp());
+
+			const ok = await restricted
+				.get('/')
+				.set('Origin', 'https://app.example.com');
+			expect(ok.headers['access-control-allow-origin']).toBe(
+				'https://app.example.com',
+			);
+
+			const bad = await restricted
+				.get('/')
+				.set('Origin', 'https://evil.example.com');
+			expect(bad.headers['access-control-allow-origin']).toBeUndefined();
+		});
 	});
 
 	it('valida un body grande en vez de reventar', async () => {

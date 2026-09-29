@@ -43,4 +43,17 @@ describe('validateEnv', () => {
 			validateEnv({ ...valid, SUPABASE_DB_URL: 'https://x.supabase.co' }),
 		).toThrow(/SUPABASE_DB_URL/);
 	});
+
+	it('defaults CORS_ORIGIN to an empty allow-list', () => {
+		expect(validateEnv({ ...valid }).CORS_ORIGIN).toEqual([]);
+	});
+
+	it('parses CORS_ORIGIN as a trimmed origin list', () => {
+		expect(
+			validateEnv({
+				...valid,
+				CORS_ORIGIN: 'https://a.example.com, https://b.example.com/',
+			}).CORS_ORIGIN,
+		).toEqual(['https://a.example.com', 'https://b.example.com']);
+	});
 });

@@ -10,6 +10,16 @@ const envSchema = z.object({
 		.default('false')
 		.transform((v) => v.toLowerCase() === 'true'),
 	PORT: z.coerce.number().int().positive().default(3000),
+	CORS_ORIGIN: z
+		.string()
+		.optional()
+		.default('')
+		.transform((v) =>
+			v
+				.split(',')
+				.map((origin) => origin.trim().replace(/\/+$/, ''))
+				.filter(Boolean),
+		),
 });
 
 export type Env = z.infer<typeof envSchema>;
