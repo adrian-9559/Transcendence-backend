@@ -32,4 +32,16 @@ export default tseslint.config(
 			'prettier/prettier': ['error', { endOfLine: 'auto' }],
 		},
 	},
+	{
+		// Los matchers de Jest (expect.objectContaining, expect.any) y los
+		// spies devuelven `any` y se referencian sin `this` (`expect(spy)`,
+		// `expect(logger.error)`). Son falsos positivos del chequeo de tipos
+		// estricto: el código que se testea sigue tipado.
+		files: ['**/*.spec.ts', 'test/**/*.ts'],
+		rules: {
+			'@typescript-eslint/unbound-method': 'off',
+			'@typescript-eslint/no-unsafe-assignment': 'off',
+			'@typescript-eslint/no-unsafe-member-access': 'off',
+		},
+	},
 );
