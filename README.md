@@ -6,6 +6,14 @@ Stack: Express 5 + TypeScript + Supabase (Postgres gestionado).
 Repo independiente pero integrado como submódulo en
 [`Transcendence`](https://github.com/adrian-9559/Transcendence) (padre).
 
+## Despliegue
+
+API en producción: <https://transcendence-backend-6pzf.onrender.com>
+
+- `GET /health` — liveness (200 siempre).
+- `GET /health/ready` — liveness + conectividad Supabase.
+- Detalle del despliegue: [docs/DEPLOY.md](docs/DEPLOY.md).
+
 ## Documentación
 
 - **[docs/USO.md](docs/USO.md)** — alcance del repo, mapa de ramas
