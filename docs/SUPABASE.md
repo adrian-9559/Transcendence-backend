@@ -26,7 +26,8 @@ primera query.
 - `src/supabase/supabase.client.ts` — `getSupabaseClient()` devuelve el
   cliente `supabase-js` cacheado (una conexión compartida, no una por
   petición) y `pingSupabase()` hace el health contra `/auth/v1/health`.
-- `src/health/health.routes.ts` — `GET /health` → 200
+- `src/health/health.routes.ts` — `GET /health` → 200 siempre
+  (liveness, sin dependencias) y `GET /health/ready` → 200
   `{ status: 'ok', supabase: 'connected' }` o 503 si no hay conexión.
 
 Para usar la BD en un servicio nuevo, llama al getter:
@@ -58,7 +59,7 @@ el primer día. Hasta entonces no hay nada que configurar.
 | Síntoma                                             | Causa                                                | Solución                                                     |
 | --------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------ |
 | La app no arranca: "Invalid environment variables" | Falta `SUPABASE_URL` o `SUPABASE_ANON_KEY` en `.env` | Copia `.env.example` y rellena                               |
-| `GET /health` → 503 local                           | Sin red o key revocada                               | Revisa conexión y que la key siga válida en Dashboard        |
+| `GET /health/ready` → 503 local                     | Sin red o key revocada                               | Revisa conexión y que la key siga válida en Dashboard        |
 | `POST /api/auth/login` → 401 siempre                | Usuario inexistente o contraseña mala (correcto)     | Crea el usuario en Supabase Dashboard → Authentication        |
 | `GET /rest/v1/` → 401 "Only service_role"           | La raíz PostgREST exige service_role                 | Normal: el health usa `/auth/v1/health`, válido con anon key |
 

@@ -43,7 +43,8 @@ cambiar. `details` solo aparece en errores de validación (400) y lista
 | Método | Ruta             | Auth | Descripción                            |
 | ------ | ---------------- | ---- | -------------------------------------- |
 | `GET`  | `/`              | —    | Identidad y versión de la API          |
-| `GET`  | `/health`        | —    | Vida de la API y conectividad Supabase |
+| `GET`  | `/health`        | —    | Liveness: la app está viva (sin dependencias) |
+| `GET`  | `/health/ready`  | —    | Readiness: vida de la API + conectividad Supabase |
 | `POST` | `/api/auth/login`| —    | Login con email y contraseña           |
 | `GET`  | `/api/auth/me`   | Bearer| Perfil del portador del token          |
 

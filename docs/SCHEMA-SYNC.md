@@ -98,5 +98,5 @@ Probado contra el proyecto real `trascendence`:
 | --------------------------------------- | --------------------------- | ---------------------------------------------------------- |
 | `SASL : password authentication failed` | Password mal copiada        | Pégala de Dashboard → Database; si lleva `@#%`, URL-encode |
 | `prepared statement already exists`     | Pooler sin `prepare: false` | No tocar la opción `prepare: false` del servicio           |
-| Crea la tabla pero el health sigue 503  | Son checks distintos        | `/health` mira Auth API, no las tablas: revisa la key      |
+| Crea la tabla pero /health/ready sigue 503 | Son checks distintos     | `/health/ready` mira Auth API, no las tablas: revisa la key |
 | Duda entre Transaction/Session pooler   | —                           | Transaction (6543): el sync conecta, trabaja y desconecta  |
