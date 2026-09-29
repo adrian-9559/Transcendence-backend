@@ -10,6 +10,14 @@ function call(err: unknown) {
 	return res;
 }
 
+/** Error de body-parser, que se identifica por su campo `type`. */
+function parserError(type: string) {
+	const err = new Error(type) as Error & { type: string; status: number };
+	err.type = type;
+	err.status = type === 'entity.too.large' ? 413 : 400;
+	return err;
+}
+
 describe('errorHandler', () => {
 	beforeEach(() =>
 		jest.spyOn(logger, 'error').mockImplementation(() => undefined),
@@ -54,9 +62,7 @@ describe('errorHandler', () => {
 	});
 
 	it('informa el JSON malformado como 400', () => {
-		const syntax = new SyntaxError('Unexpected token }');
-		(syntax as unknown as { body: string }).body = '{';
-		const res = call(syntax);
+		const res = call(parserError('entity.parse.failed'));
 
 		expect(res.status).toHaveBeenCalledWith(400);
 		expect(res.json).toHaveBeenCalledWith(
@@ -64,6 +70,23 @@ describe('errorHandler', () => {
 				error: expect.objectContaining({ code: 'BAD_REQUEST' }),
 			}),
 		);
+	});
+
+	it('informa el cuerpo demasiado grande como 413, no como 500', () => {
+		const res = call(parserError('entity.too.large'));
+
+		expect(res.status).toHaveBeenCalledWith(413);
+		expect(res.json).toHaveBeenCalledWith(
+			expect.objectContaining({
+				error: expect.objectContaining({ code: 'PAYLOAD_TOO_LARGE' }),
+			}),
+		);
+		expect(logger.error).not.toHaveBeenCalled();
+	});
+
+	it('no confunde otros errores de body-parser con un 413', () => {
+		const res = call(parserError('entity.verify.failed'));
+		expect(res.status).toHaveBeenCalledWith(500);
 	});
 
 	it('esconde los errores inesperados tras un 500 genérico', () => {

@@ -43,12 +43,23 @@ describe('createApp', () => {
 		expect(res.headers['access-control-allow-origin']).toBe('*');
 	});
 
-	it('valida un body grande en vez de reventar', async () => {
+	it('rechaza con 413 un body por encima del límite de 100kb', async () => {
 		const res = await client()
 			.post('/api/auth/login')
-			.send({ email: 'a@b.com', password: 'x'.repeat(50_000) });
+			.send({ email: 'a@b.com', password: 'x'.repeat(120_000) });
+
+		expect(res.status).toBe(413);
+		expect(apiError(res).code).toBe('PAYLOAD_TOO_LARGE');
+	});
+
+	it('rechaza con 400 un body JSON malformado', async () => {
+		const res = await client()
+			.post('/api/auth/login')
+			.set('Content-Type', 'application/json')
+			.send('{"email":');
 
 		expect(res.status).toBe(400);
+		expect(apiError(res).code).toBe('BAD_REQUEST');
 	});
 
 	it('devuelve 404 con el sobre de error en rutas desconocidas', async () => {
