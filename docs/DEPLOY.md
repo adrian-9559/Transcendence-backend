@@ -1,0 +1,76 @@
+# Deploy — backend en Render
+
+Despliegue git-driven desde `main` con runtime nativo de Node (sin
+Docker). Render reconstruye y redespliega en cada push a la rama
+linkeada; si un build falla, sigue corriendo la versión anterior.
+
+## 1. Crear el servicio
+
+Opción A (recomendada): linkear el repo en el dashboard — Render
+detecta `render.yaml` y crea el servicio `transcendence-backend` con
+la configuración ya puesta. Solo pide los valores de `SUPABASE_URL`,
+`SUPABASE_ANON_KEY` y `CORS_ORIGIN`.
+
+Opción B (manual): Dashboard → New → Web Service → repo
+`Transcendence-backend`, rama `main`, con estos valores:
+
+| Ajuste          | Valor                          |
+| --------------- | ------------------------------ |
+| Language        | `Node`                         |
+| Region          | `Frankfurt` (gratis y cerca de Supabase `eu-west-1`) |
+| Branch          | `main`                         |
+| Build Command   | `npm ci && npm run build`      |
+| Start Command   | `node dist/main.js`            |
+| Plan            | `Free` (0,1 CPU / 512 MB)      |
+| Health Check Path | `/health`                    |
+
+La versión de Node sale de `engines` en `package.json` (`24.x` con
+cota superior: Render avisa que un rango sin cota como `>=20`
+resuelve al último major y puede romper el build).
+
+## 2. Variables
+
+**Poner** en el dashboard (Environment → Secrets donde aplique):
+
+| Variable            | Valor                        |
+| ------------------- | ---------------------------- |
+| `SUPABASE_URL`      | URL del proyecto Supabase    |
+| `SUPABASE_ANON_KEY` | Anon key del Dashboard       |
+| `CORS_ORIGIN`       | Dominio del frontend en prod |
+
+**No poner:**
+
+| Variable          | Por qué no                                                  |
+| ----------------- | ----------------------------------------------------------- |
+| `PORT`            | Lo inyecta Render solo; la app ya lo lee                    |
+| `NODE_ENV`        | No lo necesitamos; el build usa devDeps y el runtime no     |
+| `SUPABASE_DB_URL` | `syncSchema()` hace fail-fast: un parpadeo del pooler dejaría la app en crash-loop |
+| `DB_SYNC`         | Sin efecto sin `SUPABASE_DB_URL`; el schema se sincroniza desde local o CI |
+| `TEST_USER_*`     | Solo para el e2e local; el test se salta sin ellas          |
+
+`/health` es solo liveness (200 siempre, sin dependencias). No usar
+`/health/ready` como health check: devuelve 503 si Supabase no
+contesta y el orquestador reiniciaría instancias sanas.
+
+## 3. Verificación
+
+```bash
+BASE=https://transcendence-backend.onrender.com
+curl $BASE/health                                        # 200
+curl $BASE/health/ready                                  # 200, supabase: connected
+curl -X POST $BASE/api/auth/login \
+  -d '{"email":"fake@example.com","password":"x"}'       # 401 Invalid credentials
+```
+
+En los logs debe aparecer `API listening on ...` y ningún
+`Invalid environment variables`.
+
+## 4. Limitaciones del plan gratuito
+
+- **Se apaga a los 15 min sin tráfico**: la primera petición tras el
+  reposo tarda ~1 min (página de carga de Render). Para el juego en
+  tiempo real habrá que subir a un plan de pago.
+- 750 h/mes por workspace; sin shell SSH; 512 MB de RAM.
+- Sin discos: el filesystem es efímero (no nos afecta: todo el estado
+  vive en Supabase).
+- Si el frontend también va a Render, cada servicio consume sus horas.

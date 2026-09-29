@@ -1,0 +1,106 @@
+import type { Request, Response } from 'express';
+import type { User } from '../../models';
+import { ApiError } from '../http/api-error';
+import { currentUser, requireAuth } from './require-auth';
+
+jest.mock('../../auth/auth.service', () => ({
+	getCurrentUser: jest.fn(),
+}));
+
+import { getCurrentUser } from '../../auth/auth.service';
+
+const user: User = {
+	id: '11111111-1111-4111-8111-111111111111',
+	email: 'ada@example.com',
+	createdAt: '2024-01-01T00:00:00.000Z',
+	lastSignInAt: null,
+};
+
+function fakeReq(headers: Record<string, string>) {
+	return { header: (name: string) => headers[name] } as unknown as Request;
+}
+
+function fakeRes() {
+	return { locals: {} } as Response;
+}
+
+function run(headers: Record<string, string>, res = fakeRes()) {
+	const spy = jest.fn<(err?: unknown) => void>();
+	requireAuth()(fakeReq(headers), res, spy);
+	return { spy, res };
+}
+
+const tick = () => new Promise(process.nextTick);
+
+describe('requireAuth', () => {
+	beforeEach(() => {
+		jest.mocked(getCurrentUser).mockReset();
+	});
+
+	it('deja el usuario en res.locals y llama a next', async () => {
+		jest.mocked(getCurrentUser).mockResolvedValue(user);
+		const { spy, res } = run({ authorization: 'Bearer abc' });
+		await tick();
+
+		expect(getCurrentUser).toHaveBeenCalledWith('abc');
+		expect(res.locals.user).toEqual(user);
+		expect(spy).toHaveBeenCalledWith();
+	});
+
+	it('acepta el esquema en minúsculas', async () => {
+		jest.mocked(getCurrentUser).mockResolvedValue(user);
+		const { res } = run({ authorization: 'bearer abc' });
+		await tick();
+
+		expect(res.locals.user).toEqual(user);
+	});
+
+	it('rechaza una cabecera ausente', async () => {
+		const { spy } = run({});
+		await tick();
+
+		expect(spy.mock.calls[0]?.[0]).toBeInstanceOf(ApiError);
+		expect((spy.mock.calls[0]?.[0] as ApiError).status).toBe(401);
+	});
+
+	it('rechaza un esquema distinto de Bearer', async () => {
+		const { spy } = run({ authorization: 'Basic abc' });
+		await tick();
+
+		expect((spy.mock.calls[0]?.[0] as ApiError).message).toBe(
+			'Expected format is "Bearer <token>"',
+		);
+	});
+
+	it('rechaza "Bearer" sin token', async () => {
+		const { spy } = run({ authorization: 'Bearer' });
+		await tick();
+
+		expect((spy.mock.calls[0]?.[0] as ApiError).status).toBe(401);
+	});
+
+	it('propaga el 401 de un token caducado', async () => {
+		jest
+			.mocked(getCurrentUser)
+			.mockRejectedValue(ApiError.unauthorized('Invalid token'));
+		const { spy } = run({ authorization: 'Bearer caducado' });
+		await tick();
+
+		expect((spy.mock.calls[0]?.[0] as ApiError).message).toBe('Invalid token');
+	});
+});
+
+describe('currentUser', () => {
+	it('devuelve el usuario que dejó requireAuth', () => {
+		expect(currentUser({ locals: { user } })).toBe(user);
+	});
+
+	it('lanza 401 si no hay usuario', () => {
+		expect(() => currentUser({ locals: {} })).toThrow(ApiError);
+		try {
+			currentUser({ locals: {} });
+		} catch (err) {
+			expect((err as ApiError).message).toBe('User not authenticated');
+		}
+	});
+});

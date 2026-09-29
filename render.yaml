@@ -1,0 +1,21 @@
+# Blueprint de Render para el backend. Al linkear el repo, Render crea el
+# servicio con esta configuracion. Ver docs/DEPLOY.md para el paso a paso.
+services:
+  - type: web
+    name: transcendence-backend
+    runtime: node
+    region: frankfurt # gratis y la mas cercana a Supabase (eu-west-1)
+    plan: free # 0.1 CPU / 512 MB; se apaga a los 15 min sin trafico
+    branch: main # Render autodespliega en cada push aqui
+    buildCommand: npm ci && npm run build
+    startCommand: node dist/main.js
+    healthCheckPath: /health # liveness sin dependencias (ver health.routes.ts)
+    envVars:
+      # sync: false = Render pide el valor en el dashboard al crear el
+      # servicio. Nunca hardcodear secretos en este fichero.
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false # dominio del frontend; vacio = CORS abierto (dev)

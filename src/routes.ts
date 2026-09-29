@@ -1,0 +1,11 @@
+import { Router } from 'express';
+import { authRouter } from './auth/auth.routes';
+
+/**
+ * Router de la API. Todo lo nuevo cuelga de aquí con su prefijo
+ * (`/api/auth`, `/api/users`, ...). Lo que no cuelga de `/api` queda
+ * fuera del contrato versionado, como `/health`.
+ */
+export const apiRouter = Router();
+
+apiRouter.use('/auth', authRouter);

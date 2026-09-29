@@ -1,14 +1,15 @@
-import { SchemaSyncService } from './schema-sync.service';
-import { TABLES } from './table.registry';
 import postgres from 'postgres';
+import { logger } from '../common/logger';
+import { TABLES } from './table.registry';
+import { syncSchema } from './schema-sync';
 
 jest.mock('postgres');
 
 /**
- * Unit tests sin red: el módulo 'postgres' está mockeado y el registro
- * se rellena temporalmente (TABLES está vacío por diseño).
+ * Tests sin red: el módulo 'postgres' está mockeado y el registro se
+ * rellena temporalmente (TABLES está vacío por diseño).
  */
-describe('SchemaSyncService', () => {
+describe('syncSchema', () => {
 	const OLD_ENV = process.env;
 	const mockedPostgres = postgres as unknown as jest.Mock;
 	const query = jest.fn();
@@ -26,6 +27,7 @@ describe('SchemaSyncService', () => {
 			DB_SYNC: 'false',
 		};
 		jest.clearAllMocks();
+		jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
 		mockedPostgres.mockReturnValue(sqlDouble);
 		query.mockResolvedValue([]);
 	});
@@ -38,8 +40,8 @@ describe('SchemaSyncService', () => {
 		process.env = OLD_ENV;
 	});
 
-	it('skips the connection when no tables are registered', async () => {
-		const report = await new SchemaSyncService().sync();
+	it('se salta la conexión si no hay tablas registradas', async () => {
+		const report = await syncSchema();
 		expect(mockedPostgres).not.toHaveBeenCalled();
 		expect(report).toEqual({
 			checked: 0,
@@ -49,13 +51,15 @@ describe('SchemaSyncService', () => {
 		});
 	});
 
-	it('does nothing when the table exists', async () => {
+	it('no hace nada si la tabla ya existe', async () => {
 		TABLES.push({
 			name: 'users',
 			ddl: 'CREATE TABLE IF NOT EXISTS users (id uuid);',
 		});
 		query.mockResolvedValueOnce([{ '?column?': 1 }]);
-		const report = await new SchemaSyncService().sync();
+
+		const report = await syncSchema();
+
 		expect(sqlDouble.unsafe).not.toHaveBeenCalled();
 		expect(report).toEqual({
 			checked: 1,
@@ -65,33 +69,54 @@ describe('SchemaSyncService', () => {
 		});
 	});
 
-	it('warns without creating when DB_SYNC is false', async () => {
+	it('avisa sin crear cuando DB_SYNC es false', async () => {
 		TABLES.push({
 			name: 'users',
 			ddl: 'CREATE TABLE IF NOT EXISTS users (id uuid);',
 		});
-		const report = await new SchemaSyncService().sync();
+
+		const report = await syncSchema();
+
 		expect(sqlDouble.unsafe).not.toHaveBeenCalled();
 		expect(report.missing).toEqual(['users']);
 		expect(report.created).toEqual([]);
+		expect(logger.warn).toHaveBeenCalled();
 	});
 
-	it('creates the missing table when DB_SYNC is true', async () => {
+	it('crea la tabla que falta cuando DB_SYNC es true', async () => {
 		process.env.DB_SYNC = 'true';
 		const ddl = 'CREATE TABLE IF NOT EXISTS users (id uuid);';
 		TABLES.push({ name: 'users', ddl });
-		const report = await new SchemaSyncService().sync();
+
+		const report = await syncSchema();
+
 		expect(sqlDouble.unsafe).toHaveBeenCalledWith(ddl);
 		expect(report.created).toEqual(['users']);
 	});
 
-	it('propagates connection failures (fail-fast)', async () => {
+	it('omite la verificación sin SUPABASE_DB_URL', async () => {
+		process.env.SUPABASE_DB_URL = '';
+		delete process.env.SUPABASE_DB_URL;
+		TABLES.push({
+			name: 'users',
+			ddl: 'CREATE TABLE IF NOT EXISTS users (id uuid);',
+		});
+
+		const report = await syncSchema();
+
+		expect(mockedPostgres).not.toHaveBeenCalled();
+		expect(report.synced).toBe(false);
+		expect(logger.warn).toHaveBeenCalled();
+	});
+
+	it('propaga fallos de conexión (fail-fast) y cierra el pool', async () => {
 		TABLES.push({
 			name: 'users',
 			ddl: 'CREATE TABLE IF NOT EXISTS users (id uuid);',
 		});
 		query.mockRejectedValueOnce(new Error('db down'));
-		await expect(new SchemaSyncService().sync()).rejects.toThrow('db down');
+
+		await expect(syncSchema()).rejects.toThrow('db down');
 		expect(sqlDouble.end).toHaveBeenCalled();
 	});
 });

@@ -23,18 +23,19 @@ primera query.
 
 ## 2. Arquitectura de la conexión
 
-- `src/supabase/supabase.module.ts` — módulo `@Global()`: el cliente
-  está disponible en toda la app sin importar el módulo en cada sitio.
-- `src/supabase/supabase.service.ts` — `SupabaseService` con `client`
-  (`supabase-js`) y `ping()` (health contra `/auth/v1/health`).
-- `src/health/health.controller.ts` — `GET /health` → 200
+- `src/supabase/supabase.client.ts` — `getSupabaseClient()` devuelve el
+  cliente `supabase-js` cacheado (una conexión compartida, no una por
+  petición) y `pingSupabase()` hace el health contra `/auth/v1/health`.
+- `src/health/health.routes.ts` — `GET /health` → 200 siempre
+  (liveness, sin dependencias) y `GET /health/ready` → 200
   `{ status: 'ok', supabase: 'connected' }` o 503 si no hay conexión.
 
-Para usar la BD en un servicio nuevo, inyecta y listo:
+Para usar la BD en un servicio nuevo, llama al getter:
 
 ```ts
-constructor(private readonly supabase: SupabaseService) {}
-// this.supabase.client.from('users').select('*')
+import { getSupabaseClient } from '../supabase/supabase.client';
+
+const { data } = await getSupabaseClient().from('users').select('*');
 ```
 
 ## 3. Política de keys
@@ -57,8 +58,9 @@ el primer día. Hasta entonces no hay nada que configurar.
 
 | Síntoma                                             | Causa                                                | Solución                                                     |
 | --------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------ |
-| La app no arranca: "Variables de entorno inválidas" | Falta `SUPABASE_URL` o `SUPABASE_ANON_KEY` en `.env` | Copia `.env.example` y rellena                               |
-| `GET /health` → 503 local                           | Sin red o key revocada                               | Revisa conexión y que la key siga válida en Dashboard        |
+| La app no arranca: "Invalid environment variables" | Falta `SUPABASE_URL` o `SUPABASE_ANON_KEY` en `.env` | Copia `.env.example` y rellena                               |
+| `GET /health/ready` → 503 local                     | Sin red o key revocada                               | Revisa conexión y que la key siga válida en Dashboard        |
+| `POST /api/auth/login` → 401 siempre                | Usuario inexistente o contraseña mala (correcto)     | Crea el usuario en Supabase Dashboard → Authentication        |
 | `GET /rest/v1/` → 401 "Only service_role"           | La raíz PostgREST exige service_role                 | Normal: el health usa `/auth/v1/health`, válido con anon key |
 
 ## 6. Schema-sync (verificación de tablas al arrancar)
@@ -68,7 +70,7 @@ por qué conexión SQL directa, archivos, cómo añadir una tabla (3 pasos),
 variables (`SUPABASE_DB_URL`, `DB_SYNC`), prueba live realizada, tests
 y troubleshooting.
 
-Resumen: al arrancar, `SchemaSyncService.sync()` compara el registro
+Resumen: al arrancar, `syncSchema()` compara el registro
 (`table.registry.ts`) con `information_schema`; sin `DB_SYNC` solo
 informa, con `DB_SYNC=true` crea lo que falte (DDL con `IF NOT EXISTS`,
 idempotente).
