@@ -59,6 +59,10 @@ export class ApiError extends Error {
 		return new ApiError(404, 'NOT_FOUND', message);
 	}
 
+	static payloadTooLarge(message = 'Request body is too large'): ApiError {
+		return new ApiError(413, 'PAYLOAD_TOO_LARGE', message);
+	}
+
 	static tooManyRequests(message = 'Too many attempts'): ApiError {
 		return new ApiError(429, 'TOO_MANY_REQUESTS', message);
 	}
