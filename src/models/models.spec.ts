@@ -1,8 +1,14 @@
-import { loginRequestSchema, sessionSchema, userSchema } from './index';
+import {
+	loginRequestSchema,
+	registerRequestSchema,
+	sessionSchema,
+	userSchema,
+} from './index';
 
 const validUser = {
 	id: '11111111-1111-4111-8111-111111111111',
 	email: 'ada@example.com',
+	name: 'Ada Lovelace',
 	createdAt: '2024-01-01T00:00:00.000Z',
 	lastSignInAt: '2024-06-01T10:00:00.000Z',
 };
@@ -20,6 +26,16 @@ describe('userSchema', () => {
 		expect(
 			userSchema.parse({ ...validUser, lastSignInAt: null }).lastSignInAt,
 		).toBeNull();
+	});
+
+	it('accepts a null name (accounts without one)', () => {
+		expect(userSchema.parse({ ...validUser, name: null }).name).toBeNull();
+	});
+
+	it('rejects a non-string name', () => {
+		expect(userSchema.safeParse({ ...validUser, name: 42 }).success).toBe(
+			false,
+		);
 	});
 
 	it('rejects a non-uuid id', () => {
@@ -111,6 +127,57 @@ describe('loginRequestSchema', () => {
 				email: 'ada@example.com',
 				password: 'a'.repeat(201),
 			}).success,
+		).toBe(false);
+	});
+});
+
+describe('registerRequestSchema', () => {
+	const valid = {
+		email: 'ada@example.com',
+		password: 'secreto-seguro',
+		name: 'Ada Lovelace',
+	};
+
+	it('accepts a complete request and trims the name', () => {
+		expect(
+			registerRequestSchema.parse({
+				...valid,
+				email: '  Ada@Example.COM ',
+				name: '  Ada Lovelace  ',
+			}),
+		).toEqual(valid);
+	});
+
+	it('rejects a missing name', () => {
+		const withoutName = { email: valid.email, password: valid.password };
+		expect(registerRequestSchema.safeParse(withoutName).success).toBe(false);
+	});
+
+	it('rejects a blank name', () => {
+		expect(
+			registerRequestSchema.safeParse({ ...valid, name: '   ' }).success,
+		).toBe(false);
+	});
+
+	it('rejects a name over 50 characters', () => {
+		expect(
+			registerRequestSchema.safeParse({ ...valid, name: 'a'.repeat(51) })
+				.success,
+		).toBe(false);
+	});
+
+	it('rejects unknown fields', () => {
+		expect(
+			registerRequestSchema.safeParse({ ...valid, role: 'admin' }).success,
+		).toBe(false);
+	});
+
+	it('reuses the login email and password rules', () => {
+		expect(
+			registerRequestSchema.safeParse({ ...valid, email: 'ada@' }).success,
+		).toBe(false);
+		expect(
+			registerRequestSchema.safeParse({ ...valid, password: '' }).success,
 		).toBe(false);
 	});
 });

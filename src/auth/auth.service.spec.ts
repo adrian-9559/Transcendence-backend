@@ -8,6 +8,8 @@ import {
 	getCurrentUser,
 	login,
 	mapAuthError,
+	mapRegisterError,
+	register,
 	toPublicUser,
 	toSession,
 } from './auth.service';
@@ -20,6 +22,7 @@ jest.mock('../supabase/supabase.client', () => ({
 
 const signInWithPassword = jest.fn();
 const getUser = jest.fn();
+const signUp = jest.fn();
 
 describe('auth.service', () => {
 	beforeEach(() => {
@@ -29,10 +32,11 @@ describe('auth.service', () => {
 			SUPABASE_ANON_KEY: 'test-key',
 		};
 		jest.mocked(getSupabaseClient).mockReturnValue({
-			auth: { signInWithPassword, getUser },
+			auth: { signInWithPassword, getUser, signUp },
 		} as never);
 		signInWithPassword.mockReset();
 		getUser.mockReset();
+		signUp.mockReset();
 	});
 
 	describe('login', () => {
@@ -55,6 +59,7 @@ describe('auth.service', () => {
 				user: {
 					id: supabaseUserFixture.id,
 					email: 'ada@example.com',
+					name: null,
 					createdAt: '2024-01-01T00:00:00.000Z',
 					lastSignInAt: '2024-06-01T10:00:00.000Z',
 				},
@@ -90,6 +95,68 @@ describe('auth.service', () => {
 			).rejects.toMatchObject({
 				status: 500,
 			});
+		});
+	});
+
+	describe('register', () => {
+		const input = {
+			email: 'ada@example.com',
+			password: 'secreto-seguro',
+			name: 'Ada Lovelace',
+		};
+		const namedUser = {
+			...supabaseUserFixture,
+			user_metadata: { name: 'Ada Lovelace' },
+		} as never;
+
+		it('sends the name in user_metadata and returns user and session', async () => {
+			signUp.mockResolvedValue({
+				data: { user: namedUser, session: supabaseSessionFixture },
+				error: null,
+			});
+
+			const result = await register(input);
+
+			expect(signUp).toHaveBeenCalledWith({
+				email: 'ada@example.com',
+				password: 'secreto-seguro',
+				options: { data: { name: 'Ada Lovelace' } },
+			});
+			expect(result.user).toMatchObject({
+				email: 'ada@example.com',
+				name: 'Ada Lovelace',
+			});
+			expect(result.session?.accessToken).toBe('access-token-abc');
+			expect(result.emailConfirmationRequired).toBe(false);
+		});
+
+		it('returns a null session when email confirmation is required', async () => {
+			signUp.mockResolvedValue({
+				data: { user: namedUser, session: null },
+				error: null,
+			});
+
+			const result = await register(input);
+
+			expect(result.session).toBeNull();
+			expect(result.emailConfirmationRequired).toBe(true);
+			expect(result.user.name).toBe('Ada Lovelace');
+		});
+
+		it('throws 409 when the email is already registered', async () => {
+			signUp.mockResolvedValue({
+				data: { user: null, session: null },
+				error: { code: 'user_already_exists', status: 422 },
+			});
+			await expect(register(input)).rejects.toMatchObject({ status: 409 });
+		});
+
+		it('throws 500 when the response has no user', async () => {
+			signUp.mockResolvedValue({
+				data: { user: null, session: supabaseSessionFixture },
+				error: null,
+			});
+			await expect(register(input)).rejects.toMatchObject({ status: 500 });
 		});
 	});
 
@@ -130,6 +197,7 @@ describe('auth.service', () => {
 				'email',
 				'id',
 				'lastSignInAt',
+				'name',
 			]);
 			expect(user.app_metadata).toBeUndefined();
 			expect(user.raw_app_meta_data).toBeUndefined();
@@ -149,6 +217,28 @@ describe('auth.service', () => {
 				last_sign_in_at: undefined,
 			});
 			expect(user.lastSignInAt).toBeNull();
+		});
+
+		it('maps the name from user_metadata', () => {
+			const user = toPublicUser({
+				...supabaseUserFixture,
+				user_metadata: { name: 'Ada Lovelace' },
+			});
+			expect(user.name).toBe('Ada Lovelace');
+		});
+
+		it('maps a missing name to null', () => {
+			expect(toPublicUser(supabaseUserFixture).name).toBeNull();
+		});
+
+		it('maps a blank or non-string name to null, never a 500', () => {
+			for (const name of ['   ', 42, null, undefined]) {
+				const user = toPublicUser({
+					...supabaseUserFixture,
+					user_metadata: { name },
+				});
+				expect(user.name).toBeNull();
+			}
 		});
 	});
 
@@ -193,6 +283,56 @@ describe('auth.service', () => {
 			mapAuthError({ code: 'email_not_confirmed' });
 			expect(logger.warn).toHaveBeenCalledWith(
 				expect.stringContaining('email_not_confirmed'),
+			);
+		});
+	});
+
+	describe('mapRegisterError', () => {
+		beforeEach(() =>
+			jest.spyOn(logger, 'warn').mockImplementation(() => undefined),
+		);
+		afterEach(() => jest.restoreAllMocks());
+
+		it.each([
+			[{ code: 'user_already_exists' }, 409],
+			[{ code: 'email_exists' }, 409],
+			[{ status: 422, message: 'User already registered' }, 409],
+			[{ status: 422, message: 'Email address already exists' }, 409],
+			[{ code: 'too_many_requests' }, 429],
+			[{ status: 429 }, 429],
+			[{ status: 503 }, 503],
+			[{ code: 'weak_password', message: 'Password too short' }, 400],
+			[{ status: 422, message: 'Something off' }, 400],
+			[{ status: 422 }, 400],
+			[{ code: 'unexpected' }, 400],
+		])('maps %p to %i', (error, status) => {
+			expect(mapRegisterError(error).status).toBe(status);
+		});
+
+		it('falls back to a generic message on a 422 without one', () => {
+			expect(mapRegisterError({ status: 422 }).message).toBe(
+				'Password does not meet the requirements',
+			);
+		});
+
+		it('tells the user the email is taken', () => {
+			expect(mapRegisterError({ code: 'user_already_exists' }).message).toBe(
+				'This email is already registered',
+			);
+		});
+
+		it('passes the provider password message through', () => {
+			expect(
+				mapRegisterError({
+					code: 'weak_password',
+					message: 'Password should be at least 6 characters.',
+				}).message,
+			).toBe('Password should be at least 6 characters.');
+		});
+
+		it('hides unknown provider messages behind a generic 400', () => {
+			expect(mapRegisterError({ code: 'odd' }).message).toBe(
+				'Registration failed',
 			);
 		});
 	});

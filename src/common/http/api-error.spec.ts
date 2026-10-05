@@ -30,6 +30,7 @@ describe('ApiError', () => {
 		[ApiError.unauthorized(), 401, 'UNAUTHORIZED'],
 		[ApiError.forbidden('x'), 403, 'FORBIDDEN'],
 		[ApiError.notFound('x'), 404, 'NOT_FOUND'],
+		[ApiError.conflict('x'), 409, 'CONFLICT'],
 		[ApiError.payloadTooLarge(), 413, 'PAYLOAD_TOO_LARGE'],
 		[ApiError.tooManyRequests(), 429, 'TOO_MANY_REQUESTS'],
 		[ApiError.internal(), 500, 'INTERNAL_ERROR'],

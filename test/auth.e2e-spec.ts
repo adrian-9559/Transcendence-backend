@@ -64,4 +64,18 @@ describeIf('Auth (e2e)', () => {
 
 		expect(res.status).toBe(401);
 	});
+
+	it('POST /api/auth/register con un email ya registrado devuelve 409 (no crea usuarios)', async () => {
+		const res = await client.post('/api/auth/register').send({
+			email,
+			password: 'otra-contrasena-cualquiera',
+			name: 'Usuario de prueba e2e',
+		});
+
+		expect(res.status).toBe(409);
+		expect(apiError(res)).toEqual({
+			code: 'CONFLICT',
+			message: 'This email is already registered',
+		});
+	});
 });

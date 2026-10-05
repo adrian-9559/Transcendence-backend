@@ -14,14 +14,21 @@ jest.mock('../supabase/supabase.client', () => ({
 
 const signInWithPassword = jest.fn();
 const getUser = jest.fn();
+const signUp = jest.fn();
 const app = createApp();
 const client = api(app);
 
 const VALID_BODY = { email: 'ada@example.com', password: 'secreto' };
+const VALID_REGISTER_BODY = {
+	email: 'ada@example.com',
+	password: 'secreto-seguro',
+	name: 'Ada Lovelace',
+};
 
 const EXPECTED_USER = {
 	id: supabaseUserFixture.id,
 	email: 'ada@example.com',
+	name: null,
 	createdAt: '2024-01-01T00:00:00.000Z',
 	lastSignInAt: '2024-06-01T10:00:00.000Z',
 };
@@ -144,6 +151,96 @@ describe('POST /api/auth/login', () => {
 
 		expect(res.status).toBe(400);
 		expect(apiError(res).code).toBe('BAD_REQUEST');
+	});
+});
+
+describe('POST /api/auth/register', () => {
+	beforeEach(() => {
+		jest.mocked(getSupabaseClient).mockReturnValue({
+			auth: { signInWithPassword, getUser, signUp },
+		} as never);
+		signUp.mockReset();
+	});
+
+	it('201 con { user, session } y el nombre guardado', async () => {
+		signUp.mockResolvedValue({
+			data: {
+				user: {
+					...supabaseUserFixture,
+					user_metadata: { name: 'Ada Lovelace' },
+				},
+				session: supabaseSessionFixture,
+			},
+			error: null,
+		});
+
+		const res = await client
+			.post('/api/auth/register')
+			.send(VALID_REGISTER_BODY);
+
+		expect(res.status).toBe(201);
+		expect(data(res)).toMatchObject({
+			user: { email: 'ada@example.com', name: 'Ada Lovelace' },
+			emailConfirmationRequired: false,
+		});
+		expect(signUp).toHaveBeenCalledWith({
+			email: 'ada@example.com',
+			password: 'secreto-seguro',
+			options: { data: { name: 'Ada Lovelace' } },
+		});
+	});
+
+	it('201 sin sesión cuando hay que confirmar el email', async () => {
+		signUp.mockResolvedValue({
+			data: {
+				user: {
+					...supabaseUserFixture,
+					user_metadata: { name: 'Ada Lovelace' },
+				},
+				session: null,
+			},
+			error: null,
+		});
+
+		const res = await client
+			.post('/api/auth/register')
+			.send(VALID_REGISTER_BODY);
+
+		expect(res.status).toBe(201);
+		expect(data(res)).toMatchObject({
+			session: null,
+			emailConfirmationRequired: true,
+		});
+	});
+
+	it('409 cuando el email ya está registrado', async () => {
+		signUp.mockResolvedValue({
+			data: { user: null, session: null },
+			error: { code: 'user_already_exists', status: 422 },
+		});
+
+		const res = await client
+			.post('/api/auth/register')
+			.send(VALID_REGISTER_BODY);
+
+		expect(res.status).toBe(409);
+		expect(apiError(res)).toEqual({
+			code: 'CONFLICT',
+			message: 'This email is already registered',
+		});
+	});
+
+	it.each([
+		[{ password: 'x', name: 'Ada' }, 'falta el email'],
+		[{ email: 'ada@example.com', name: 'Ada' }, 'falta la contraseña'],
+		[{ email: 'ada@example.com', password: 'x' }, 'falta el nombre'],
+		[{ ...VALID_REGISTER_BODY, name: '   ' }, 'nombre en blanco'],
+	])('400 ante body inválido: %s', async (body) => {
+		const res = await client.post('/api/auth/register').send(body);
+
+		expect(res.status).toBe(400);
+		expect(apiError(res).code).toBe('BAD_REQUEST');
+		expect(signUp).not.toHaveBeenCalled();
 	});
 });
 
