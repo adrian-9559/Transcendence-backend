@@ -9,6 +9,8 @@ import {
 	userSchema,
 	type LoginRequest,
 	type LoginResponse,
+	type RegisterRequest,
+	type RegisterResponse,
 	type Session,
 	type User,
 } from '../models';
@@ -41,6 +43,39 @@ export async function login(credentials: LoginRequest): Promise<LoginResponse> {
 }
 
 /**
+ * `POST /api/auth/register` — crea la cuenta en Supabase Auth con email,
+ * contraseña y nombre visible (este último en `user_metadata`).
+ *
+ * A diferencia del login, aquí sí se dice si el email ya existe (409):
+ * ocultarlo impediría al usuario saber que debe iniciar sesión en vez
+ * de registrarse. Si el proyecto exige confirmar el email, Supabase no
+ * devuelve sesión y se indica con `emailConfirmationRequired`.
+ */
+export async function register(
+	input: RegisterRequest,
+): Promise<RegisterResponse> {
+	const supabase = getSupabaseClient();
+	const { data, error } = await supabase.auth.signUp({
+		email: input.email,
+		password: input.password,
+		options: { data: { name: input.name } },
+	});
+
+	if (error) throw mapRegisterError(error);
+	if (!data.user) {
+		throw ApiError.internal(
+			'Supabase returned an incomplete register response',
+		);
+	}
+
+	return {
+		user: toPublicUser(data.user),
+		session: data.session ? toSession(data.session) : null,
+		emailConfirmationRequired: !data.session,
+	};
+}
+
+/**
  * `GET /api/auth/me` — resuelve el usuario del access token Bearer.
  * `getUser(token)` valida contra el servidor de Auth (no solo el JWT),
  * así que un token caducado o revocado se rechaza aquí.
@@ -62,9 +97,23 @@ export function toPublicUser(user: SupabaseUser): User {
 	return userSchema.parse({
 		id: user.id,
 		email: user.email ?? '',
+		name: metadataName(user),
 		createdAt: user.created_at,
 		lastSignInAt: user.last_sign_in_at ?? null,
 	});
+}
+
+/**
+ * Extrae el nombre visible de `user_metadata`. Devuelve null ante
+ * cualquier forma inesperada (cuentas anteriores al registro con nombre
+ * o metadata editada a mano): un perfil sin nombre nunca debe ser un 500.
+ */
+function metadataName(user: SupabaseUser): string | null {
+	const metadata = user.user_metadata as Record<string, unknown> | null;
+	const raw = metadata?.name;
+	if (typeof raw !== 'string') return null;
+	const name = raw.trim();
+	return name.length > 0 ? name : null;
 }
 
 /** Mapea la sesión de Supabase a camelCase del contrato público. */
@@ -76,6 +125,48 @@ export function toSession(session: SupabaseSession): Session {
 		expiresIn: session.expires_in,
 		expiresAt: session.expires_at ?? 0,
 	});
+}
+
+/**
+ * Traduce los errores de registro de Supabase Auth a nuestro formato.
+ * Los códigos del proveedor varían entre versiones, así que el email ya
+ * registrado se detecta por código y, en su defecto, por status 422 con
+ * mensaje de "already registered".
+ */
+export function mapRegisterError(error: {
+	code?: string;
+	status?: number;
+	message?: string;
+}): ApiError {
+	const { code, status, message } = error;
+	logger.warn(
+		`Register rejected by Supabase (code=${code ?? 'unknown'}, status=${status ?? '-'})`,
+	);
+
+	if (
+		code === 'user_already_exists' ||
+		code === 'email_exists' ||
+		(status === 422 &&
+			/already (been )?registered|already exists/i.test(message ?? ''))
+	) {
+		return ApiError.conflict('This email is already registered');
+	}
+	if (code === 'too_many_requests' || status === 429) {
+		return ApiError.tooManyRequests('Too many attempts. Try again later');
+	}
+	if (status && status >= 500) {
+		return ApiError.serviceUnavailable(
+			'The authentication service is unavailable',
+		);
+	}
+	if (code === 'weak_password' || status === 422) {
+		// El mensaje del proveedor ("Password should be at least 6
+		// characters") es útil y no sensible: se pasa tal cual.
+		return ApiError.badRequest(
+			message || 'Password does not meet the requirements',
+		);
+	}
+	return ApiError.badRequest('Registration failed');
 }
 
 /**

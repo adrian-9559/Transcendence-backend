@@ -14,6 +14,9 @@ export const userSchema = z.object({
 	// Cadena vacía para usuarios de teléfono, que en Supabase no tienen
 	// email. Se acepta para no romper esos registros al mapear.
 	email: z.union([z.email(), z.literal('')]),
+	// Nombre visible. Vive en user_metadata de Supabase Auth y lo fija
+	// el registro; null si la cuenta no tiene (cuentas anteriores).
+	name: z.string().nullable(),
 	createdAt: z.iso.datetime(),
 	lastSignInAt: z.iso.datetime().nullable(),
 });

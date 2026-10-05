@@ -3,8 +3,14 @@ import { asyncHandler } from '../common/http/async-handler';
 import { sendOk } from '../common/http/respond';
 import { parseOrThrow } from '../common/http/validate';
 import { currentUser, requireAuth } from '../common/middleware/require-auth';
-import { loginRequestSchema, type LoginResponse, type User } from '../models';
-import { login } from './auth.service';
+import {
+	loginRequestSchema,
+	registerRequestSchema,
+	type LoginResponse,
+	type RegisterResponse,
+	type User,
+} from '../models';
+import { login, register } from './auth.service';
 
 export const authRouter = Router();
 
@@ -18,6 +24,21 @@ authRouter.post(
 	asyncHandler(async (req, res) => {
 		const credentials = parseOrThrow(loginRequestSchema, req.body);
 		sendOk<LoginResponse>(res, await login(credentials));
+	}),
+);
+
+/**
+ * `POST /api/auth/register`
+ * Body: `{ email, password, name }`. Responde 201 con
+ * `{ user, session, emailConfirmationRequired }`: si el proyecto exige
+ * confirmar el email, `session` es null y el cliente debe mostrar el
+ * aviso en lugar de dar la sesión por hecha. 409 si el email ya existe.
+ */
+authRouter.post(
+	'/register',
+	asyncHandler(async (req, res) => {
+		const input = parseOrThrow(registerRequestSchema, req.body);
+		sendOk<RegisterResponse>(res, await register(input), 201);
 	}),
 );
 
