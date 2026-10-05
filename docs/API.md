@@ -10,13 +10,14 @@ Formato de todo el tráfico: **JSON UTF-8**.
 
 ## 1. Resumen
 
-| # | Método | Ruta              | Auth    | Para qué sirve                              |
-| - | ------ | ----------------- | ------- | ------------------------------------------- |
-| 1 | `GET`  | `/`               | —       | Identidad y versión de la API               |
-| 2 | `GET`  | `/health`         | —       | Liveness: ¿sigue viva la app?               |
-| 3 | `GET`  | `/health/ready`   | —       | Readiness: ¿responde Supabase?               |
-| 4 | `POST` | `/api/auth/login` | —       | Autenticar y obtener sesión                  |
-| 5 | `GET`  | `/api/auth/me`    | Bearer  | Perfil del portador del token                |
+| #   | Método | Ruta                 | Auth   | Para qué sirve                              |
+| --- | ------ | -------------------- | ------ | ------------------------------------------- |
+| 1   | `GET`  | `/`                  | —      | Identidad y versión de la API               |
+| 2   | `GET`  | `/health`            | —      | Liveness: ¿sigue viva la app?               |
+| 3   | `GET`  | `/health/ready`      | —      | Readiness: ¿responde Supabase?              |
+| 4   | `POST` | `/api/auth/register` | —      | Crear cuenta con email, contraseña y nombre |
+| 5   | `POST` | `/api/auth/login`    | —      | Autenticar y obtener sesión                 |
+| 6   | `GET`  | `/api/auth/me`       | Bearer | Perfil del portador del token               |
 
 Lo que cuelgue de `/api` es el contrato versionado del producto. `/` y
 `/health` son operativos y quedan fuera de ese contrato.
@@ -26,12 +27,12 @@ entrada solo entran por `body` (JSON) y por cabeceras.
 
 ### Requisitos comunes a todas
 
-| Requisito | Valor | Por qué |
-| --------- | ----- | ------- |
-| `Content-Type` | `application/json` | Obligatorio en las rutas con body. Sin él el body no se parsea y el validación falla con 400 `BAD_REQUEST` |
-| Tamaño de body | ≤ 100 KB | `express.json({ limit: '100kb' })`; por encima, 400 |
-| Origen (CORS) | Cabecera `Origin` | Solo se responde si está en `CORS_ORIGIN`; si la variable está vacía, se permite cualquiera |
-| TLS | Obligatorio en producción | Render lo termina; el cliente usa `https://` |
+| Requisito      | Valor                     | Por qué                                                                                                    |
+| -------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `Content-Type` | `application/json`        | Obligatorio en las rutas con body. Sin él el body no se parsea y el validación falla con 400 `BAD_REQUEST` |
+| Tamaño de body | ≤ 100 KB                  | `express.json({ limit: '100kb' })`; por encima, 400                                                        |
+| Origen (CORS)  | Cabecera `Origin`         | Solo se responde si está en `CORS_ORIGIN`; si la variable está vacía, se permite cualquiera                |
+| TLS            | Obligatorio en producción | Render lo termina; el cliente usa `https://`                                                               |
 
 ---
 
@@ -62,12 +63,13 @@ Toda respuesta, éxito o error, tiene las mismas tres claves:
 
 ### Códigos de error
 
-| `code`                | Status | Cuándo                                          |
-| --------------------- | ------ | ----------------------------------------------- |
+| `code`                | Status | Cuándo                                           |
+| --------------------- | ------ | ------------------------------------------------ |
 | `BAD_REQUEST`         | 400    | Body inválido, campo que falta o JSON malformado |
 | `UNAUTHORIZED`        | 401    | Credenciales o token inválidos/vencidos          |
 | `FORBIDDEN`           | 403    | Identidad válida pero sin permiso                |
 | `NOT_FOUND`           | 404    | Ruta o método inexistente                        |
+| `CONFLICT`            | 409    | El recurso ya existe (email registrado)          |
 | `PAYLOAD_TOO_LARGE`   | 413    | Body por encima del límite de 100 KB             |
 | `TOO_MANY_REQUESTS`   | 429    | Rate limit (login)                               |
 | `INTERNAL_ERROR`      | 500    | Fallo del servidor; no se filtra el detalle      |
@@ -86,16 +88,16 @@ apunta el cliente.
 
 ```json
 {
-  "success": true,
-  "data": { "name": "Transcendence API", "version": "0.0.1", "docs": "/api" },
-  "error": null
+	"success": true,
+	"data": { "name": "Transcendence API", "version": "0.0.1", "docs": "/api" },
+	"error": null
 }
 ```
 
-| Campo de `data` | Tipo   | Significado                     |
-| --------------- | ------ | ------------------------------- |
-| `name`          | string | Nombre del servicio             |
-| `version`       | string | Versión del `package.json`      |
+| Campo de `data` | Tipo   | Significado                       |
+| --------------- | ------ | --------------------------------- |
+| `name`          | string | Nombre del servicio               |
+| `version`       | string | Versión del `package.json`        |
 | `docs`          | string | Ruta base del contrato versionado |
 
 ```bash
@@ -123,9 +125,9 @@ el orquestador reiniciaría instancias que están perfectamente sanas.
 { "success": true, "data": { "status": "ok", "uptime": 160 }, "error": null }
 ```
 
-| Campo de `data` | Tipo   | Significado                          |
-| --------------- | ------ | ------------------------------------ |
-| `status`        | `"ok"` | Siempre `ok` si responde            |
+| Campo de `data` | Tipo   | Significado                             |
+| --------------- | ------ | --------------------------------------- |
+| `status`        | `"ok"` | Siempre `ok` si responde                |
 | `uptime`        | number | Segundos desde el arranque, redondeados |
 
 ```bash
@@ -150,22 +152,22 @@ instancia de rotación. **No** como health check de despliegue.
 
 ```json
 {
-  "success": true,
-  "data": { "status": "ok", "supabase": "connected", "uptime": 161 },
-  "error": null
+	"success": true,
+	"data": { "status": "ok", "supabase": "connected", "uptime": 161 },
+	"error": null
 }
 ```
 
-| Campo de `data` | Tipo             | Significado                  |
-| --------------- | ---------------- | ---------------------------- |
-| `status`        | `"ok"`           | Siempre `ok` si responde    |
-| `supabase`      | `"connected"`    | El proveedor respondió 200  |
-| `uptime`        | number           | Segundos desde el arranque   |
+| Campo de `data` | Tipo          | Significado                |
+| --------------- | ------------- | -------------------------- |
+| `status`        | `"ok"`        | Siempre `ok` si responde   |
+| `supabase`      | `"connected"` | El proveedor respondió 200 |
+| `uptime`        | number        | Segundos desde el arranque |
 
 **Errores:**
 
-| Status | `code`                | Causa                              |
-| ------ | --------------------- | ---------------------------------- |
+| Status | `code`                | Causa                                  |
+| ------ | --------------------- | -------------------------------------- |
 | 503    | `SERVICE_UNAVAILABLE` | Sin red, key revocada o Supabase caído |
 
 ```bash
@@ -174,17 +176,86 @@ curl https://transcendence-backend-6pzf.onrender.com/health/ready
 
 ---
 
-## 6. `POST /api/auth/login`
+## 6. `POST /api/auth/register`
+
+Crea la cuenta en Supabase Auth. Es la puerta de entrada: sin registro
+no hay login.
+
+**Admite — body (JSON), todos los campos obligatorios:**
+
+| Campo      | Tipo   | Restricciones                                                                                        | Obligatorio |
+| ---------- | ------ | ---------------------------------------------------------------------------------------------------- | ----------- |
+| `email`    | string | Formato de email válido. Se normaliza igual que en el login (trim + minúsculas)                      | Sí          |
+| `password` | string | 1 a 200 caracteres. La política real (mínimo 6) la aplica Supabase y su mensaje se devuelve tal cual | Sí          |
+| `name`     | string | Nombre visible, 1 a 50 caracteres tras recortar espacios. Se guarda en `user_metadata`               | Sí          |
+
+El objeto es **estricto**: cualquier clave adicional provoca 400.
+
+```bash
+curl -X POST http://localhost:3000/api/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"ada@example.com","password":"secreto-seguro","name":"Ada Lovelace"}'
+```
+
+**Devuelve** (201):
+
+```json
+{
+	"success": true,
+	"data": {
+		"user": {
+			"id": "11111111-1111-4111-8111-111111111111",
+			"email": "ada@example.com",
+			"name": "Ada Lovelace",
+			"createdAt": "2024-01-01T00:00:00.000Z",
+			"lastSignInAt": null
+		},
+		"session": {
+			"accessToken": "eyJhbGciOi...",
+			"refreshToken": "v1-abc123...",
+			"tokenType": "bearer",
+			"expiresIn": 3600,
+			"expiresAt": 1717236000
+		},
+		"emailConfirmationRequired": false
+	},
+	"error": null
+}
+```
+
+`user` y `session` tienen la misma forma que en el login (§7). La
+diferencia está en `emailConfirmationRequired`: si el proyecto exige
+confirmar el email, Supabase **no** devuelve sesión (`session: null`) y
+este flag lo indica, para que el cliente muestre "revisa tu correo" en
+lugar de dar la sesión por hecha.
+
+**Errores:**
+
+| Status | `code`                | Causa                                                                                               |
+| ------ | --------------------- | --------------------------------------------------------------------------------------------------- |
+| 400    | `BAD_REQUEST`         | Falta un campo, email mal formado, nombre vacío o clave extra                                       |
+| 400    | `BAD_REQUEST`         | Contraseña débil, con el mensaje del proveedor (p. ej. `Password should be at least 6 characters.`) |
+| 409    | `CONFLICT`            | El email ya está registrado                                                                         |
+| 429    | `TOO_MANY_REQUESTS`   | Rate limit de Supabase                                                                              |
+| 503    | `SERVICE_UNAVAILABLE` | Supabase Auth caído                                                                                 |
+
+> A diferencia del login, el 409 **sí** revela que el email existe: no
+> hay otra forma de decirle al usuario que inicie sesión en vez de
+> registrarse. Es el comportamiento estándar.
+
+---
+
+## 7. `POST /api/auth/login`
 
 Autentica contra Supabase Auth con email y contraseña, y devuelve la
 sesión. Es la única vía de entrada al resto de la API autenticada.
 
 **Admite — body (JSON), ambos campos obligatorios:**
 
-| Campo      | Tipo   | Restricciones                                          | Obligatorio |
-| ---------- | ------ | ------------------------------------------------------ | ----------- |
-| `email`    | string | Formato de email válido. Se normaliza antes: recorta espacios y pasa a minúsculas, así que `"  Ada@Example.COM "` funciona | Sí |
-| `password` | string | 1 a 200 caracteres                                     | Sí |
+| Campo      | Tipo   | Restricciones                                                                                                              | Obligatorio |
+| ---------- | ------ | -------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| `email`    | string | Formato de email válido. Se normaliza antes: recorta espacios y pasa a minúsculas, así que `"  Ada@Example.COM "` funciona | Sí          |
+| `password` | string | 1 a 200 caracteres                                                                                                         | Sí          |
 
 El objeto es **estricto**: cualquier clave adicional (por ejemplo
 `role: "admin"`) provoca 400 en lugar de ignorarse.
@@ -199,23 +270,24 @@ curl -X POST http://localhost:3000/api/auth/login \
 
 ```json
 {
-  "success": true,
-  "data": {
-    "user": {
-      "id": "11111111-1111-4111-8111-111111111111",
-      "email": "ada@example.com",
-      "createdAt": "2024-01-01T00:00:00.000Z",
-      "lastSignInAt": "2024-06-01T10:00:00.000Z"
-    },
-    "session": {
-      "accessToken": "eyJhbGciOi...",
-      "refreshToken": "v1-abc123...",
-      "tokenType": "bearer",
-      "expiresIn": 3600,
-      "expiresAt": 1717236000
-    }
-  },
-  "error": null
+	"success": true,
+	"data": {
+		"user": {
+			"id": "11111111-1111-4111-8111-111111111111",
+			"email": "ada@example.com",
+			"name": "Ada Lovelace",
+			"createdAt": "2024-01-01T00:00:00.000Z",
+			"lastSignInAt": "2024-06-01T10:00:00.000Z"
+		},
+		"session": {
+			"accessToken": "eyJhbGciOi...",
+			"refreshToken": "v1-abc123...",
+			"tokenType": "bearer",
+			"expiresIn": 3600,
+			"expiresAt": 1717236000
+		}
+	},
+	"error": null
 }
 ```
 
@@ -223,12 +295,13 @@ curl -X POST http://localhost:3000/api/auth/login \
 
 Definido en `src/models/user.model.ts`.
 
-| Campo          | Tipo              | Significado                                            |
-| -------------- | ----------------- | ------------------------------------------------------ |
-| `id`           | string (UUID)     | Identificador del usuario en Supabase                  |
-| `email`        | string            | Email; cadena vacía en usuarios de teléfono            |
-| `createdAt`    | string (ISO 8601) | Fecha de alta                                           |
-| `lastSignInAt` | string \| null    | Último acceso; `null` si nunca ha entrado              |
+| Campo          | Tipo              | Significado                                                  |
+| -------------- | ----------------- | ------------------------------------------------------------ |
+| `id`           | string (UUID)     | Identificador del usuario en Supabase                        |
+| `email`        | string            | Email; cadena vacía en usuarios de teléfono                  |
+| `name`         | string \| null    | Nombre visible (`user_metadata`); null si la cuenta no tiene |
+| `createdAt`    | string (ISO 8601) | Fecha de alta                                                |
+| `lastSignInAt` | string \| null    | Último acceso; `null` si nunca ha entrado                    |
 
 Este objeto **nunca** incluye metadata de Supabase Auth
 (`app_metadata`, `factors`, …): es dato sensible del proveedor y no
@@ -238,13 +311,13 @@ sale del servidor. Hay un test que lo garantiza.
 
 Definida en `src/models/session.model.ts`.
 
-| Campo          | Tipo   | Significado                                                |
-| -------------- | ------ | ---------------------------------------------------------- |
-| `accessToken`  | string | JWT de acceso. Viajar en `Authorization: Bearer <token>`     |
-| `refreshToken` | string | Para renovar la sesión. No guardarlo sin cifrar             |
-| `tokenType`    | string | Normalmente `bearer`                                        |
-| `expiresIn`    | number | Segundos de validez del `accessToken`                       |
-| `expiresAt`    | number | Unix timestamp (segundos) de caducidad                       |
+| Campo          | Tipo   | Significado                                              |
+| -------------- | ------ | -------------------------------------------------------- |
+| `accessToken`  | string | JWT de acceso. Viajar en `Authorization: Bearer <token>` |
+| `refreshToken` | string | Para renovar la sesión. No guardarlo sin cifrar          |
+| `tokenType`    | string | Normalmente `bearer`                                     |
+| `expiresIn`    | number | Segundos de validez del `accessToken`                    |
+| `expiresAt`    | number | Unix timestamp (segundos) de caducidad                   |
 
 `accessToken` caduca en `expiresIn` segundos. **El endpoint de refresco
 todavía no existe**: de momento, si caduca, hay que volver a hacer
@@ -252,13 +325,13 @@ login.
 
 **Errores:**
 
-| Status | `code`                | Causa                                             |
-| ------ | --------------------- | ------------------------------------------------- |
-| 400    | `BAD_REQUEST`         | Falta un campo, email mal formado, clave extra     |
-| 401    | `UNAUTHORIZED`        | Credenciales incorrectas o email inexistente      |
-| 403    | `FORBIDDEN`           | Email registrado pero sin confirmar               |
-| 429    | `TOO_MANY_REQUESTS`   | Rate limit de Supabase; reintentar más tarde      |
-| 503    | `SERVICE_UNAVAILABLE` | Supabase Auth caído                               |
+| Status | `code`                | Causa                                          |
+| ------ | --------------------- | ---------------------------------------------- |
+| 400    | `BAD_REQUEST`         | Falta un campo, email mal formado, clave extra |
+| 401    | `UNAUTHORIZED`        | Credenciales incorrectas o email inexistente   |
+| 403    | `FORBIDDEN`           | Email registrado pero sin confirmar            |
+| 429    | `TOO_MANY_REQUESTS`   | Rate limit de Supabase; reintentar más tarde   |
+| 503    | `SERVICE_UNAVAILABLE` | Supabase Auth caído                            |
 
 > **El 401 es siempre idéntico** exista o no el email. Responder distinto
 > según el caso permitiría enumerar cuentas registradas. El código real
@@ -268,22 +341,22 @@ Ejemplo de 400 con detalle por campo:
 
 ```json
 {
-  "success": false,
-  "data": null,
-  "error": {
-    "code": "BAD_REQUEST",
-    "message": "Invalid request data",
-    "details": [
-      { "field": "email", "message": "Email is not a valid email address" },
-      { "field": "password", "message": "Password is required" }
-    ]
-  }
+	"success": false,
+	"data": null,
+	"error": {
+		"code": "BAD_REQUEST",
+		"message": "Invalid request data",
+		"details": [
+			{ "field": "email", "message": "Email is not a valid email address" },
+			{ "field": "password", "message": "Password is required" }
+		]
+	}
 }
 ```
 
 ---
 
-## 7. `GET /api/auth/me`
+## 8. `GET /api/auth/me`
 
 Perfil del portador del token. Sirve para que el cliente valide su
 `accessToken` al arrancar la sesión y sepa con quién está.
@@ -293,9 +366,9 @@ que un token caducado, falsificado o revocado se rechaza.
 
 **Admite:** ninguna cabecera aparte de la de autenticación.
 
-| Cabecera                        | Formato                        | Obligatoria |
-| ------------------------------- | ------------------------------ | ----------- |
-| `Authorization`                 | `Bearer <accessToken>`         | Sí |
+| Cabecera        | Formato                | Obligatoria |
+| --------------- | ---------------------- | ----------- |
+| `Authorization` | `Bearer <accessToken>` | Sí          |
 
 El esquema es `Bearer` (admite `bearer` en minúscula). Cualquier otro
 esquema, o token vacío, se rechaza.
@@ -304,14 +377,15 @@ esquema, o token vacío, se rechaza.
 
 ```json
 {
-  "success": true,
-  "data": {
-    "id": "11111111-1111-4111-8111-111111111111",
-    "email": "ada@example.com",
-    "createdAt": "2024-01-01T00:00:00.000Z",
-    "lastSignInAt": "2024-06-01T10:00:00.000Z"
-  },
-  "error": null
+	"success": true,
+	"data": {
+		"id": "11111111-1111-4111-8111-111111111111",
+		"email": "ada@example.com",
+		"name": "Ada Lovelace",
+		"createdAt": "2024-01-01T00:00:00.000Z",
+		"lastSignInAt": "2024-06-01T10:00:00.000Z"
+	},
+	"error": null
 }
 ```
 
@@ -322,15 +396,15 @@ curl http://localhost:3000/api/auth/me \
 
 **Errores:**
 
-| Status | `code`         | `message`                          | Causa                              |
-| ------ | -------------- | ---------------------------------- | ---------------------------------- |
-| 401    | `UNAUTHORIZED` | `Missing Authorization header`     | No se envió la cabecera             |
-| 401    | `UNAUTHORIZED` | `Expected format is "Bearer <token>"` | Esquema distinto de `Bearer`    |
-| 401    | `UNAUTHORIZED` | `Invalid or expired token`         | Token caducado, revocado o falso   |
+| Status | `code`         | `message`                             | Causa                            |
+| ------ | -------------- | ------------------------------------- | -------------------------------- |
+| 401    | `UNAUTHORIZED` | `Missing Authorization header`        | No se envió la cabecera          |
+| 401    | `UNAUTHORIZED` | `Expected format is "Bearer <token>"` | Esquema distinto de `Bearer`     |
+| 401    | `UNAUTHORIZED` | `Invalid or expired token`            | Token caducado, revocado o falso |
 
 ---
 
-## 8. Comportamiento transversal
+## 9. Comportamiento transversal
 
 ### 404
 
@@ -339,9 +413,9 @@ qué se pidió:
 
 ```json
 {
-  "success": false,
-  "data": null,
-  "error": { "code": "NOT_FOUND", "message": "Route not found: GET /no-existe" }
+	"success": false,
+	"data": null,
+	"error": { "code": "NOT_FOUND", "message": "Route not found: GET /no-existe" }
 }
 ```
 
@@ -352,9 +426,12 @@ handler**, con 413 `PAYLOAD_TOO_LARGE`:
 
 ```json
 {
-  "success": false,
-  "data": null,
-  "error": { "code": "PAYLOAD_TOO_LARGE", "message": "Request body is too large (limit 100kb)" }
+	"success": false,
+	"data": null,
+	"error": {
+		"code": "PAYLOAD_TOO_LARGE",
+		"message": "Request body is too large (limit 100kb)"
+	}
 }
 ```
 
@@ -377,23 +454,26 @@ permite despliegues sin cortes.
 
 ---
 
-## 9. Modelos
+## 10. Modelos
 
 Viven en `src/models/` y son la fuente de verdad del contrato. Cada uno
 es un esquema Zod que valida y genera su tipo a la vez (`z.infer`), así
 que tipo y validación no pueden desincronizarse.
 
-| Archivo            | Qué define                                             |
-| ------------------ | ------------------------------------------------------ |
-| `user.model.ts`    | `userSchema` / `User` — perfil público                 |
-| `session.model.ts` | `sessionSchema` / `Session` — tokens y caducidad       |
-| `auth.model.ts`    | `loginRequestSchema` / `LoginRequest` / `LoginResponse` |
+| Archivo            | Qué define                                                                                                                 |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `user.model.ts`    | `userSchema` / `User` — perfil público                                                                                     |
+| `session.model.ts` | `sessionSchema` / `Session` — tokens y caducidad                                                                           |
+| `auth.model.ts`    | `loginRequestSchema` / `LoginRequest` / `LoginResponse` + `registerRequestSchema` / `RegisterRequest` / `RegisterResponse` |
+
+El `User` incluye `name` (string o null): el nombre visible guardado en
+`user_metadata` por el registro, `null` en cuentas anteriores.
 
 Para añadir un campo al perfil se toca el modelo, no la ruta.
 
 ---
 
-## 10. Cómo añadir una ruta nueva
+## 11. Cómo añadir una ruta nueva
 
 1. **Modelo** en `src/models/`: esquema Zod + tipo. Si acepta datos de
    entrada, ese esquema es también su validación.
