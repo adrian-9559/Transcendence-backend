@@ -72,7 +72,7 @@ Toda respuesta, éxito o error, tiene las mismas tres claves:
 | `NOT_FOUND`           | 404    | Ruta o método inexistente                        |
 | `CONFLICT`            | 409    | El recurso ya existe (email registrado)          |
 | `PAYLOAD_TOO_LARGE`   | 413    | Body por encima del límite de 100 KB             |
-| `TOO_MANY_REQUESTS`   | 429    | Rate limit (login)                               |
+| `TOO_MANY_REQUESTS`   | 429    | Rate limit de Supabase (login, register, logout) |
 | `INTERNAL_ERROR`      | 500    | Fallo del servidor; no se filtra el detalle      |
 | `SERVICE_UNAVAILABLE` | 503    | Supabase no responde                             |
 
@@ -451,14 +451,14 @@ curl -X POST http://localhost:3000/api/auth/logout \
 
 **Errores:**
 
-| Status | `code`                | `message`                                   | Causa                                 |
-| ------ | --------------------- | ------------------------------------------- | ------------------------------------- |
-| 400    | `BAD_REQUEST`         | `Invalid request data` (+ `details`)        | `scope` desconocido o clave extra     |
-| 401    | `UNAUTHORIZED`        | `Missing Authorization header`              | No se envió la cabecera               |
-| 401    | `UNAUTHORIZED`        | `Expected format is "Bearer <token>"`       | Esquema distinto de `Bearer`          |
-| 401    | `UNAUTHORIZED`        | `Session already closed or token invalid`   | Token caducado, revocado o ya cerrado |
-| 429    | `TOO_MANY_REQUESTS`   | `Too many attempts. Try again later`        | Rate limit de Supabase                |
-| 503    | `SERVICE_UNAVAILABLE` | `The authentication service is unavailable` | Supabase Auth caído                   |
+| Status | `code`                | `message`                                                                            | Causa                                 |
+| ------ | --------------------- | ------------------------------------------------------------------------------------ | ------------------------------------- |
+| 400    | `BAD_REQUEST`         | `Invalid request data` (+ `details`)                                                 | `scope` desconocido o clave extra     |
+| 401    | `UNAUTHORIZED`        | `Missing Authorization header`                                                       | No se envió la cabecera               |
+| 401    | `UNAUTHORIZED`        | `Expected format is "Bearer <token>"`                                                | Esquema distinto de `Bearer`          |
+| 401    | `UNAUTHORIZED`        | `Session already closed or token invalid`                                            | Token caducado, revocado o ya cerrado |
+| 429    | `TOO_MANY_REQUESTS`   | `Too many attempts…` o el mensaje del proveedor (p. ej. `Email rate limit exceeded`) | Rate limit de Supabase                |
+| 503    | `SERVICE_UNAVAILABLE` | `The authentication service is unavailable`                                          | Supabase Auth caído                   |
 
 ---
 
@@ -538,9 +538,11 @@ Para añadir un campo al perfil se toca el modelo, no la ruta.
 2. **Lógica** en `src/<dominio>/<dominio>.service.ts`. Para fallar, lanza
    `ApiError` con uno de los códigos de §2.
 3. **Ruta** en `src/<dominio>/<dominio>.routes.ts`: valida con
-   `parseOrThrow(schema, req.body)` y responde con `sendOk(res, dato)`.
-   Envoltura en `asyncHandler` y cierra a `next` con `requireAuth()` si
-   necesita token.
+   `parseOrThrow(schema, req.body)` (o `req.body ?? {}` si el body es
+   opcional) y responde con `sendOk(res, dato)`. Envoltura en
+   `asyncHandler`; si necesita token, protégela con `requireAuth()` o
+   extrae el token con `parseBearerToken()` cuando sea el propio
+   proveedor quien lo valide (como hace el logout).
 4. **Montaje** del router en `src/routes.ts` bajo `/api`.
 5. **Tests** en `<dominio>.routes.spec.ts` con el cliente de
    `src/testing/api.client.ts`, mockeando
