@@ -1,6 +1,6 @@
 import { createApp } from '../src/app';
 import { api, apiError, data } from '../src/testing/api.client';
-import type { LoginResponse, User } from '../src/models';
+import type { LoginResponse, User, UserSettings } from '../src/models';
 
 /**
  * E2E del login contra el Supabase real. Solo corre con credenciales de
@@ -77,6 +77,22 @@ describeIf('Auth (e2e)', () => {
 			code: 'CONFLICT',
 			message: 'This email is already registered',
 		});
+	});
+
+	it('GET /api/auth/settings devuelve los ajustes sin modificar nada', async () => {
+		const login = await client
+			.post('/api/auth/login')
+			.send({ email, password });
+		const { session } = data<LoginResponse>(login);
+
+		const res = await client
+			.get('/api/auth/settings')
+			.set('Authorization', `Bearer ${session.accessToken}`);
+
+		expect(res.status).toBe(200);
+		const settings = data<UserSettings>(res);
+		expect(Object.keys(settings).sort()).toEqual(['avatar', 'theme']);
+		expect('motion' in settings).toBe(false);
 	});
 
 	it('el logout invalida la sesión para GET /api/auth/me', async () => {

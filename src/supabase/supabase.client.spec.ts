@@ -2,6 +2,7 @@ import { ApiError } from '../common/http/api-error';
 import {
 	getSupabaseAdminClient,
 	getSupabaseClient,
+	getUserScopedClient,
 	pingSupabase,
 	resetSupabaseClient,
 } from './supabase.client';
@@ -50,6 +51,23 @@ describe('supabase.client', () => {
 		it('fails fast without a valid env', () => {
 			process.env.SUPABASE_URL = 'no-es-una-url';
 			expect(() => getSupabaseClient()).toThrow(/SUPABASE_URL/);
+		});
+	});
+
+	describe('getUserScopedClient', () => {
+		it('builds a client without touching the network', () => {
+			expect(getUserScopedClient('token-abc')).toBeDefined();
+		});
+
+		it('never caches: each token gets its own client', () => {
+			expect(getUserScopedClient('token-a')).not.toBe(
+				getUserScopedClient('token-a'),
+			);
+		});
+
+		it('fails fast without a valid env', () => {
+			process.env.SUPABASE_URL = 'no-es-una-url';
+			expect(() => getUserScopedClient('token-abc')).toThrow(/SUPABASE_URL/);
 		});
 	});
 

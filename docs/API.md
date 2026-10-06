@@ -10,16 +10,18 @@ Formato de todo el tráfico: **JSON UTF-8**.
 
 ## 1. Resumen
 
-| #   | Método | Ruta                 | Auth   | Para qué sirve                              |
-| --- | ------ | -------------------- | ------ | ------------------------------------------- |
-| 1   | `GET`  | `/`                  | —      | Identidad y versión de la API               |
-| 2   | `GET`  | `/health`            | —      | Liveness: ¿sigue viva la app?               |
-| 3   | `GET`  | `/health/ready`      | —      | Readiness: ¿responde Supabase?              |
-| 4   | `POST` | `/api/auth/register` | —      | Crear cuenta con email, contraseña y nombre |
-| 5   | `POST` | `/api/auth/login`    | —      | Autenticar y obtener sesión                 |
-| 6   | `GET`  | `/api/auth/me`       | Bearer | Perfil del portador del token               |
-| 7   | `POST` | `/api/auth/logout`   | Bearer | Revocar la sesión en Supabase               |
+| #   | Método   | Ruta                 | Auth   | Para qué sirve                              |
+| --- | -------- | -------------------- | ------ | ------------------------------------------- |
+| 1   | `GET`    | `/`                  | —      | Identidad y versión de la API               |
+| 2   | `GET`    | `/health`            | —      | Liveness: ¿sigue viva la app?               |
+| 3   | `GET`    | `/health/ready`      | —      | Readiness: ¿responde Supabase?              |
+| 4   | `POST`   | `/api/auth/register` | —      | Crear cuenta con email, contraseña y nombre |
+| 5   | `POST`   | `/api/auth/login`    | —      | Autenticar y obtener sesión                 |
+| 6   | `GET`    | `/api/auth/me`       | Bearer | Perfil del portador del token               |
+| 7   | `POST`   | `/api/auth/logout`   | Bearer | Revocar la sesión en Supabase               |
 | 8   | `DELETE` | `/api/auth/account`  | Bearer | Borrar la cuenta (irreversible)             |
+| 9   | `GET`    | `/api/auth/settings` | Bearer | Leer los ajustes guardados                  |
+| 10  | `PATCH`  | `/api/auth/settings` | Bearer | Guardar theme y/o avatar                    |
 
 Lo que cuelgue de `/api` es el contrato versionado del producto. `/` y
 `/health` son operativos y quedan fuera de ese contrato.
@@ -481,7 +483,11 @@ curl -X DELETE http://localhost:3000/api/auth/account \
 **Devuelve** (200):
 
 ```json
-{ "success": true, "data": { "deleted": true, "userId": "33b8726c-…" }, "error": null }
+{
+	"success": true,
+	"data": { "deleted": true, "userId": "33b8726c-…" },
+	"error": null
+}
 ```
 
 Es **idempotente**: si la cuenta ya no existía se responde éxito igual,
@@ -492,9 +498,9 @@ porque el estado final deseado ya se cumple.
 | Status | `code`                | Causa                                                   |
 | ------ | --------------------- | ------------------------------------------------------- |
 | 401    | `UNAUTHORIZED`        | Sin cabecera, mal esquema o token inválido (como `/me`) |
-| 429    | `TOO_MANY_REQUESTS`   | Rate limit de Supabase                                   |
+| 429    | `TOO_MANY_REQUESTS`   | Rate limit de Supabase                                  |
 | 500    | `INTERNAL_ERROR`      | Fallo al borrar (p. ej. service_role mal configurada)   |
-| 503    | `SERVICE_UNAVAILABLE` | Supabase Auth caído                                      |
+| 503    | `SERVICE_UNAVAILABLE` | Supabase Auth caído                                     |
 
 > Requiere `SUPABASE_SERVICE_ROLE_KEY` en el servidor: es la única ruta
 > que usa la Admin API (bypass RLS). Sin la key responde 500. La key
@@ -502,7 +508,90 @@ porque el estado final deseado ya se cumple.
 
 ---
 
-## 11. Comportamiento transversal
+## 11. `GET /api/auth/settings`
+
+Ajustes guardados del portador del token (`theme` y `avatar`). Sin
+body: reutiliza el usuario ya validado, cero llamadas extra al
+proveedor. El login y `/me` ya incluyen estos mismos datos, así que
+esta ruta sirve para recargarlos desde la página de ajustes.
+
+**Devuelve** (200):
+
+```json
+{
+	"success": true,
+	"data": { "theme": "cyan", "avatar": { "shape": "Cube", "eyes": "Slant" } },
+	"error": null
+}
+```
+
+En cuentas anteriores a los ajustes, `theme` y `avatar` son `null`: el
+frontend cae a sus valores locales (cyan / Cube / Slant).
+
+**Errores:**
+
+| Status | `code`         | Causa                                                   |
+| ------ | -------------- | ------------------------------------------------------- |
+| 401    | `UNAUTHORIZED` | Sin cabecera, mal esquema o token inválido (como `/me`) |
+
+---
+
+## 12. `PATCH /api/auth/settings`
+
+Guarda `theme` y/o `avatar` en el `user_metadata` del propio usuario.
+El token autoriza la operación: nadie puede tocar ajustes ajenos.
+
+**Admite — body (JSON), al menos un campo, objeto estricto:**
+
+| Campo    | Tipo                                                                   | Obligatorio    |
+| -------- | ---------------------------------------------------------------------- | -------------- |
+| `theme`  | Uno de `cyan`, `magenta`, `lime`, `amber`, `crimson`, `violet`, `acid` | Uno de los dos |
+| `avatar` | Objeto completo `{ shape, eyes }` (ver valores abajo)                  | Uno de los dos |
+
+Valores de `avatar.shape`: `Circle`, `Cube`, `Pill`, `Hexagon`,
+`Hex flat` (con espacio), `Star`, `Heart`, `Flower`, `Sun`, `Diamond`,
+`Egg`, `Ghost`. Valores de `avatar.eyes`: `Slant`, `Dots`, `Squares`,
+`Almonds`, `Rings`, `Hearts`, `Sparkles`, `Stars`, `Diamonds`. Son los
+identificadores exactos del frontend (`src/data/themes.ts`,
+`src/data/eye.ts`): distinguen mayúsculas y el avatar debe venir
+completo, porque el proveedor sustituye el objeto anidado en vez de
+fusionarlo.
+
+```bash
+curl -X PATCH http://localhost:3000/api/auth/settings \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"theme":"violet","avatar":{"shape":"Hex flat","eyes":"Stars"}}'
+```
+
+**Devuelve** (200) los ajustes actualizados:
+
+```json
+{
+	"success": true,
+	"data": {
+		"theme": "violet",
+		"avatar": { "shape": "Hex flat", "eyes": "Stars" }
+	},
+	"error": null
+}
+```
+
+**Errores:**
+
+| Status | `code`                | Causa                                       |
+| ------ | --------------------- | ------------------------------------------- |
+| 400    | `BAD_REQUEST`         | Body vacío, valor desconocido o clave extra |
+| 401    | `UNAUTHORIZED`        | Sin cabecera, mal esquema o token inválido  |
+| 429    | `TOO_MANY_REQUESTS`   | Rate limit de Supabase                      |
+| 503    | `SERVICE_UNAVAILABLE` | Supabase Auth caído                         |
+
+> "Reducción de movimiento" (`ll.motion`) **no** pasa por aquí: vive
+> solo en el frontend y nunca se guarda en el backend.
+
+---
+
+## 13. Comportamiento transversal
 
 ### 404
 
@@ -552,26 +641,28 @@ permite despliegues sin cortes.
 
 ---
 
-## 12. Modelos
+## 14. Modelos
 
 Viven en `src/models/` y son la fuente de verdad del contrato. Cada uno
 es un esquema Zod que valida y genera su tipo a la vez (`z.infer`), así
 que tipo y validación no pueden desincronizarse.
 
-| Archivo            | Qué define                                                        |
-| ------------------ | ----------------------------------------------------------------- |
-| `user.model.ts`    | `userSchema` / `User` — perfil público                            |
-| `session.model.ts` | `sessionSchema` / `Session` — tokens y caducidad                  |
-| `auth.model.ts`    | login, register y logout: esquemas de entrada, tipos y respuestas |
+| Archivo             | Qué define                                                                                |
+| ------------------- | ----------------------------------------------------------------------------------------- |
+| `user.model.ts`     | `userSchema` / `User` — perfil público                                                    |
+| `session.model.ts`  | `sessionSchema` / `Session` — tokens y caducidad                                          |
+| `auth.model.ts`     | login, register y logout: esquemas de entrada, tipos y respuestas                         |
+| `settings.model.ts` | `themeSchema`, `avatarSchema`, `updateSettingsSchema` / `Theme`, `Avatar`, `UserSettings` |
 
-El `User` incluye `name` (string o null): el nombre visible guardado en
-`user_metadata` por el registro, `null` en cuentas anteriores.
+El `User` incluye `name` (string o null) más `theme` y `avatar`
+(nulos en cuentas anteriores a los ajustes): todo vive en
+`user_metadata` y el login lo devuelve sin peticiones extra.
 
 Para añadir un campo al perfil se toca el modelo, no la ruta.
 
 ---
 
-## 13. Cómo añadir una ruta nueva
+## 15. Cómo añadir una ruta nueva
 
 1. **Modelo** en `src/models/`: esquema Zod + tipo. Si acepta datos de
    entrada, ese esquema es también su validación.

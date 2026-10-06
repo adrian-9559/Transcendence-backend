@@ -1,8 +1,12 @@
 import {
+	avatarEyesSchema,
+	avatarShapeSchema,
 	loginRequestSchema,
 	logoutRequestSchema,
 	registerRequestSchema,
 	sessionSchema,
+	themeSchema,
+	updateSettingsSchema,
 	userSchema,
 } from './index';
 
@@ -10,6 +14,8 @@ const validUser = {
 	id: '11111111-1111-4111-8111-111111111111',
 	email: 'ada@example.com',
 	name: 'Ada Lovelace',
+	theme: 'violet',
+	avatar: { shape: 'Hex flat', eyes: 'Stars' },
 	createdAt: '2024-01-01T00:00:00.000Z',
 	lastSignInAt: '2024-06-01T10:00:00.000Z',
 };
@@ -55,6 +61,121 @@ describe('userSchema', () => {
 		expect(userSchema.safeParse({ ...validUser, email: 'nope' }).success).toBe(
 			false,
 		);
+	});
+
+	it('accepts null settings (accounts without any)', () => {
+		const user = userSchema.parse({ ...validUser, theme: null, avatar: null });
+		expect(user.theme).toBeNull();
+		expect(user.avatar).toBeNull();
+	});
+
+	it('rejects an unknown theme', () => {
+		expect(
+			userSchema.safeParse({ ...validUser, theme: 'infrared' }).success,
+		).toBe(false);
+	});
+
+	it('rejects an unknown avatar shape, even with valid casing nearby', () => {
+		expect(
+			userSchema.safeParse({
+				...validUser,
+				avatar: { shape: 'Hex Flat', eyes: 'Stars' },
+			}).success,
+		).toBe(false);
+	});
+
+	it('rejects a partial avatar', () => {
+		expect(
+			userSchema.safeParse({ ...validUser, avatar: { shape: 'Cube' } }).success,
+		).toBe(false);
+	});
+});
+
+describe('settings identifiers', () => {
+	it('match the frontend data files exactly', () => {
+		// frontend/src/data/themes.ts → ThemeId
+		expect(themeSchema.options).toEqual([
+			'cyan',
+			'magenta',
+			'lime',
+			'amber',
+			'crimson',
+			'violet',
+			'acid',
+		]);
+		// frontend/src/data/eye.ts → EYE_SHAPES (ojo: "Hex flat" con espacio)
+		expect(avatarShapeSchema.options).toEqual([
+			'Circle',
+			'Cube',
+			'Pill',
+			'Hexagon',
+			'Hex flat',
+			'Star',
+			'Heart',
+			'Flower',
+			'Sun',
+			'Diamond',
+			'Egg',
+			'Ghost',
+		]);
+		// frontend/src/data/eye.ts → EYE_LOOKS
+		expect(avatarEyesSchema.options).toEqual([
+			'Slant',
+			'Dots',
+			'Squares',
+			'Almonds',
+			'Rings',
+			'Hearts',
+			'Sparkles',
+			'Stars',
+			'Diamonds',
+		]);
+	});
+});
+
+describe('updateSettingsSchema', () => {
+	it('accepts theme alone', () => {
+		expect(updateSettingsSchema.parse({ theme: 'acid' })).toEqual({
+			theme: 'acid',
+		});
+	});
+
+	it('accepts a complete avatar alone', () => {
+		expect(
+			updateSettingsSchema.parse({ avatar: { shape: 'Cube', eyes: 'Slant' } }),
+		).toEqual({ avatar: { shape: 'Cube', eyes: 'Slant' } });
+	});
+
+	it('accepts both at once', () => {
+		expect(
+			updateSettingsSchema.parse({
+				theme: 'lime',
+				avatar: { shape: 'Egg', eyes: 'Diamonds' },
+			}),
+		).toEqual({
+			theme: 'lime',
+			avatar: { shape: 'Egg', eyes: 'Diamonds' },
+		});
+	});
+
+	it('rejects an empty body', () => {
+		const result = updateSettingsSchema.safeParse({});
+		expect(result.success).toBe(false);
+		if (!result.success) {
+			expect(result.error.issues[0].message).toBe(
+				'At least one setting must be provided',
+			);
+		}
+	});
+
+	it('rejects unknown values and unknown fields', () => {
+		expect(
+			updateSettingsSchema.safeParse({ theme: 'ultraviolet' }).success,
+		).toBe(false);
+		expect(
+			updateSettingsSchema.safeParse({ theme: 'cyan', motion: 'reduced' })
+				.success,
+		).toBe(false);
 	});
 });
 

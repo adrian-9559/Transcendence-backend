@@ -5,8 +5,11 @@ import type {
 import { ApiError } from '../common/http/api-error';
 import { logger } from '../common/logger';
 import { validateEnv } from '../config/env.validation';
+import { z } from 'zod';
 import {
+	avatarSchema,
 	sessionSchema,
+	themeSchema,
 	userSchema,
 	type DeleteAccountResponse,
 	type LoginRequest,
@@ -16,11 +19,14 @@ import {
 	type RegisterRequest,
 	type RegisterResponse,
 	type Session,
+	type UpdateSettingsRequest,
 	type User,
+	type UserSettings,
 } from '../models';
 import {
 	getSupabaseAdminClient,
 	getSupabaseClient,
+	getUserScopedClient,
 } from '../supabase/supabase.client';
 
 /**
@@ -189,6 +195,62 @@ export function mapDeleteError(error: {
 }
 
 /**
+ * `GET /api/auth/settings` — devuelve los ajustes guardados del
+ * portador del token. Reutiliza el usuario ya validado: cero llamadas
+ * extra al proveedor.
+ */
+export function getSettings(user: User): UserSettings {
+	return { theme: user.theme, avatar: user.avatar };
+}
+
+/**
+ * `PATCH /api/auth/settings` — guarda theme y/o avatar en el
+ * `user_metadata` del propio usuario (solo los campos enviados).
+ * El token autoriza la operación: nadie puede tocar ajustes ajenos.
+ */
+export async function updateSettings(
+	accessToken: string,
+	input: UpdateSettingsRequest,
+): Promise<UserSettings> {
+	const supabase = getUserScopedClient(accessToken);
+	const { data, error } = await supabase.auth.updateUser({ data: input });
+
+	if (error) throw mapSettingsError(error);
+	if (!data.user) {
+		throw ApiError.internal(
+			'Supabase returned an incomplete settings response',
+		);
+	}
+	return getSettings(toPublicUser(data.user));
+}
+
+/**
+ * Traduce los errores de guardado de ajustes a nuestro formato. Un
+ * 401/403 es token inválido; el resto sigue el patrón de auth.
+ */
+export function mapSettingsError(error: {
+	code?: string;
+	status?: number;
+}): ApiError {
+	logger.warn(
+		`Settings update rejected by Supabase (code=${error.code ?? 'unknown'}, status=${error.status ?? '-'})`,
+	);
+
+	if (error.status === 401 || error.status === 403) {
+		return ApiError.unauthorized('Invalid or expired token');
+	}
+	if (error.status === 429) {
+		return ApiError.tooManyRequests('Too many attempts. Try again later');
+	}
+	if (error.status && error.status >= 500) {
+		return ApiError.serviceUnavailable(
+			'The authentication service is unavailable',
+		);
+	}
+	return ApiError.badRequest('Settings update failed');
+}
+
+/**
  * `GET /api/auth/me` — resuelve el usuario del access token Bearer.
  * `getUser(token)` valida contra el servidor de Auth (no solo el JWT),
  * así que un token caducado o revocado se rechaza aquí.
@@ -207,26 +269,32 @@ export async function getCurrentUser(accessToken: string): Promise<User> {
  * cuela un objeto raro por la API.
  */
 export function toPublicUser(user: SupabaseUser): User {
+	const metadata = (user.user_metadata ?? {}) as Record<string, unknown>;
 	return userSchema.parse({
 		id: user.id,
 		email: user.email ?? '',
-		name: metadataName(user),
+		name: metadataText(metadata.name),
+		theme: metadataValue(themeSchema, metadata.theme),
+		avatar: metadataValue(avatarSchema, metadata.avatar),
 		createdAt: user.created_at,
 		lastSignInAt: user.last_sign_in_at ?? null,
 	});
 }
 
 /**
- * Extrae el nombre visible de `user_metadata`. Devuelve null ante
- * cualquier forma inesperada (cuentas anteriores al registro con nombre
- * o metadata editada a mano): un perfil sin nombre nunca debe ser un 500.
+ * Lee un campo de `user_metadata` y devuelve null ante cualquier forma
+ * inesperada (cuentas anteriores o metadata editada a mano): un perfil
+ * con datos raros nunca debe ser un 500.
  */
-function metadataName(user: SupabaseUser): string | null {
-	const metadata = user.user_metadata as Record<string, unknown> | null;
-	const raw = metadata?.name;
-	if (typeof raw !== 'string') return null;
-	const name = raw.trim();
-	return name.length > 0 ? name : null;
+function metadataValue<T>(schema: z.ZodType<T>, value: unknown): T | null {
+	const parsed = schema.safeParse(value);
+	return parsed.success ? parsed.data : null;
+}
+
+/** Texto recortado no vacío, o null (requisito del nombre visible). */
+function metadataText(value: unknown): string | null {
+	const parsed = z.string().trim().min(1).safeParse(value);
+	return parsed.success ? parsed.data : null;
 }
 
 /** Mapea la sesión de Supabase a camelCase del contrato público. */

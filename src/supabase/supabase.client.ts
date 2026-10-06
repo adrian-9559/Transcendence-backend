@@ -27,6 +27,20 @@ export function resetSupabaseClient(): void {
 }
 
 /**
+ * Cliente con el token del usuario en la cabecera, para que Auth sepa
+ * quién llama (p. ej. `updateUser` solo toca al dueño del token).
+ * Sin caché a propósito: cada petición trae un token distinto y un
+ * cliente cacheado filtraría sesiones entre usuarios.
+ */
+export function getUserScopedClient(accessToken: string): SupabaseClient {
+	const { SUPABASE_URL, SUPABASE_ANON_KEY } = validateEnv();
+	return createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+		auth: { persistSession: false, autoRefreshToken: false },
+		global: { headers: { Authorization: `Bearer ${accessToken}` } },
+	});
+}
+
+/**
  * Cliente con service_role (bypass RLS + Admin API). Solo para
  * operaciones que la anon key no puede hacer, como borrar usuarios.
  * La key vive solo en el servidor y jamás sale en una respuesta.

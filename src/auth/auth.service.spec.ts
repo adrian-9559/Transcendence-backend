@@ -6,23 +6,28 @@ import {
 import {
 	getSupabaseAdminClient,
 	getSupabaseClient,
+	getUserScopedClient,
 } from '../supabase/supabase.client';
 import {
 	deleteAccount,
 	getCurrentUser,
+	getSettings,
 	login,
 	logout,
 	mapAuthError,
 	mapDeleteError,
 	mapRegisterError,
+	mapSettingsError,
 	register,
 	toPublicUser,
 	toSession,
+	updateSettings,
 } from './auth.service';
 
 jest.mock('../supabase/supabase.client', () => ({
 	getSupabaseClient: jest.fn(),
 	getSupabaseAdminClient: jest.fn(),
+	getUserScopedClient: jest.fn(),
 	resetSupabaseClient: jest.fn(),
 	pingSupabase: jest.fn(),
 }));
@@ -31,6 +36,7 @@ const signInWithPassword = jest.fn();
 const getUser = jest.fn();
 const signUp = jest.fn();
 const deleteUser = jest.fn();
+const updateUser = jest.fn();
 
 describe('auth.service', () => {
 	beforeEach(() => {
@@ -46,10 +52,14 @@ describe('auth.service', () => {
 		jest.mocked(getSupabaseAdminClient).mockReturnValue({
 			auth: { admin: { deleteUser } },
 		} as never);
+		jest.mocked(getUserScopedClient).mockReturnValue({
+			auth: { updateUser },
+		} as never);
 		signInWithPassword.mockReset();
 		getUser.mockReset();
 		signUp.mockReset();
 		deleteUser.mockReset();
+		updateUser.mockReset();
 	});
 
 	describe('login', () => {
@@ -73,6 +83,8 @@ describe('auth.service', () => {
 					id: supabaseUserFixture.id,
 					email: 'ada@example.com',
 					name: null,
+					theme: null,
+					avatar: null,
 					createdAt: '2024-01-01T00:00:00.000Z',
 					lastSignInAt: '2024-06-01T10:00:00.000Z',
 				},
@@ -311,6 +323,94 @@ describe('auth.service', () => {
 		});
 	});
 
+	describe('getSettings', () => {
+		it('extracts theme and avatar from an already validated user', () => {
+			expect(
+				getSettings({
+					id: '11111111-1111-4111-8111-111111111111',
+					email: 'ada@example.com',
+					name: 'Ada',
+					theme: 'acid',
+					avatar: { shape: 'Ghost', eyes: 'Sparkles' },
+					createdAt: '2024-01-01T00:00:00.000Z',
+					lastSignInAt: null,
+				}),
+			).toEqual({
+				theme: 'acid',
+				avatar: { shape: 'Ghost', eyes: 'Sparkles' },
+			});
+		});
+	});
+
+	describe('updateSettings', () => {
+		const storedUser = {
+			...supabaseUserFixture,
+			user_metadata: {
+				theme: 'magenta',
+				avatar: { shape: 'Cube', eyes: 'Slant' },
+			},
+		};
+
+		it('saves the settings through the user token and returns them', async () => {
+			updateUser.mockResolvedValue({
+				data: { user: storedUser },
+				error: null,
+			});
+
+			const result = await updateSettings('access-token-abc', {
+				theme: 'magenta',
+			});
+
+			expect(getUserScopedClient).toHaveBeenCalledWith('access-token-abc');
+			expect(updateUser).toHaveBeenCalledWith({
+				data: { theme: 'magenta' },
+			});
+			expect(result).toEqual({
+				theme: 'magenta',
+				avatar: { shape: 'Cube', eyes: 'Slant' },
+			});
+		});
+
+		it('throws 401 when the provider rejects the token', async () => {
+			updateUser.mockResolvedValue({
+				data: { user: null },
+				error: { code: 'invalid_jwt', status: 401 },
+			});
+
+			await expect(
+				updateSettings('caducado', { theme: 'cyan' }),
+			).rejects.toMatchObject({ status: 401 });
+		});
+
+		it('throws 500 when the response has no user', async () => {
+			updateUser.mockResolvedValue({
+				data: { user: null },
+				error: null,
+			});
+
+			await expect(
+				updateSettings('token', { theme: 'cyan' }),
+			).rejects.toMatchObject({ status: 500 });
+		});
+	});
+
+	describe('mapSettingsError', () => {
+		beforeEach(() =>
+			jest.spyOn(logger, 'warn').mockImplementation(() => undefined),
+		);
+		afterEach(() => jest.restoreAllMocks());
+
+		it.each([
+			[{ status: 401 }, 401],
+			[{ status: 403 }, 401],
+			[{ status: 429 }, 429],
+			[{ status: 503 }, 503],
+			[{ code: 'unexpected' }, 400],
+		])('maps %p to %i', (error, status) => {
+			expect(mapSettingsError(error).status).toBe(status);
+		});
+	});
+
 	describe('getCurrentUser', () => {
 		it('resolves the user behind a valid token', async () => {
 			getUser.mockResolvedValue({
@@ -344,11 +444,13 @@ describe('auth.service', () => {
 		it('never leaks supabase auth metadata', () => {
 			const user = toPublicUser(supabaseUserFixture) as Record<string, unknown>;
 			expect(Object.keys(user).sort()).toEqual([
+				'avatar',
 				'createdAt',
 				'email',
 				'id',
 				'lastSignInAt',
 				'name',
+				'theme',
 			]);
 			expect(user.app_metadata).toBeUndefined();
 			expect(user.raw_app_meta_data).toBeUndefined();
@@ -390,6 +492,46 @@ describe('auth.service', () => {
 				});
 				expect(user.name).toBeNull();
 			}
+		});
+
+		it('maps theme and avatar from user_metadata', () => {
+			const user = toPublicUser({
+				...supabaseUserFixture,
+				user_metadata: {
+					theme: 'violet',
+					avatar: { shape: 'Hex flat', eyes: 'Stars' },
+				},
+			});
+			expect(user.theme).toBe('violet');
+			expect(user.avatar).toEqual({ shape: 'Hex flat', eyes: 'Stars' });
+		});
+
+		it('maps missing settings to null', () => {
+			const user = toPublicUser(supabaseUserFixture);
+			expect(user.theme).toBeNull();
+			expect(user.avatar).toBeNull();
+		});
+
+		it('maps an absent user_metadata to empty settings, never a 500', () => {
+			const user = toPublicUser({
+				...supabaseUserFixture,
+				user_metadata: undefined,
+			});
+			expect(user.name).toBeNull();
+			expect(user.theme).toBeNull();
+			expect(user.avatar).toBeNull();
+		});
+
+		it('maps unknown settings values to null, never a 500', () => {
+			const user = toPublicUser({
+				...supabaseUserFixture,
+				user_metadata: {
+					theme: 'infrared',
+					avatar: { shape: 'Octagon', eyes: 'Dots' },
+				},
+			});
+			expect(user.theme).toBeNull();
+			expect(user.avatar).toBeNull();
 		});
 	});
 
