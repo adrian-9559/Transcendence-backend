@@ -78,4 +78,18 @@ describeIf('Auth (e2e)', () => {
 			message: 'This email is already registered',
 		});
 	});
+
+	it('el logout invalida la sesión para GET /api/auth/me', async () => {
+		const login = await client
+			.post('/api/auth/login')
+			.send({ email, password });
+		const { accessToken } = data<LoginResponse>(login);
+		const auth = { Authorization: `Bearer ${accessToken}` };
+
+		const logout = await client.post('/api/auth/logout').set(auth).send({});
+		expect(logout.status).toBe(200);
+
+		const me = await client.get('/api/auth/me').set(auth);
+		expect(me.status).toBe(401);
+	});
 });

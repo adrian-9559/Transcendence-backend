@@ -1,5 +1,6 @@
 import {
 	loginRequestSchema,
+	logoutRequestSchema,
 	registerRequestSchema,
 	sessionSchema,
 	userSchema,
@@ -213,5 +214,29 @@ describe('registerRequestSchema', () => {
 				'Password must contain at least one number',
 			]),
 		);
+	});
+});
+
+describe('logoutRequestSchema', () => {
+	it('defaults a missing scope to local', () => {
+		expect(logoutRequestSchema.parse({})).toEqual({ scope: 'local' });
+	});
+
+	it('accepts an explicit global scope', () => {
+		expect(logoutRequestSchema.parse({ scope: 'global' })).toEqual({
+			scope: 'global',
+		});
+	});
+
+	it('rejects an unknown scope', () => {
+		expect(logoutRequestSchema.safeParse({ scope: 'others' }).success).toBe(
+			false,
+		);
+	});
+
+	it('rejects unknown fields', () => {
+		expect(
+			logoutRequestSchema.safeParse({ scope: 'local', all: true }).success,
+		).toBe(false);
 	});
 });

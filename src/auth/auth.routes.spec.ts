@@ -244,6 +244,96 @@ describe('POST /api/auth/register', () => {
 	});
 });
 
+describe('POST /api/auth/logout', () => {
+	const fetchMock = () =>
+		jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true } as Response);
+
+	afterEach(() => jest.restoreAllMocks());
+
+	it('200 y revoca la sesión en Supabase', async () => {
+		const spy = fetchMock();
+
+		const res = await client
+			.post('/api/auth/logout')
+			.set('Authorization', 'Bearer access-token-abc')
+			.send({});
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toEqual({ loggedOut: true, scope: 'local' });
+		expect(spy).toHaveBeenCalledWith(
+			expect.stringContaining('/auth/v1/logout'),
+			expect.objectContaining({
+				headers: expect.objectContaining({
+					Authorization: 'Bearer access-token-abc',
+				}),
+			}),
+		);
+	});
+
+	it('funciona sin body (scope local por defecto)', async () => {
+		fetchMock();
+
+		const res = await client
+			.post('/api/auth/logout')
+			.set('Authorization', 'Bearer access-token-abc');
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toMatchObject({ scope: 'local' });
+	});
+
+	it('propaga scope=global al proveedor', async () => {
+		const spy = fetchMock();
+
+		const res = await client
+			.post('/api/auth/logout')
+			.set('Authorization', 'Bearer access-token-abc')
+			.send({ scope: 'global' });
+
+		expect(res.status).toBe(200);
+		expect(spy).toHaveBeenCalledWith(
+			expect.stringContaining('scope=global'),
+			expect.anything(),
+		);
+	});
+
+	it('400 ante un scope desconocido sin llamar al proveedor', async () => {
+		const spy = fetchMock();
+
+		const res = await client
+			.post('/api/auth/logout')
+			.set('Authorization', 'Bearer access-token-abc')
+			.send({ scope: 'others' });
+
+		expect(res.status).toBe(400);
+		expect(spy).not.toHaveBeenCalled();
+	});
+
+	it('401 sin cabecera Authorization', async () => {
+		const spy = fetchMock();
+
+		const res = await client.post('/api/auth/logout').send({});
+
+		expect(res.status).toBe(401);
+		expect(spy).not.toHaveBeenCalled();
+	});
+
+	it('401 si el proveedor rechaza el token', async () => {
+		jest
+			.spyOn(global, 'fetch')
+			.mockResolvedValue({ ok: false, status: 401 } as Response);
+
+		const res = await client
+			.post('/api/auth/logout')
+			.set('Authorization', 'Bearer invalido')
+			.send({});
+
+		expect(res.status).toBe(401);
+		expect(apiError(res).message).toBe(
+			'Session already closed or token invalid',
+		);
+	});
+});
+
 describe('GET /api/auth/me', () => {
 	beforeEach(() => {
 		jest.mocked(getSupabaseClient).mockReturnValue({
