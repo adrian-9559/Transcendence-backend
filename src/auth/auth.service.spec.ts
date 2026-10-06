@@ -335,5 +335,14 @@ describe('auth.service', () => {
 				'Registration failed',
 			);
 		});
+
+		it('passes other provider 4xx messages through', () => {
+			expect(
+				mapRegisterError({
+					status: 400,
+					message: 'Signups not allowed for this instance',
+				}).message,
+			).toBe('Signups not allowed for this instance');
+		});
 	});
 });
