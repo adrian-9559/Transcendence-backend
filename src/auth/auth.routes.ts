@@ -11,12 +11,13 @@ import {
 	loginRequestSchema,
 	logoutRequestSchema,
 	registerRequestSchema,
+	type DeleteAccountResponse,
 	type LoginResponse,
 	type LogoutResponse,
 	type RegisterResponse,
 	type User,
 } from '../models';
-import { login, logout, register } from './auth.service';
+import { deleteAccount, login, logout, register } from './auth.service';
 
 export const authRouter = Router();
 
@@ -74,3 +75,22 @@ authRouter.post(
 authRouter.get('/me', requireAuth(), (_req, res) => {
 	sendOk<User>(res, currentUser(res));
 });
+
+/**
+ * `DELETE /api/auth/account` — borra la cuenta del portador del token.
+ * Sin body: el usuario se identifica por su propio token, ya validado
+ * por `requireAuth`. Responde 200 con `{ deleted: true, userId }`,
+ * también si la cuenta ya no existía (idempotente).
+ *
+ * Es irreversible y además invalida todas las sesiones, así que el
+ * cliente debe descartar sus tokens igual que en el logout. Requiere
+ * `SUPABASE_SERVICE_ROLE_KEY` en el servidor; sin ella responde 500.
+ */
+authRouter.delete(
+	'/account',
+	requireAuth(),
+	asyncHandler(async (_req, res) => {
+		const { id } = currentUser(res);
+		sendOk<DeleteAccountResponse>(res, await deleteAccount(id));
+	}),
+);

@@ -1,7 +1,10 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { ApiError } from '../common/http/api-error';
+import { logger } from '../common/logger';
 import { validateEnv } from '../config/env.validation';
 
 let cached: SupabaseClient | null = null;
+let cachedAdmin: SupabaseClient | null = null;
 
 /**
  * Cliente Supabase compartido (Postgres + Auth + Realtime vía API REST).
@@ -20,6 +23,28 @@ export function getSupabaseClient(): SupabaseClient {
 
 export function resetSupabaseClient(): void {
 	cached = null;
+	cachedAdmin = null;
+}
+
+/**
+ * Cliente con service_role (bypass RLS + Admin API). Solo para
+ * operaciones que la anon key no puede hacer, como borrar usuarios.
+ * La key vive solo en el servidor y jamás sale en una respuesta.
+ *
+ * Es perezoso a propósito: la app arranca sin la key y solo falla la
+ * ruta que la necesite, con un 500 genérico que no filtra nada.
+ */
+export function getSupabaseAdminClient(): SupabaseClient {
+	if (cachedAdmin) return cachedAdmin;
+	const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = validateEnv();
+	if (!SUPABASE_SERVICE_ROLE_KEY) {
+		logger.error('Admin client requested without SUPABASE_SERVICE_ROLE_KEY');
+		throw ApiError.internal('Account deletion is unavailable');
+	}
+	cachedAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+		auth: { persistSession: false, autoRefreshToken: false },
+	});
+	return cachedAdmin;
 }
 
 /**

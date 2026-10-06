@@ -8,6 +8,7 @@ import { validateEnv } from '../config/env.validation';
 import {
 	sessionSchema,
 	userSchema,
+	type DeleteAccountResponse,
 	type LoginRequest,
 	type LoginResponse,
 	type LogoutResponse,
@@ -17,7 +18,10 @@ import {
 	type Session,
 	type User,
 } from '../models';
-import { getSupabaseClient } from '../supabase/supabase.client';
+import {
+	getSupabaseAdminClient,
+	getSupabaseClient,
+} from '../supabase/supabase.client';
 
 /**
  * `POST /api/auth/login` — autentica email + contraseña contra Supabase
@@ -130,6 +134,58 @@ export async function logout(
 	}
 
 	return { loggedOut: true, scope };
+}
+
+/**
+ * `DELETE /api/auth/account` — borra la cuenta en Supabase Auth con la
+ * Admin API (requiere service_role, solo servidor).
+ *
+ * Es idempotente: si el usuario ya no existe se responde éxito igual,
+ * porque el estado final deseado (cuenta fuera) ya se cumple. El
+ * cliente además debe descartar sus tokens, igual que en el logout.
+ */
+export async function deleteAccount(
+	userId: string,
+): Promise<DeleteAccountResponse> {
+	const supabase = getSupabaseAdminClient();
+	const { error } = await supabase.auth.admin.deleteUser(userId);
+
+	if (error) {
+		if (isUserNotFound(error)) return { deleted: true, userId };
+		throw mapDeleteError(error);
+	}
+	return { deleted: true, userId };
+}
+
+/** Detecta el "usuario inexistente": por código o por status 404. */
+function isUserNotFound(error: { code?: string; status?: number }): boolean {
+	return error.code === 'user_not_found' || error.status === 404;
+}
+
+/**
+ * Traduce los errores de borrado a nuestro formato. Un 401/403 aquí es
+ * un fallo de configuración (service_role inválida), no del cliente:
+ * se responde 500 genérico sin filtrar nada.
+ */
+export function mapDeleteError(error: {
+	code?: string;
+	status?: number;
+	message?: string;
+}): ApiError {
+	const { code, status } = error;
+	logger.warn(
+		`Delete rejected by Supabase (code=${code ?? 'unknown'}, status=${status ?? '-'})`,
+	);
+
+	if (status === 429) {
+		return ApiError.tooManyRequests('Too many attempts. Try again later');
+	}
+	if (status && status >= 500) {
+		return ApiError.serviceUnavailable(
+			'The authentication service is unavailable',
+		);
+	}
+	return ApiError.internal('Account deletion failed');
 }
 
 /**

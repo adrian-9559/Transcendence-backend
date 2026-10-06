@@ -4,6 +4,7 @@ export {
 	loginRequestSchema,
 	logoutRequestSchema,
 	registerRequestSchema,
+	type DeleteAccountResponse,
 	type LoginRequest,
 	type LoginResponse,
 	type LogoutRequest,
