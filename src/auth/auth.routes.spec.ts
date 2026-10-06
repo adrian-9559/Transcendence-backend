@@ -6,6 +6,7 @@ import {
 	getUserScopedClient,
 } from '../supabase/supabase.client';
 import {
+	stubProfilesTable,
 	supabaseSessionFixture,
 	supabaseUserFixture,
 } from '../testing/supabase.fixtures';
@@ -22,7 +23,13 @@ const signInWithPassword = jest.fn();
 const getUser = jest.fn();
 const signUp = jest.fn();
 const deleteUser = jest.fn();
-const updateUser = jest.fn();
+
+/** Cablea el cliente con ámbito con una tabla profiles vacía. */
+function withEmptyProfile() {
+	const profiles = stubProfilesTable();
+	jest.mocked(getUserScopedClient).mockReturnValue(profiles.client as never);
+	return profiles;
+}
 const app = createApp();
 const client = api(app);
 
@@ -58,6 +65,7 @@ describe('POST /api/auth/login', () => {
 		} as never);
 		signInWithPassword.mockReset();
 		getUser.mockReset();
+		withEmptyProfile();
 	});
 
 	it('200 con { user, session } dentro del sobre de la API', async () => {
@@ -350,6 +358,7 @@ describe('GET /api/auth/me', () => {
 			auth: { signInWithPassword, getUser },
 		} as never);
 		getUser.mockReset();
+		withEmptyProfile();
 	});
 
 	it('devuelve el usuario del token Bearer', async () => {
@@ -408,6 +417,7 @@ describe('DELETE /api/auth/account', () => {
 		} as never);
 		getUser.mockReset();
 		deleteUser.mockReset();
+		withEmptyProfile();
 	});
 
 	it('200 y borra la cuenta del portador del token', async () => {
@@ -456,25 +466,30 @@ describe('DELETE /api/auth/account', () => {
 });
 
 describe('GET /api/auth/settings', () => {
+	const withRow = (row: unknown) => {
+		const profiles = stubProfilesTable();
+		profiles.maybeSingle.mockResolvedValue({ data: row, error: null });
+		jest.mocked(getUserScopedClient).mockReturnValue(profiles.client as never);
+		return profiles;
+	};
+
 	beforeEach(() => {
 		jest.mocked(getSupabaseClient).mockReturnValue({
 			auth: { signInWithPassword, getUser },
 		} as never);
 		getUser.mockReset();
+		withRow(null);
 	});
 
 	it('devuelve los ajustes guardados del portador del token', async () => {
 		getUser.mockResolvedValue({
-			data: {
-				user: {
-					...supabaseUserFixture,
-					user_metadata: {
-						theme: 'lime',
-						avatar: { shape: 'Star', eyes: 'Rings' },
-					},
-				},
-			},
+			data: { user: supabaseUserFixture },
 			error: null,
+		});
+		withRow({
+			theme: 'lime',
+			avatar_shape: 'Star',
+			avatar_eyes: 'Rings',
 		});
 
 		const res = await client
@@ -511,25 +526,30 @@ describe('GET /api/auth/settings', () => {
 });
 
 describe('PATCH /api/auth/settings', () => {
+	const withRow = (row: unknown, written?: unknown) => {
+		const profiles = stubProfilesTable();
+		profiles.maybeSingle.mockResolvedValue({ data: row, error: null });
+		profiles.single.mockResolvedValue({
+			data: written ?? row,
+			error: null,
+		});
+		jest.mocked(getUserScopedClient).mockReturnValue(profiles.client as never);
+		return profiles;
+	};
+
 	beforeEach(() => {
-		jest.mocked(getUserScopedClient).mockReturnValue({
-			auth: { updateUser },
-		} as never);
-		updateUser.mockReset();
+		getUser.mockResolvedValue({
+			data: { user: supabaseUserFixture },
+			error: null,
+		});
+		withRow(null);
 	});
 
 	it('200 y guarda los ajustes enviados', async () => {
-		updateUser.mockResolvedValue({
-			data: {
-				user: {
-					...supabaseUserFixture,
-					user_metadata: {
-						theme: 'acid',
-						avatar: { shape: 'Ghost', eyes: 'Sparkles' },
-					},
-				},
-			},
-			error: null,
+		const profiles = withRow(null, {
+			theme: 'acid',
+			avatar_shape: null,
+			avatar_eyes: null,
 		});
 
 		const res = await client
@@ -538,23 +558,18 @@ describe('PATCH /api/auth/settings', () => {
 			.send({ theme: 'acid' });
 
 		expect(res.status).toBe(200);
-		expect(data(res)).toEqual({
-			theme: 'acid',
-			avatar: { shape: 'Ghost', eyes: 'Sparkles' },
-		});
-		expect(updateUser).toHaveBeenCalledWith({ data: { theme: 'acid' } });
+		expect(data(res)).toEqual({ theme: 'acid', avatar: null });
+		expect(profiles.upsert).toHaveBeenCalledWith(
+			expect.objectContaining({
+				user_id: supabaseUserFixture.id,
+				theme: 'acid',
+			}),
+			{ onConflict: 'user_id' },
+		);
 	});
 
 	it('400 sin body: el objeto vacío no cumple el mínimo de un campo', async () => {
-		updateUser.mockResolvedValue({
-			data: {
-				user: {
-					...supabaseUserFixture,
-					user_metadata: { theme: 'cyan' },
-				},
-			},
-			error: null,
-		});
+		const profiles = withRow(null);
 
 		const res = await client
 			.patch('/api/auth/settings')
@@ -562,17 +577,14 @@ describe('PATCH /api/auth/settings', () => {
 
 		expect(res.status).toBe(400);
 		expect(apiError(res).code).toBe('BAD_REQUEST');
+		expect(profiles.from).not.toHaveBeenCalled();
 	});
 
 	it('acepta un avatar completo', async () => {
-		updateUser.mockResolvedValue({
-			data: {
-				user: {
-					...supabaseUserFixture,
-					user_metadata: { avatar: { shape: 'Pill', eyes: 'Dots' } },
-				},
-			},
-			error: null,
+		withRow(null, {
+			theme: null,
+			avatar_shape: 'Pill',
+			avatar_eyes: 'Dots',
 		});
 
 		const res = await client
@@ -593,6 +605,8 @@ describe('PATCH /api/auth/settings', () => {
 		[{ avatar: { shape: 'Cube' } }, 'avatar incompleto'],
 		[{ theme: 'cyan', motion: 'reduced' }, 'campo desconocido'],
 	])('400 ante body inválido: %s', async (body) => {
+		const profiles = withRow(null);
+
 		const res = await client
 			.patch('/api/auth/settings')
 			.set('Authorization', 'Bearer access-token-abc')
@@ -600,23 +614,26 @@ describe('PATCH /api/auth/settings', () => {
 
 		expect(res.status).toBe(400);
 		expect(apiError(res).code).toBe('BAD_REQUEST');
-		expect(updateUser).not.toHaveBeenCalled();
+		expect(profiles.from).not.toHaveBeenCalled();
 	});
 
 	it('401 sin cabecera Authorization y sin llamar al proveedor', async () => {
+		const profiles = withRow(null);
+
 		const res = await client
 			.patch('/api/auth/settings')
 			.send({ theme: 'cyan' });
 
 		expect(res.status).toBe(401);
-		expect(updateUser).not.toHaveBeenCalled();
+		expect(profiles.from).not.toHaveBeenCalled();
 	});
 
 	it('401 si el proveedor rechaza el token', async () => {
-		updateUser.mockResolvedValue({
+		getUser.mockResolvedValue({
 			data: { user: null },
-			error: { code: 'invalid_jwt', status: 401 },
+			error: { message: 'invalid' },
 		});
+		const profiles = withRow(null);
 
 		const res = await client
 			.patch('/api/auth/settings')
@@ -625,6 +642,7 @@ describe('PATCH /api/auth/settings', () => {
 
 		expect(res.status).toBe(401);
 		expect(apiError(res).message).toBe('Invalid or expired token');
+		expect(profiles.from).not.toHaveBeenCalled();
 	});
 });
 

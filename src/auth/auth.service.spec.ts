@@ -1,5 +1,7 @@
 import { logger } from '../common/logger';
 import {
+	profileRowFixture,
+	stubProfilesTable,
 	supabaseSessionFixture,
 	supabaseUserFixture,
 } from '../testing/supabase.fixtures';
@@ -17,7 +19,6 @@ import {
 	mapAuthError,
 	mapDeleteError,
 	mapRegisterError,
-	mapSettingsError,
 	register,
 	toPublicUser,
 	toSession,
@@ -36,7 +37,6 @@ const signInWithPassword = jest.fn();
 const getUser = jest.fn();
 const signUp = jest.fn();
 const deleteUser = jest.fn();
-const updateUser = jest.fn();
 
 describe('auth.service', () => {
 	beforeEach(() => {
@@ -52,17 +52,25 @@ describe('auth.service', () => {
 		jest.mocked(getSupabaseAdminClient).mockReturnValue({
 			auth: { admin: { deleteUser } },
 		} as never);
-		jest.mocked(getUserScopedClient).mockReturnValue({
-			auth: { updateUser },
-		} as never);
 		signInWithPassword.mockReset();
 		getUser.mockReset();
 		signUp.mockReset();
 		deleteUser.mockReset();
-		updateUser.mockReset();
 	});
 
 	describe('login', () => {
+		const withEmptyProfile = () => {
+			const profiles = stubProfilesTable();
+			jest
+				.mocked(getUserScopedClient)
+				.mockReturnValue(profiles.client as never);
+			return profiles;
+		};
+
+		beforeEach(() => {
+			withEmptyProfile();
+		});
+
 		it('returns the public user and the session on success', async () => {
 			signInWithPassword.mockResolvedValue({
 				data: { user: supabaseUserFixture, session: supabaseSessionFixture },
@@ -95,6 +103,31 @@ describe('auth.service', () => {
 					expiresIn: 3600,
 					expiresAt: 1717236000,
 				},
+			});
+		});
+
+		it('brings the stored settings inside the user', async () => {
+			const profiles = stubProfilesTable();
+			profiles.maybeSingle.mockResolvedValue({
+				data: profileRowFixture,
+				error: null,
+			});
+			jest
+				.mocked(getUserScopedClient)
+				.mockReturnValue(profiles.client as never);
+			signInWithPassword.mockResolvedValue({
+				data: { user: supabaseUserFixture, session: supabaseSessionFixture },
+				error: null,
+			});
+
+			const result = await login({
+				email: 'ada@example.com',
+				password: 'secreto',
+			});
+
+			expect(result.user).toMatchObject({
+				theme: 'violet',
+				avatar: { shape: 'Hex flat', eyes: 'Stars' },
 			});
 		});
 
@@ -343,75 +376,75 @@ describe('auth.service', () => {
 	});
 
 	describe('updateSettings', () => {
-		const storedUser = {
-			...supabaseUserFixture,
-			user_metadata: {
-				theme: 'magenta',
-				avatar: { shape: 'Cube', eyes: 'Slant' },
-			},
-		};
-
-		it('saves the settings through the user token and returns them', async () => {
-			updateUser.mockResolvedValue({
-				data: { user: storedUser },
+		beforeEach(() => {
+			getUser.mockResolvedValue({
+				data: { user: supabaseUserFixture },
 				error: null,
 			});
+		});
+
+		it('merges the input with the stored row and upserts it', async () => {
+			const profiles = stubProfilesTable();
+			profiles.maybeSingle.mockResolvedValue({
+				data: profileRowFixture,
+				error: null,
+			});
+			profiles.single.mockResolvedValue({
+				data: {
+					theme: 'magenta',
+					avatar_shape: 'Hex flat',
+					avatar_eyes: 'Stars',
+				},
+				error: null,
+			});
+			jest
+				.mocked(getUserScopedClient)
+				.mockReturnValue(profiles.client as never);
 
 			const result = await updateSettings('access-token-abc', {
 				theme: 'magenta',
 			});
 
-			expect(getUserScopedClient).toHaveBeenCalledWith('access-token-abc');
-			expect(updateUser).toHaveBeenCalledWith({
-				data: { theme: 'magenta' },
-			});
+			expect(profiles.upsert).toHaveBeenCalledWith(
+				expect.objectContaining({
+					user_id: supabaseUserFixture.id,
+					theme: 'magenta',
+					avatar_shape: 'Hex flat',
+					avatar_eyes: 'Stars',
+				}),
+				{ onConflict: 'user_id' },
+			);
 			expect(result).toEqual({
 				theme: 'magenta',
-				avatar: { shape: 'Cube', eyes: 'Slant' },
+				avatar: { shape: 'Hex flat', eyes: 'Stars' },
 			});
 		});
 
-		it('throws 401 when the provider rejects the token', async () => {
-			updateUser.mockResolvedValue({
+		it('throws 401 when the token is rejected before touching profiles', async () => {
+			getUser.mockResolvedValue({
 				data: { user: null },
-				error: { code: 'invalid_jwt', status: 401 },
+				error: { message: 'invalid' },
 			});
+			const profiles = stubProfilesTable();
+			jest
+				.mocked(getUserScopedClient)
+				.mockReturnValue(profiles.client as never);
 
 			await expect(
 				updateSettings('caducado', { theme: 'cyan' }),
 			).rejects.toMatchObject({ status: 401 });
-		});
-
-		it('throws 500 when the response has no user', async () => {
-			updateUser.mockResolvedValue({
-				data: { user: null },
-				error: null,
-			});
-
-			await expect(
-				updateSettings('token', { theme: 'cyan' }),
-			).rejects.toMatchObject({ status: 500 });
-		});
-	});
-
-	describe('mapSettingsError', () => {
-		beforeEach(() =>
-			jest.spyOn(logger, 'warn').mockImplementation(() => undefined),
-		);
-		afterEach(() => jest.restoreAllMocks());
-
-		it.each([
-			[{ status: 401 }, 401],
-			[{ status: 403 }, 401],
-			[{ status: 429 }, 429],
-			[{ status: 503 }, 503],
-			[{ code: 'unexpected' }, 400],
-		])('maps %p to %i', (error, status) => {
-			expect(mapSettingsError(error).status).toBe(status);
+			expect(profiles.from).not.toHaveBeenCalled();
 		});
 	});
 
 	describe('getCurrentUser', () => {
+		beforeEach(() => {
+			const profiles = stubProfilesTable();
+			jest
+				.mocked(getUserScopedClient)
+				.mockReturnValue(profiles.client as never);
+		});
+
 		it('resolves the user behind a valid token', async () => {
 			getUser.mockResolvedValue({
 				data: { user: supabaseUserFixture },
@@ -442,7 +475,10 @@ describe('auth.service', () => {
 
 	describe('toPublicUser', () => {
 		it('never leaks supabase auth metadata', () => {
-			const user = toPublicUser(supabaseUserFixture) as Record<string, unknown>;
+			const user = toPublicUser(supabaseUserFixture, {
+				theme: null,
+				avatar: null,
+			}) as Record<string, unknown>;
 			expect(Object.keys(user).sort()).toEqual([
 				'avatar',
 				'createdAt',
@@ -457,81 +493,75 @@ describe('auth.service', () => {
 		});
 
 		it('maps a missing email to an empty string', () => {
-			const user = toPublicUser({
-				...supabaseUserFixture,
-				email: undefined,
-			});
+			const user = toPublicUser(
+				{
+					...supabaseUserFixture,
+					email: undefined,
+				},
+				{ theme: null, avatar: null },
+			);
 			expect(user.email).toBe('');
 		});
 
 		it('maps a missing last sign-in to null', () => {
-			const user = toPublicUser({
-				...supabaseUserFixture,
-				last_sign_in_at: undefined,
-			});
+			const user = toPublicUser(
+				{
+					...supabaseUserFixture,
+					last_sign_in_at: undefined,
+				},
+				{ theme: null, avatar: null },
+			);
 			expect(user.lastSignInAt).toBeNull();
 		});
 
 		it('maps the name from user_metadata', () => {
-			const user = toPublicUser({
-				...supabaseUserFixture,
-				user_metadata: { name: 'Ada Lovelace' },
-			});
+			const user = toPublicUser(
+				{
+					...supabaseUserFixture,
+					user_metadata: { name: 'Ada Lovelace' },
+				},
+				{ theme: null, avatar: null },
+			);
 			expect(user.name).toBe('Ada Lovelace');
 		});
 
 		it('maps a missing name to null', () => {
-			expect(toPublicUser(supabaseUserFixture).name).toBeNull();
+			expect(
+				toPublicUser(supabaseUserFixture, { theme: null, avatar: null }).name,
+			).toBeNull();
 		});
 
 		it('maps a blank or non-string name to null, never a 500', () => {
 			for (const name of ['   ', 42, null, undefined]) {
-				const user = toPublicUser({
-					...supabaseUserFixture,
-					user_metadata: { name },
-				});
+				const user = toPublicUser(
+					{
+						...supabaseUserFixture,
+						user_metadata: { name },
+					},
+					{ theme: null, avatar: null },
+				);
 				expect(user.name).toBeNull();
 			}
 		});
 
-		it('maps theme and avatar from user_metadata', () => {
-			const user = toPublicUser({
-				...supabaseUserFixture,
-				user_metadata: {
-					theme: 'violet',
-					avatar: { shape: 'Hex flat', eyes: 'Stars' },
-				},
+		it('attaches the settings from the profiles table', () => {
+			const user = toPublicUser(supabaseUserFixture, {
+				theme: 'violet',
+				avatar: { shape: 'Hex flat', eyes: 'Stars' },
 			});
 			expect(user.theme).toBe('violet');
 			expect(user.avatar).toEqual({ shape: 'Hex flat', eyes: 'Stars' });
 		});
 
-		it('maps missing settings to null', () => {
-			const user = toPublicUser(supabaseUserFixture);
-			expect(user.theme).toBeNull();
-			expect(user.avatar).toBeNull();
-		});
-
-		it('maps an absent user_metadata to empty settings, never a 500', () => {
-			const user = toPublicUser({
-				...supabaseUserFixture,
-				user_metadata: undefined,
-			});
-			expect(user.name).toBeNull();
-			expect(user.theme).toBeNull();
-			expect(user.avatar).toBeNull();
-		});
-
-		it('maps unknown settings values to null, never a 500', () => {
-			const user = toPublicUser({
-				...supabaseUserFixture,
-				user_metadata: {
-					theme: 'infrared',
-					avatar: { shape: 'Octagon', eyes: 'Dots' },
+		it('maps an absent user_metadata to a null name, never a 500', () => {
+			const user = toPublicUser(
+				{
+					...supabaseUserFixture,
+					user_metadata: undefined,
 				},
-			});
-			expect(user.theme).toBeNull();
-			expect(user.avatar).toBeNull();
+				{ theme: null, avatar: null },
+			);
+			expect(user.name).toBeNull();
 		});
 	});
 

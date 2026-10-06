@@ -2,7 +2,7 @@
 
 Base de datos de Transcendence: **Supabase gestionado**
 (proyecto `trascendence`, región eu-west-1, Postgres 17).
-Sin tablas aún: el schema llegará en su propia rama.
+Primera tabla propia: `public.profiles` (ajustes por usuario, ver §4).
 
 ## 1. Setup local
 
@@ -49,19 +49,34 @@ const { data } = await getSupabaseClient().from('users').select('*');
   `.env` local → avisa al equipo. Las keys nunca van en código,
   ni en PRs, ni en capturas.
 
-## 4. Roadmap RLS
+## 4. Tabla `profiles` y RLS
 
-Cuando se cree el schema, cada tabla llega con sus políticas RLS desde
-el primer día. Hasta entonces no hay nada que configurar.
+`public.profiles` guarda los ajustes de cada usuario (`theme`,
+`avatar_shape`, `avatar_eyes`), referenciada a `auth.users(id)` con
+`ON DELETE CASCADE`. Los valores válidos los imponen `CHECK`s gemelos
+de los enums de `src/models/settings.model.ts`.
+
+RLS activada con tres políticas (definidas en el DDL de
+`src/database/table.registry.ts`): cada usuario solo puede leer,
+insertar y actualizar **su propia fila** (`auth.uid() = user_id`). No
+hay política de borrado: solo el cascade o la service_role borran.
+El backend accede siempre con el token del propio usuario, así que ni
+siquiera necesita service_role para ajustes.
+
+Crear la tabla en un entorno nuevo: una sola ejecución local con
+`SUPABASE_DB_URL` y `DB_SYNC=true` (o el SQL del registro en el
+Dashboard). En producción (Render) **no** se configura `DB_URL`:
+el arranque solo verifica, y un parpadeo del pooler no debe tumbar
+la app (ver [DEPLOY.md](DEPLOY.md)).
 
 ## 5. Troubleshooting
 
-| Síntoma                                             | Causa                                                | Solución                                                     |
-| --------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------ |
+| Síntoma                                            | Causa                                                | Solución                                                     |
+| -------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------ |
 | La app no arranca: "Invalid environment variables" | Falta `SUPABASE_URL` o `SUPABASE_ANON_KEY` en `.env` | Copia `.env.example` y rellena                               |
-| `GET /health/ready` → 503 local                     | Sin red o key revocada                               | Revisa conexión y que la key siga válida en Dashboard        |
-| `POST /api/auth/login` → 401 siempre                | Usuario inexistente o contraseña mala (correcto)     | Crea el usuario en Supabase Dashboard → Authentication        |
-| `GET /rest/v1/` → 401 "Only service_role"           | La raíz PostgREST exige service_role                 | Normal: el health usa `/auth/v1/health`, válido con anon key |
+| `GET /health/ready` → 503 local                    | Sin red o key revocada                               | Revisa conexión y que la key siga válida en Dashboard        |
+| `POST /api/auth/login` → 401 siempre               | Usuario inexistente o contraseña mala (correcto)     | Crea el usuario en Supabase Dashboard → Authentication       |
+| `GET /rest/v1/` → 401 "Only service_role"          | La raíz PostgREST exige service_role                 | Normal: el health usa `/auth/v1/health`, válido con anon key |
 
 ## 6. Schema-sync (verificación de tablas al arrancar)
 

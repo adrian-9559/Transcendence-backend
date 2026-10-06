@@ -538,8 +538,9 @@ frontend cae a sus valores locales (cyan / Cube / Slant).
 
 ## 12. `PATCH /api/auth/settings`
 
-Guarda `theme` y/o `avatar` en el `user_metadata` del propio usuario.
-El token autoriza la operación: nadie puede tocar ajustes ajenos.
+Guarda `theme` y/o `avatar` en la fila `profiles` del propio usuario
+(solo los campos enviados; el resto se conserva). El token autoriza la
+operación: nadie puede tocar ajustes ajenos.
 
 **Admite — body (JSON), al menos un campo, objeto estricto:**
 
@@ -554,8 +555,7 @@ Valores de `avatar.shape`: `Circle`, `Cube`, `Pill`, `Hexagon`,
 `Almonds`, `Rings`, `Hearts`, `Sparkles`, `Stars`, `Diamonds`. Son los
 identificadores exactos del frontend (`src/data/themes.ts`,
 `src/data/eye.ts`): distinguen mayúsculas y el avatar debe venir
-completo, porque el proveedor sustituye el objeto anidado en vez de
-fusionarlo.
+completo (la BD exige ambas columnas a la vez).
 
 ```bash
 curl -X PATCH http://localhost:3000/api/auth/settings \
@@ -654,9 +654,9 @@ que tipo y validación no pueden desincronizarse.
 | `auth.model.ts`     | login, register y logout: esquemas de entrada, tipos y respuestas                         |
 | `settings.model.ts` | `themeSchema`, `avatarSchema`, `updateSettingsSchema` / `Theme`, `Avatar`, `UserSettings` |
 
-El `User` incluye `name` (string o null) más `theme` y `avatar`
-(nulos en cuentas anteriores a los ajustes): todo vive en
-`user_metadata` y el login lo devuelve sin peticiones extra.
+El `User` incluye `name` (string o null, en `user_metadata`) más
+`theme` y `avatar` (en la tabla `profiles`; nulos si la cuenta aún no
+tiene fila). El login los devuelve sin peticiones extra del cliente.
 
 Para añadir un campo al perfil se toca el modelo, no la ruta.
 

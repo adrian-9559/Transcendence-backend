@@ -33,11 +33,11 @@ usa el paquete `postgres` contra el pooler Supavisor (puerto 6543) con
 
 ## 3. Archivos
 
-| Archivo                               | Rol                                                       |
-| ------------------------------------- | --------------------------------------------------------- |
-| `src/database/table.registry.ts`      | Fuente de verdad: `TABLES: TableDefinition[]` (hoy vacío) |
-| `src/database/schema-sync.ts`         | Lógica de verificación/creación + reporte                 |
-| `src/main.ts`                         | Invoca `syncSchema()` antes del `listen` y loguea el reporte |
+| Archivo                          | Rol                                                          |
+| -------------------------------- | ------------------------------------------------------------ |
+| `src/database/table.registry.ts` | Fuente de verdad: `TABLES: TableDefinition[]` (hoy vacío)    |
+| `src/database/schema-sync.ts`    | Lógica de verificación/creación + reporte                    |
+| `src/main.ts`                    | Invoca `syncSchema()` antes del `listen` y loguea el reporte |
 
 ## 4. Añadir una tabla (3 pasos)
 
@@ -55,6 +55,11 @@ usa el paquete `postgres` contra el pooler Supavisor (puerto 6543) con
 
 Convención obligatoria: nombre `snake_case` + `CREATE TABLE IF NOT EXISTS`
 (idempotente ante arranques simultáneos; varias réplicas no se pisan).
+
+El `ddl` puede llevar varias sentencias separadas por `;` (tabla +
+índices + políticas RLS, como hace `profiles`): el sync las ejecuta una
+a una. Cada sentencia debe ser idempotente por sí misma (`IF NOT EXISTS`
+o `DROP ... IF EXISTS`).
 
 2. `table.registry.spec.ts` impone la convención automáticamente:
    si tu DDL la incumple, el test falla.
@@ -94,9 +99,9 @@ Probado contra el proyecto real `trascendence`:
 
 ## 8. Troubleshooting
 
-| Síntoma                                 | Causa                       | Solución                                                   |
-| --------------------------------------- | --------------------------- | ---------------------------------------------------------- |
-| `SASL : password authentication failed` | Password mal copiada        | Pégala de Dashboard → Database; si lleva `@#%`, URL-encode |
-| `prepared statement already exists`     | Pooler sin `prepare: false` | No tocar la opción `prepare: false` del servicio           |
-| Crea la tabla pero /health/ready sigue 503 | Son checks distintos     | `/health/ready` mira Auth API, no las tablas: revisa la key |
-| Duda entre Transaction/Session pooler   | —                           | Transaction (6543): el sync conecta, trabaja y desconecta  |
+| Síntoma                                    | Causa                       | Solución                                                    |
+| ------------------------------------------ | --------------------------- | ----------------------------------------------------------- |
+| `SASL : password authentication failed`    | Password mal copiada        | Pégala de Dashboard → Database; si lleva `@#%`, URL-encode  |
+| `prepared statement already exists`        | Pooler sin `prepare: false` | No tocar la opción `prepare: false` del servicio            |
+| Crea la tabla pero /health/ready sigue 503 | Son checks distintos        | `/health/ready` mira Auth API, no las tablas: revisa la key |
+| Duda entre Transaction/Session pooler      | —                           | Transaction (6543): el sync conecta, trabaja y desconecta   |

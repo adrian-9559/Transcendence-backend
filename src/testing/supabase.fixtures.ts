@@ -30,3 +30,34 @@ export const supabaseSessionFixture = {
 	expires_at: 1717236000,
 	user: supabaseUserFixture,
 } as unknown as Session;
+
+export interface ProfilesTableStub {
+	client: { from: jest.Mock };
+	from: jest.Mock;
+	select: jest.Mock;
+	eq: jest.Mock;
+	maybeSingle: jest.Mock;
+	upsert: jest.Mock;
+	single: jest.Mock;
+}
+
+/**
+ * Doble de la cadena PostgREST (`from().select().eq().maybeSingle()` y
+ * `from().upsert().select().single()`). Sin fila por defecto
+ * (`data: null`), como una cuenta sin ajustes guardados.
+ */
+export function stubProfilesTable(): ProfilesTableStub {
+	const maybeSingle = jest.fn().mockResolvedValue({ data: null, error: null });
+	const single = jest.fn();
+	const eq = jest.fn(() => ({ maybeSingle }));
+	const select = jest.fn(() => ({ eq, single }));
+	const upsert = jest.fn(() => ({ select }));
+	const from = jest.fn(() => ({ select, upsert }));
+	return { client: { from }, from, select, eq, maybeSingle, upsert, single };
+}
+
+export const profileRowFixture = {
+	theme: 'violet',
+	avatar_shape: 'Hex flat',
+	avatar_eyes: 'Stars',
+};
