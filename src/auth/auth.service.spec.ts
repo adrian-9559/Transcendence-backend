@@ -344,5 +344,20 @@ describe('auth.service', () => {
 				}).message,
 			).toBe('Signups not allowed for this instance');
 		});
+
+		it('passes the provider rate-limit message through', () => {
+			expect(
+				mapRegisterError({
+					status: 429,
+					message: 'Email rate limit exceeded',
+				}).message,
+			).toBe('Email rate limit exceeded');
+		});
+
+		it('falls back to a generic message on a 429 without one', () => {
+			expect(mapRegisterError({ status: 429 }).message).toBe(
+				'Too many attempts. Try again later',
+			);
+		});
 	});
 });

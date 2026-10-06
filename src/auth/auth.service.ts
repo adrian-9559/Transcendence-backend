@@ -152,7 +152,12 @@ export function mapRegisterError(error: {
 		return ApiError.conflict('This email is already registered');
 	}
 	if (code === 'too_many_requests' || status === 429) {
-		return ApiError.tooManyRequests('Too many attempts. Try again later');
+		// Se pasa el mensaje del proveedor ("Email rate limit exceeded",
+		// ...): distingue un límite de emails de uno de peticiones, y eso
+		// determina el remedio. Como en el resto de 4xx, es seguro.
+		return ApiError.tooManyRequests(
+			message || 'Too many attempts. Try again later',
+		);
 	}
 	if (status && status >= 500) {
 		return ApiError.serviceUnavailable(
