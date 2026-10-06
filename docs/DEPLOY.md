@@ -32,11 +32,12 @@ resuelve al último major y puede romper el build).
 
 **Poner** en el dashboard (Environment → Secrets donde aplique):
 
-| Variable            | Valor                        |
-| ------------------- | ---------------------------- |
-| `SUPABASE_URL`      | URL del proyecto Supabase    |
-| `SUPABASE_ANON_KEY` | Anon key del Dashboard       |
-| `CORS_ORIGIN`       | Dominio del frontend en prod |
+| Variable                    | Valor                                              |
+| --------------------------- | -------------------------------------------------- |
+| `SUPABASE_URL`              | URL del proyecto Supabase                          |
+| `SUPABASE_ANON_KEY`         | Anon key del Dashboard                             |
+| `SUPABASE_SERVICE_ROLE_KEY` | Service role del Dashboard (obligatoria para `DELETE /api/auth/account`) |
+| `CORS_ORIGIN`               | Dominio del frontend en prod                       |
 
 **No poner:**
 

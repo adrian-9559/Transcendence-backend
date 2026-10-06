@@ -32,6 +32,17 @@ describe('validateEnv', () => {
 		expect(env.SUPABASE_DB_URL).toBeUndefined();
 	});
 
+	it('defaults SUPABASE_SERVICE_ROLE_KEY to undefined', () => {
+		expect(validateEnv({ ...valid }).SUPABASE_SERVICE_ROLE_KEY).toBeUndefined();
+	});
+
+	it('accepts a SUPABASE_SERVICE_ROLE_KEY when present', () => {
+		expect(
+			validateEnv({ ...valid, SUPABASE_SERVICE_ROLE_KEY: 'service-key' })
+				.SUPABASE_SERVICE_ROLE_KEY,
+		).toBe('service-key');
+	});
+
 	it('parses DB_SYNC=true as boolean true', () => {
 		expect(validateEnv({ ...valid, DB_SYNC: 'true' })).toMatchObject({
 			DB_SYNC: true,

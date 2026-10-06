@@ -76,7 +76,7 @@ curl http://localhost:3000/health   # debe devolver {"status":"ok",...}
 | --------------------------- | ----------- | --------------------------------------------------------------------------------------- |
 | `SUPABASE_URL`              | Sí          | URL del proyecto (`https://<ref>.supabase.co`). Dashboard → Project Settings → Data API |
 | `SUPABASE_ANON_KEY`         | Sí          | Clave pública anon (respeta RLS). Dashboard → API Keys                                  |
-| `SUPABASE_SERVICE_ROLE_KEY` | No (futuro) | Solo servidor, bypass RLS. Solo se añade cuando un caso lo exija                        |
+| `SUPABASE_SERVICE_ROLE_KEY` | Solo borrado | Solo servidor (bypass RLS + Admin API). Sin ella, `DELETE /api/auth/account` responde 500. Jamás sale del servidor |
 | `PORT`                      | No (3000)   | Puerto local                                                                            |
 | `TEST_USER_EMAIL`           | No          | Solo tests: email de un usuario de prueba para el e2e de login                        |
 | `TEST_USER_PASSWORD`        | No          | Solo tests: contraseña de ese usuario (nunca se commitea)                              |

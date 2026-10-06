@@ -19,6 +19,7 @@ Formato de todo el tráfico: **JSON UTF-8**.
 | 5   | `POST` | `/api/auth/login`    | —      | Autenticar y obtener sesión                 |
 | 6   | `GET`  | `/api/auth/me`       | Bearer | Perfil del portador del token               |
 | 7   | `POST` | `/api/auth/logout`   | Bearer | Revocar la sesión en Supabase               |
+| 8   | `DELETE` | `/api/auth/account`  | Bearer | Borrar la cuenta (irreversible)             |
 
 Lo que cuelgue de `/api` es el contrato versionado del producto. `/` y
 `/health` son operativos y quedan fuera de ese contrato.
@@ -462,7 +463,46 @@ curl -X POST http://localhost:3000/api/auth/logout \
 
 ---
 
-## 10. Comportamiento transversal
+## 10. `DELETE /api/auth/account`
+
+Borra la cuenta del portador del token en Supabase Auth. Es
+irreversible: el usuario, sus sesiones y su `user_metadata` desaparecen.
+También invalida todas las sesiones, así que el cliente debe descartar
+sus tokens igual que en el logout.
+
+**Admite:** sin body. El usuario se identifica por su propio token, ya
+validado antes de llegar al borrado.
+
+```bash
+curl -X DELETE http://localhost:3000/api/auth/account \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+**Devuelve** (200):
+
+```json
+{ "success": true, "data": { "deleted": true, "userId": "33b8726c-…" }, "error": null }
+```
+
+Es **idempotente**: si la cuenta ya no existía se responde éxito igual,
+porque el estado final deseado ya se cumple.
+
+**Errores:**
+
+| Status | `code`                | Causa                                                   |
+| ------ | --------------------- | ------------------------------------------------------- |
+| 401    | `UNAUTHORIZED`        | Sin cabecera, mal esquema o token inválido (como `/me`) |
+| 429    | `TOO_MANY_REQUESTS`   | Rate limit de Supabase                                   |
+| 500    | `INTERNAL_ERROR`      | Fallo al borrar (p. ej. service_role mal configurada)   |
+| 503    | `SERVICE_UNAVAILABLE` | Supabase Auth caído                                      |
+
+> Requiere `SUPABASE_SERVICE_ROLE_KEY` en el servidor: es la única ruta
+> que usa la Admin API (bypass RLS). Sin la key responde 500. La key
+> jamás sale del servidor.
+
+---
+
+## 11. Comportamiento transversal
 
 ### 404
 
@@ -512,7 +552,7 @@ permite despliegues sin cortes.
 
 ---
 
-## 11. Modelos
+## 12. Modelos
 
 Viven en `src/models/` y son la fuente de verdad del contrato. Cada uno
 es un esquema Zod que valida y genera su tipo a la vez (`z.infer`), así
@@ -531,7 +571,7 @@ Para añadir un campo al perfil se toca el modelo, no la ruta.
 
 ---
 
-## 12. Cómo añadir una ruta nueva
+## 13. Cómo añadir una ruta nueva
 
 1. **Modelo** en `src/models/`: esquema Zod + tipo. Si acepta datos de
    entrada, ese esquema es también su validación.

@@ -100,3 +100,12 @@ export interface LogoutResponse {
 	loggedOut: true;
 	scope: LogoutScope;
 }
+
+/**
+ * Respuesta 200 de `DELETE /api/auth/account`. No lleva body de entrada:
+ * el usuario se identifica por su propio token.
+ */
+export interface DeleteAccountResponse {
+	deleted: true;
+	userId: string;
+}

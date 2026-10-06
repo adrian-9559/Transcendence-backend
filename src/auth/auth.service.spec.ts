@@ -3,12 +3,17 @@ import {
 	supabaseSessionFixture,
 	supabaseUserFixture,
 } from '../testing/supabase.fixtures';
-import { getSupabaseClient } from '../supabase/supabase.client';
 import {
+	getSupabaseAdminClient,
+	getSupabaseClient,
+} from '../supabase/supabase.client';
+import {
+	deleteAccount,
 	getCurrentUser,
 	login,
 	logout,
 	mapAuthError,
+	mapDeleteError,
 	mapRegisterError,
 	register,
 	toPublicUser,
@@ -17,6 +22,7 @@ import {
 
 jest.mock('../supabase/supabase.client', () => ({
 	getSupabaseClient: jest.fn(),
+	getSupabaseAdminClient: jest.fn(),
 	resetSupabaseClient: jest.fn(),
 	pingSupabase: jest.fn(),
 }));
@@ -24,6 +30,7 @@ jest.mock('../supabase/supabase.client', () => ({
 const signInWithPassword = jest.fn();
 const getUser = jest.fn();
 const signUp = jest.fn();
+const deleteUser = jest.fn();
 
 describe('auth.service', () => {
 	beforeEach(() => {
@@ -31,13 +38,18 @@ describe('auth.service', () => {
 			...process.env,
 			SUPABASE_URL: 'https://test.supabase.co',
 			SUPABASE_ANON_KEY: 'test-key',
+			SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
 		};
 		jest.mocked(getSupabaseClient).mockReturnValue({
 			auth: { signInWithPassword, getUser, signUp },
 		} as never);
+		jest.mocked(getSupabaseAdminClient).mockReturnValue({
+			auth: { admin: { deleteUser } },
+		} as never);
 		signInWithPassword.mockReset();
 		getUser.mockReset();
 		signUp.mockReset();
+		deleteUser.mockReset();
 	});
 
 	describe('login', () => {
@@ -233,6 +245,69 @@ describe('auth.service', () => {
 				.mockResolvedValue({ ok: false, status: 418 } as Response);
 
 			await expect(logout('token')).rejects.toMatchObject({ status: 400 });
+		});
+	});
+
+	describe('deleteAccount', () => {
+		const userId = '11111111-1111-4111-8111-111111111111';
+
+		it('deletes the user through the admin API', async () => {
+			deleteUser.mockResolvedValue({
+				data: { user: supabaseUserFixture },
+				error: null,
+			});
+
+			const result = await deleteAccount(userId);
+
+			expect(deleteUser).toHaveBeenCalledWith(userId);
+			expect(result).toEqual({ deleted: true, userId });
+		});
+
+		it('is idempotent when the user is already gone', async () => {
+			deleteUser.mockResolvedValue({
+				data: { user: null },
+				error: { code: 'user_not_found', status: 404 },
+			});
+
+			await expect(deleteAccount(userId)).resolves.toEqual({
+				deleted: true,
+				userId,
+			});
+		});
+
+		it('is idempotent on a 404 without a known code', async () => {
+			deleteUser.mockResolvedValue({
+				data: { user: null },
+				error: { status: 404, message: 'User does not exist' },
+			});
+
+			await expect(deleteAccount(userId)).resolves.toEqual({
+				deleted: true,
+				userId,
+			});
+		});
+
+		it('is idempotent on a bare 404', async () => {
+			deleteUser.mockResolvedValue({
+				data: { user: null },
+				error: { status: 404 },
+			});
+
+			await expect(deleteAccount(userId)).resolves.toEqual({
+				deleted: true,
+				userId,
+			});
+		});
+
+		it('throws 500 on an invalid service role key', async () => {
+			deleteUser.mockResolvedValue({
+				data: { user: null },
+				error: { code: 'invalid_api_key', status: 401 },
+			});
+
+			await expect(deleteAccount(userId)).rejects.toMatchObject({
+				status: 500,
+			});
 		});
 	});
 
@@ -434,6 +509,28 @@ describe('auth.service', () => {
 			expect(mapRegisterError({ status: 429 }).message).toBe(
 				'Too many attempts. Try again later',
 			);
+		});
+	});
+
+	describe('mapDeleteError', () => {
+		beforeEach(() =>
+			jest.spyOn(logger, 'warn').mockImplementation(() => undefined),
+		);
+		afterEach(() => jest.restoreAllMocks());
+
+		it.each([
+			[{ status: 429 }, 429],
+			[{ status: 503 }, 503],
+			[{ code: 'invalid_api_key', status: 401 }, 500],
+			[{ code: 'unexpected' }, 500],
+		])('maps %p to %i', (error, status) => {
+			expect(mapDeleteError(error).status).toBe(status);
+		});
+
+		it('hides misconfiguration details behind a generic 500', () => {
+			expect(
+				mapDeleteError({ code: 'invalid_api_key', status: 401 }).message,
+			).toBe('Account deletion failed');
 		});
 	});
 });

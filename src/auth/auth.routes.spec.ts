@@ -1,6 +1,9 @@
 import { createApp } from '../app';
 import { api, apiError, data } from '../testing/api.client';
-import { getSupabaseClient } from '../supabase/supabase.client';
+import {
+	getSupabaseAdminClient,
+	getSupabaseClient,
+} from '../supabase/supabase.client';
 import {
 	supabaseSessionFixture,
 	supabaseUserFixture,
@@ -8,6 +11,7 @@ import {
 
 jest.mock('../supabase/supabase.client', () => ({
 	getSupabaseClient: jest.fn(),
+	getSupabaseAdminClient: jest.fn(),
 	resetSupabaseClient: jest.fn(),
 	pingSupabase: jest.fn(),
 }));
@@ -15,6 +19,7 @@ jest.mock('../supabase/supabase.client', () => ({
 const signInWithPassword = jest.fn();
 const getUser = jest.fn();
 const signUp = jest.fn();
+const deleteUser = jest.fn();
 const app = createApp();
 const client = api(app);
 
@@ -385,6 +390,63 @@ describe('GET /api/auth/me', () => {
 
 		expect(res.status).toBe(401);
 		expect(apiError(res).message).toBe('Invalid or expired token');
+	});
+});
+
+describe('DELETE /api/auth/account', () => {
+	beforeEach(() => {
+		jest.mocked(getSupabaseClient).mockReturnValue({
+			auth: { signInWithPassword, getUser },
+		} as never);
+		jest.mocked(getSupabaseAdminClient).mockReturnValue({
+			auth: { admin: { deleteUser } },
+		} as never);
+		getUser.mockReset();
+		deleteUser.mockReset();
+	});
+
+	it('200 y borra la cuenta del portador del token', async () => {
+		getUser.mockResolvedValue({
+			data: { user: supabaseUserFixture },
+			error: null,
+		});
+		deleteUser.mockResolvedValue({ data: {}, error: null });
+
+		const res = await client
+			.delete('/api/auth/account')
+			.set('Authorization', 'Bearer access-token-abc');
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toEqual({
+			deleted: true,
+			userId: supabaseUserFixture.id,
+		});
+		expect(deleteUser).toHaveBeenCalledWith(supabaseUserFixture.id);
+	});
+
+	it('401 sin cabecera Authorization y sin tocar el admin', async () => {
+		const res = await client.delete('/api/auth/account');
+
+		expect(res.status).toBe(401);
+		expect(deleteUser).not.toHaveBeenCalled();
+	});
+
+	it('500 si el borrado falla en el proveedor', async () => {
+		getUser.mockResolvedValue({
+			data: { user: supabaseUserFixture },
+			error: null,
+		});
+		deleteUser.mockResolvedValue({
+			data: { user: null },
+			error: { code: 'invalid_api_key', status: 401 },
+		});
+
+		const res = await client
+			.delete('/api/auth/account')
+			.set('Authorization', 'Bearer access-token-abc');
+
+		expect(res.status).toBe(500);
+		expect(apiError(res).code).toBe('INTERNAL_ERROR');
 	});
 });
 
