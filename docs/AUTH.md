@@ -206,7 +206,31 @@ borrado local.
 
 ---
 
-## 7. Caducidad y refresco
+## 7. Borrar la cuenta — `DELETE /api/auth/account`
+
+Borra la cuenta del usuario en Supabase Auth. Sin body: el usuario se
+identifica por su propio token.
+
+```ts
+const res = await fetch(`${API}/api/auth/account`, {
+	method: 'DELETE',
+	headers: { Authorization: `Bearer ${accessToken}` },
+});
+const body = await res.json(); // 200: { deleted: true, userId }
+forgetSession(); // obligatorio, como en el logout
+```
+
+- **Irreversible**: usuario, sesiones y `user_metadata` desaparecen.
+- **Idempotente**: si la cuenta ya no existía, responde éxito igual.
+- **401** sin cabecera o con token inválido · **500** si el servidor no
+  tiene `SUPABASE_SERVICE_ROLE_KEY` (fallo de configuración, no del
+  usuario: muéstralo como error genérico).
+- Pide confirmación explícita en la UI antes de llamar (p. ej. escribir
+  el email o doble confirmación): no hay forma de deshacerlo.
+
+---
+
+## 8. Caducidad y refresco
 
 `session.expiresIn` dice en segundos cuánto vive el `accessToken`
 (hoy 3600) y `expiresAt` el instante Unix de caducidad.
@@ -217,7 +241,7 @@ borrado local.
 
 ---
 
-## 8. Dónde guardar los tokens
+## 9. Dónde guardar los tokens
 
 - **Nunca** en código, logs ni URLs.
 - Mínimo aceptable: `localStorage` (persiste entre visitas; vulnerable a
@@ -229,7 +253,7 @@ borrado local.
 
 ---
 
-## 9. Desarrollo local
+## 10. Desarrollo local
 
 1. Levanta el backend: `npm run start:dev` en `backend/` (puerto 3000).
 2. Tu frontend (p. ej. `http://localhost:5173`) ya está permitido: el
@@ -244,7 +268,7 @@ sin llegar a la API.
 
 ---
 
-## 10. Notas de Supabase (para que nada sorprenda)
+## 11. Notas de Supabase (para que nada sorprenda)
 
 - La autenticación la provee Supabase Auth; este backend es un proxy con
   validación, modelos propios y mensajes unificados. El frontend **nunca**

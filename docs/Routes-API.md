@@ -7,15 +7,16 @@ para la guía de integración del frontend, ver [AUTH.md](AUTH.md).
 Base local: `http://localhost:3000` · Producción:
 <https://transcendence-backend-6pzf.onrender.com>
 
-| #   | Método | Ruta                 | Auth   | Descripción                    |
-| --- | ------ | -------------------- | ------ | ------------------------------ |
-| 1   | `GET`  | `/`                  | —      | Identidad y versión de la API  |
-| 2   | `GET`  | `/health`            | —      | Liveness: la app está viva     |
-| 3   | `GET`  | `/health/ready`      | —      | Readiness: ¿responde Supabase? |
-| 4   | `POST` | `/api/auth/register` | —      | Crear cuenta                   |
-| 5   | `POST` | `/api/auth/login`    | —      | Autenticar y obtener sesión    |
-| 6   | `GET`  | `/api/auth/me`       | Bearer | Perfil del portador del token  |
-| 7   | `POST` | `/api/auth/logout`   | Bearer | Revocar la sesión              |
+| #   | Método   | Ruta                 | Auth   | Descripción                     |
+| --- | -------- | -------------------- | ------ | ------------------------------- |
+| 1   | `GET`    | `/`                  | —      | Identidad y versión de la API   |
+| 2   | `GET`    | `/health`            | —      | Liveness: la app está viva      |
+| 3   | `GET`    | `/health/ready`      | —      | Readiness: ¿responde Supabase?  |
+| 4   | `POST`   | `/api/auth/register` | —      | Crear cuenta                    |
+| 5   | `POST`   | `/api/auth/login`    | —      | Autenticar y obtener sesión     |
+| 6   | `GET`    | `/api/auth/me`       | Bearer | Perfil del portador del token   |
+| 7   | `POST`   | `/api/auth/logout`   | Bearer | Revocar la sesión               |
+| 8   | `DELETE` | `/api/auth/account`  | Bearer | Borrar la cuenta (irreversible) |
 
 ---
 
@@ -95,6 +96,21 @@ obligatoria. Body opcional y estricto:
 
 El cliente además debe borrar sus tokens: el JWT sigue válido por firma
 hasta caducar, aunque Supabase ya no lo acepte.
+
+## 8. `DELETE /api/auth/account`
+
+Borra la cuenta del portador del token en Supabase Auth. Sin body: el
+usuario se identifica por su propio token, ya validado antes de llegar
+al borrado.
+
+→ `200 { success, data: { deleted: true, userId }, error: null }`
+→ `401 UNAUTHORIZED` · `429` · `500 INTERNAL_ERROR` (p. ej. service_role
+mal configurada) · `503`
+
+Es **idempotente**: si la cuenta ya no existía se responde éxito igual.
+Es **irreversible** e invalida todas las sesiones, así que el cliente
+debe descartar sus tokens igual que en el logout. Requiere
+`SUPABASE_SERVICE_ROLE_KEY` en el servidor; sin ella responde 500.
 
 ---
 
