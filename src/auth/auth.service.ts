@@ -166,6 +166,13 @@ export function mapRegisterError(error: {
 			message || 'Password does not meet the requirements',
 		);
 	}
+	// Los 4xx restantes del proveedor son mensajes de validación
+	// pensados para el usuario ("Signups not allowed...", ...): se pasan
+	// tal cual para que el error se autodiagnostique en vez de colapsar
+	// en un genérico que no dice nada.
+	if (message && status && status >= 400 && status < 500) {
+		return ApiError.badRequest(message);
+	}
 	return ApiError.badRequest('Registration failed');
 }
 
