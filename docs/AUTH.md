@@ -1,0 +1,258 @@
+# Auth — guía de integración para el frontend
+
+Cómo registrar usuarios, iniciar sesión y llamar a la API autenticada.
+Si buscas la referencia ruta por ruta, está en [API.md](API.md); esto es
+el manual de uso desde el cliente.
+
+URLs base:
+
+| Entorno    | Base                                              |
+| ---------- | ------------------------------------------------- |
+| Local      | `http://localhost:3000`                           |
+| Producción | `https://transcendence-backend-6pzf.onrender.com` |
+
+> En producción (plan gratuito) el servicio se apaga a los 15 min sin
+> tráfico y tarda ~1 min en despertar. Prevé un estado de carga en el
+> primer arranque.
+
+---
+
+## 1. Cómo funciona
+
+La API no guarda sesiones en servidor: es _stateless_. Tras el registro
+o el login recibes dos tokens (JWT de Supabase) y a partir de ahí el
+navegador los presenta en cada petición. El backend valida cada token
+contra Supabase, así que un token caducado o revocado deja de funcionar
+aunque su firma siga siendo válida.
+
+```
+registro / login  →  { user, session }  →  guardas los tokens
+toda petición privada  →  Authorization: Bearer <accessToken>
+logout  →  el servidor revoca la sesión + tú borras los tokens
+```
+
+---
+
+## 2. Registro — `POST /api/auth/register`
+
+**Enviar** (JSON, los tres campos obligatorios):
+
+| Campo      | Reglas                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------ |
+| `email`    | Formato de email válido. Se normaliza solo (espacios y mayúsculas), no hace falta sanearlo |
+| `password` | 6–200 caracteres, con al menos **una minúscula, una mayúscula y un número**                |
+| `name`     | Nombre visible, 1–50 caracteres                                                            |
+
+```ts
+const res = await fetch(`${API}/api/auth/register`, {
+	method: 'POST',
+	headers: { 'Content-Type': 'application/json' },
+	body: JSON.stringify({ email, password, name }),
+});
+const body = await res.json();
+```
+
+**Recibir** (201):
+
+```json
+{
+	"success": true,
+	"data": {
+		"user": {
+			"id": "33b8726c-…",
+			"email": "ada@example.com",
+			"name": "Ada Lovelace",
+			"createdAt": "2026-10-06T14:42:00.456Z",
+			"lastSignInAt": "2026-10-06T14:42:00.478Z"
+		},
+		"session": {
+			"accessToken": "eyJhbGciOi…",
+			"refreshToken": "v1-abc123…",
+			"tokenType": "bearer",
+			"expiresIn": 3600,
+			"expiresAt": 1791301320
+		},
+		"emailConfirmationRequired": false
+	},
+	"error": null
+}
+```
+
+Guarda `user` (perfil) y `session` (tokens). `emailConfirmationRequired`
+hoy es siempre `false`;
+si algún día se activa la confirmación por email, `session` vendrá a
+`null` y habrá que mostrar "revisa tu correo" en vez de dar la sesión
+por hecha.
+
+**Si falla:**
+
+| Status | Qué significa                                              | Qué hacer en la UI                                |
+| ------ | ---------------------------------------------------------- | ------------------------------------------------- |
+| 400    | Datos inválidos (`error.details` dice qué campo y por qué) | Pintar el error junto a cada campo del formulario |
+| 409    | `This email is already registered`                         | Ofrecer "¿ya tienes cuenta? Inicia sesión"        |
+| 429    | Demasiados intentos                                        | Pedir que espere y reintente                      |
+| 503    | Supabase caído                                             | Aviso genérico + reintentar más tarde             |
+
+El 409 **sí** dice que el email existe (no hay otra forma de guiar al
+usuario al login). Es el comportamiento estándar.
+
+---
+
+## 3. Login — `POST /api/auth/login`
+
+**Enviar:**
+
+| Campo      | Reglas                                                                                                       |
+| ---------- | ------------------------------------------------------------------------------------------------------------ |
+| `email`    | Email válido (se normaliza)                                                                                  |
+| `password` | La que puso al registrarse. **Aquí no se aplica la política** (una contraseña anterior debe seguir entrando) |
+
+```ts
+const res = await fetch(`${API}/api/auth/login`, {
+	method: 'POST',
+	headers: { 'Content-Type': 'application/json' },
+	body: JSON.stringify({ email, password }),
+});
+```
+
+**Recibir** (200): `{ user, session }` con la misma forma que en el
+registro (sin `emailConfirmationRequired`).
+
+**Si falla:**
+
+| Status    | Qué significa               | Qué hacer en la UI                                                                                                          |
+| --------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 400       | Body mal formado            | Error de formulario                                                                                                         |
+| 401       | `Invalid credentials`       | "Email o contraseña incorrectos". **Nunca distingas** si el email existe: el mensaje es idéntico en ambos casos a propósito |
+| 403       | Email sin confirmar         | Solo si se activa la confirmación en el futuro                                                                              |
+| 429 / 503 | Rate limit / Supabase caído | Como en el registro                                                                                                         |
+
+---
+
+## 4. Peticiones autenticadas
+
+Todas las rutas privadas piden la cabecera:
+
+```
+Authorization: Bearer <accessToken>
+```
+
+Sin cabecera → 401 `Missing Authorization header`. Con otro esquema
+(`Basic`, token vacío…) → 401. Con token caducado, falso o revocado →
+401 `Invalid or expired token`.
+
+```ts
+async function api(path: string, accessToken: string, init: RequestInit = {}) {
+	const res = await fetch(`${API}${path}`, {
+		...init,
+		headers: { ...init.headers, Authorization: `Bearer ${accessToken}` },
+	});
+	const body = await res.json();
+	if (!body.success && body.error.code === 'UNAUTHORIZED') {
+		forgetSession(); // tokens muertos: fuera y a la pantalla de login
+	}
+	return body;
+}
+```
+
+Regla de oro: ante un 401 en una ruta privada, borra la sesión guardada
+y manda al login. No reintentes con el mismo token.
+
+---
+
+## 5. Validar la sesión al arrancar — `GET /api/auth/me`
+
+Al abrir la app, si hay tokens guardados, comprueba que siguen vivos
+antes de dar la sesión por buena:
+
+```ts
+const res = await fetch(`${API}/api/auth/me`, {
+	headers: { Authorization: `Bearer ${accessToken}` },
+});
+```
+
+- **200** → devuelve el `user` (id, email, `name`, fechas). Sesión válida.
+- **401** → token muerto. Borra lo guardado y pide login.
+
+---
+
+## 6. Cerrar sesión — `POST /api/auth/logout`
+
+Revoca la sesión en el servidor. El body es opcional:
+
+| Body                    | Efecto                                             |
+| ----------------------- | -------------------------------------------------- |
+| _(vacío)_               | Cierra solo esta sesión (`local`)                  |
+| `{ "scope": "global" }` | Cierra además todas las demás sesiones del usuario |
+
+```ts
+await fetch(`${API}/api/auth/logout`, {
+	method: 'POST',
+	headers: {
+		Authorization: `Bearer ${accessToken}`,
+		'Content-Type': 'application/json',
+	},
+	body: JSON.stringify({}), // o { scope: 'global' }
+});
+// Y SIEMPRE, hagas lo que hagas el servidor:
+forgetSession();
+```
+
+⚠️ **El paso del cliente es obligatorio**: el servidor revoca la sesión,
+pero el JWT que guardaste sigue siendo válido por firma hasta que
+caduca. Si no lo borras, queda un token zombi en el navegador. El 200
+(`{ loggedOut: true, scope }`) confirma la revocación, no sustituye el
+borrado local.
+
+---
+
+## 7. Caducidad y refresco
+
+`session.expiresIn` dice en segundos cuánto vive el `accessToken`
+(hoy 3600) y `expiresAt` el instante Unix de caducidad.
+
+> **Aún no hay endpoint de refresco.** Cuando el token caduque, hay que
+> volver a hacer login. El `refreshToken` se devuelve ya para no romper
+> el contrato cuando llegue el endpoint.
+
+---
+
+## 8. Dónde guardar los tokens
+
+- **Nunca** en código, logs ni URLs.
+- Mínimo aceptable: `localStorage` (persiste entre visitas; vulnerable a
+  XSS como todo el JS de la página).
+- Mejor: memoria de la app + `refreshToken` en cookie `HttpOnly`
+  (cuando exista el endpoint de refresco).
+- El `name` y el `email` del `user` sí pueden ir a tu store de estado sin
+  problema: no son secretos.
+
+---
+
+## 9. Desarrollo local
+
+1. Levanta el backend: `npm run start:dev` en `backend/` (puerto 3000).
+2. Tu frontend (p. ej. `http://localhost:5173`) ya está permitido: el
+   `.env` local incluye `http://localhost:3000, :5173 y :8080` en
+   `CORS_ORIGIN`. Si usas otro puerto, dilo y se añade.
+3. Para probar contra producción, apunta `API` a la URL de Render.
+
+⚠️ **Coordinación CORS**: en producción solo responde a los orígenes de
+`CORS_ORIGIN`. Cuando el frontend tenga dominio definitivo, avisa para
+fijarlo en Render; hasta entonces, todo origen ajeno recibe 401 de CORS
+sin llegar a la API.
+
+---
+
+## 10. Notas de Supabase (para que nada sorprenda)
+
+- La autenticación la provee Supabase Auth; este backend es un proxy con
+  validación, modelos propios y mensajes unificados. El frontend **nunca**
+  habla con Supabase directamente: no necesita su URL ni su anon key.
+- La **confirmación por email está desactivada**: el registro devuelve
+  sesión inmediata. Si se activa, el registro pasará a devolver
+  `session: null` + `emailConfirmationRequired: true` (ya contemplado
+  en §2).
+- Los mensajes de error (`error.message`) van en inglés y pueden
+  cambiar; el `error.code` es lo estable. No compares mensajes en el
+  cliente.
