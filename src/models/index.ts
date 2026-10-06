@@ -1,6 +1,17 @@
 export { userSchema, type User } from './user.model';
 export { sessionSchema, type Session } from './session.model';
 export {
+	avatarEyesSchema,
+	avatarSchema,
+	avatarShapeSchema,
+	themeSchema,
+	updateSettingsSchema,
+	type Avatar,
+	type Theme,
+	type UpdateSettingsRequest,
+	type UserSettings,
+} from './settings.model';
+export {
 	loginRequestSchema,
 	logoutRequestSchema,
 	registerRequestSchema,

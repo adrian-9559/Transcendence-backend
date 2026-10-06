@@ -11,13 +11,22 @@ import {
 	loginRequestSchema,
 	logoutRequestSchema,
 	registerRequestSchema,
+	updateSettingsSchema,
 	type DeleteAccountResponse,
 	type LoginResponse,
 	type LogoutResponse,
 	type RegisterResponse,
 	type User,
+	type UserSettings,
 } from '../models';
-import { deleteAccount, login, logout, register } from './auth.service';
+import {
+	deleteAccount,
+	getSettings,
+	login,
+	logout,
+	register,
+	updateSettings,
+} from './auth.service';
 
 export const authRouter = Router();
 
@@ -70,11 +79,40 @@ authRouter.post(
 
 /**
  * `GET /api/auth/me` — perfil del portador del token. Sirve para que el
- * cliente valide su access token al arrancar la sesión.
+ * cliente valide su access token al arrancar la sesión. Incluye los
+ * ajustes guardados (`theme`, `avatar`), así que el login ya deja la
+ * configuración lista sin peticiones extra.
  */
 authRouter.get('/me', requireAuth(), (_req, res) => {
 	sendOk<User>(res, currentUser(res));
 });
+
+/**
+ * `GET /api/auth/settings` — ajustes guardados del portador del token.
+ * Reutiliza el usuario ya validado por `requireAuth`: cero llamadas
+ * extra al proveedor. Nulos en cuentas anteriores a los ajustes.
+ */
+authRouter.get('/settings', requireAuth(), (_req, res) => {
+	sendOk<UserSettings>(res, getSettings(currentUser(res)));
+});
+
+/**
+ * `PATCH /api/auth/settings` — guarda theme y/o avatar en el
+ * `user_metadata` del propio usuario (solo los campos enviados, al
+ * menos uno). El token autoriza la operación: nadie toca ajustes
+ * ajenos. Responde 200 con los ajustes actualizados.
+ *
+ * No pasa por `requireAuth` a propósito: `updateUser` ya valida el
+ * token contra el proveedor, como en el logout.
+ */
+authRouter.patch(
+	'/settings',
+	asyncHandler(async (req, res) => {
+		const token = parseBearerToken(req);
+		const input = parseOrThrow(updateSettingsSchema, req.body ?? {});
+		sendOk<UserSettings>(res, await updateSettings(token, input));
+	}),
+);
 
 /**
  * `DELETE /api/auth/account` — borra la cuenta del portador del token.

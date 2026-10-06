@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { avatarSchema, themeSchema } from './settings.model';
 
 /**
  * Modelo de usuario. Es la forma *pública* del usuario: lo que la API
@@ -17,6 +18,10 @@ export const userSchema = z.object({
 	// Nombre visible. Vive en user_metadata de Supabase Auth y lo fija
 	// el registro; null si la cuenta no tiene (cuentas anteriores).
 	name: z.string().nullable(),
+	// Ajustes (ver settings.model.ts). Null en cuentas anteriores a los
+	// ajustes: el frontend cae a sus valores locales.
+	theme: themeSchema.nullable(),
+	avatar: avatarSchema.nullable(),
 	createdAt: z.iso.datetime(),
 	lastSignInAt: z.iso.datetime().nullable(),
 });
