@@ -30,6 +30,9 @@ describe('syncSchema', () => {
 		jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
 		mockedPostgres.mockReturnValue(sqlDouble);
 		query.mockResolvedValue([]);
+		// El registro ya no está vacío por diseño (profiles): cada test
+		// parte de cero y registra solo lo que necesita.
+		TABLES.length = 0;
 	});
 
 	afterEach(() => {
@@ -92,6 +95,27 @@ describe('syncSchema', () => {
 
 		expect(sqlDouble.unsafe).toHaveBeenCalledWith(ddl);
 		expect(report.created).toEqual(['users']);
+	});
+
+	it('ejecuta cada sentencia de un DDL múltiple por separado', async () => {
+		process.env.DB_SYNC = 'true';
+		TABLES.push({
+			name: 'things',
+			ddl: 'CREATE TABLE IF NOT EXISTS things (id uuid); ALTER TABLE things ENABLE ROW LEVEL SECURITY;',
+		});
+
+		const report = await syncSchema();
+
+		expect(sqlDouble.unsafe).toHaveBeenCalledTimes(2);
+		expect(sqlDouble.unsafe).toHaveBeenNthCalledWith(
+			1,
+			'CREATE TABLE IF NOT EXISTS things (id uuid)',
+		);
+		expect(sqlDouble.unsafe).toHaveBeenNthCalledWith(
+			2,
+			'ALTER TABLE things ENABLE ROW LEVEL SECURITY',
+		);
+		expect(report.created).toEqual(['things']);
 	});
 
 	it('omite la verificación sin SUPABASE_DB_URL', async () => {
