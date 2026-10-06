@@ -68,7 +68,7 @@ describeIf('Auth (e2e)', () => {
 	it('POST /api/auth/register con un email ya registrado devuelve 409 (no crea usuarios)', async () => {
 		const res = await client.post('/api/auth/register').send({
 			email,
-			password: 'otra-contrasena-cualquiera',
+			password: 'Otra-Contrasena1',
 			name: 'Usuario de prueba e2e',
 		});
 

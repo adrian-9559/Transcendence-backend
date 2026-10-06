@@ -21,7 +21,7 @@ const client = api(app);
 const VALID_BODY = { email: 'ada@example.com', password: 'secreto' };
 const VALID_REGISTER_BODY = {
 	email: 'ada@example.com',
-	password: 'secreto-seguro',
+	password: 'Secreto-Seguro1',
 	name: 'Ada Lovelace',
 };
 
@@ -185,7 +185,7 @@ describe('POST /api/auth/register', () => {
 		});
 		expect(signUp).toHaveBeenCalledWith({
 			email: 'ada@example.com',
-			password: 'secreto-seguro',
+			password: 'Secreto-Seguro1',
 			options: { data: { name: 'Ada Lovelace' } },
 		});
 	});
