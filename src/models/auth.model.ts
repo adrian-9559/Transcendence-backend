@@ -78,3 +78,25 @@ export interface RegisterResponse {
 	session: import('./session.model').Session | null;
 	emailConfirmationRequired: boolean;
 }
+
+export const logoutScopes = ['global', 'local'] as const;
+export type LogoutScope = (typeof logoutScopes)[number];
+
+/**
+ * Body de `POST /api/auth/logout`. Todo opcional: sin body se cierra la
+ * sesión actual. Con `scope: "global"` se revocan además todas las demás
+ * sesiones del usuario (todos los dispositivos).
+ */
+export const logoutRequestSchema = z
+	.object({
+		scope: z.enum(logoutScopes).optional().default('local'),
+	})
+	.strict();
+
+export type LogoutRequest = z.infer<typeof logoutRequestSchema>;
+
+/** Respuesta 200 de un logout correcto. */
+export interface LogoutResponse {
+	loggedOut: true;
+	scope: LogoutScope;
+}

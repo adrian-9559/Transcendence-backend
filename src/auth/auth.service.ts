@@ -4,11 +4,14 @@ import type {
 } from '@supabase/supabase-js';
 import { ApiError } from '../common/http/api-error';
 import { logger } from '../common/logger';
+import { validateEnv } from '../config/env.validation';
 import {
 	sessionSchema,
 	userSchema,
 	type LoginRequest,
 	type LoginResponse,
+	type LogoutResponse,
+	type LogoutScope,
 	type RegisterRequest,
 	type RegisterResponse,
 	type Session,
@@ -73,6 +76,60 @@ export async function register(
 		session: data.session ? toSession(data.session) : null,
 		emailConfirmationRequired: !data.session,
 	};
+}
+
+/**
+ * `POST /api/auth/logout` — revoca la sesión en el servidor de Auth
+ * llamando a su endpoint `/logout` con el propio token del usuario
+ * (no hace falta service_role: el Bearer ya autoriza).
+ *
+ * Con `scope: "local"` (defecto) solo cae la sesión actual; con
+ * `"global"` se revocan además todas las demás sesiones del usuario.
+ * El cliente además debe descartar los tokens que guardaba: un JWT
+ * sigue siendo válido por firma hasta que caduca, pero Supabase ya no
+ * lo acepta y `/me` responde 401.
+ */
+export async function logout(
+	accessToken: string,
+	scope: LogoutScope = 'local',
+): Promise<LogoutResponse> {
+	const { SUPABASE_URL, SUPABASE_ANON_KEY } = validateEnv();
+	const url =
+		scope === 'global'
+			? `${SUPABASE_URL}/auth/v1/logout?scope=global`
+			: `${SUPABASE_URL}/auth/v1/logout`;
+
+	let res: Response;
+	try {
+		res = await fetch(url, {
+			method: 'POST',
+			headers: {
+				apikey: SUPABASE_ANON_KEY,
+				Authorization: `Bearer ${accessToken}`,
+			},
+		});
+	} catch {
+		throw ApiError.serviceUnavailable(
+			'The authentication service is unavailable',
+		);
+	}
+
+	if (!res.ok) {
+		if (res.status === 401 || res.status === 403) {
+			throw ApiError.unauthorized('Session already closed or token invalid');
+		}
+		if (res.status === 429) {
+			throw ApiError.tooManyRequests('Too many attempts. Try again later');
+		}
+		if (res.status >= 500) {
+			throw ApiError.serviceUnavailable(
+				'The authentication service is unavailable',
+			);
+		}
+		throw ApiError.badRequest('Logout failed');
+	}
+
+	return { loggedOut: true, scope };
 }
 
 /**
