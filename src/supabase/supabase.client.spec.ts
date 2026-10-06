@@ -1,4 +1,6 @@
+import { ApiError } from '../common/http/api-error';
 import {
+	getSupabaseAdminClient,
 	getSupabaseClient,
 	pingSupabase,
 	resetSupabaseClient,
@@ -48,6 +50,33 @@ describe('supabase.client', () => {
 		it('fails fast without a valid env', () => {
 			process.env.SUPABASE_URL = 'no-es-una-url';
 			expect(() => getSupabaseClient()).toThrow(/SUPABASE_URL/);
+		});
+	});
+
+	describe('getSupabaseAdminClient', () => {
+		const SERVICE_KEY = 'test-service-role-key';
+
+		beforeEach(() => {
+			process.env.SUPABASE_SERVICE_ROLE_KEY = SERVICE_KEY;
+		});
+
+		it('builds an admin client from the env', () => {
+			expect(getSupabaseAdminClient()).toBeDefined();
+		});
+
+		it('caches it separately from the anon client', () => {
+			expect(getSupabaseAdminClient()).toBe(getSupabaseAdminClient());
+			expect(getSupabaseAdminClient()).not.toBe(getSupabaseClient());
+		});
+
+		it('throws 500 without the service role key', () => {
+			delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+			expect(() => getSupabaseAdminClient()).toThrow(ApiError);
+			try {
+				getSupabaseAdminClient();
+			} catch (err) {
+				expect((err as ApiError).status).toBe(500);
+			}
 		});
 	});
 
