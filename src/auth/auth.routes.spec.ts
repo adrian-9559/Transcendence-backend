@@ -3,6 +3,7 @@ import { api, apiError, data } from '../testing/api.client';
 import {
 	getSupabaseAdminClient,
 	getSupabaseClient,
+	getUserScopedClient,
 } from '../supabase/supabase.client';
 import {
 	supabaseSessionFixture,
@@ -12,6 +13,7 @@ import {
 jest.mock('../supabase/supabase.client', () => ({
 	getSupabaseClient: jest.fn(),
 	getSupabaseAdminClient: jest.fn(),
+	getUserScopedClient: jest.fn(),
 	resetSupabaseClient: jest.fn(),
 	pingSupabase: jest.fn(),
 }));
@@ -20,6 +22,7 @@ const signInWithPassword = jest.fn();
 const getUser = jest.fn();
 const signUp = jest.fn();
 const deleteUser = jest.fn();
+const updateUser = jest.fn();
 const app = createApp();
 const client = api(app);
 
@@ -34,6 +37,8 @@ const EXPECTED_USER = {
 	id: supabaseUserFixture.id,
 	email: 'ada@example.com',
 	name: null,
+	theme: null,
+	avatar: null,
 	createdAt: '2024-01-01T00:00:00.000Z',
 	lastSignInAt: '2024-06-01T10:00:00.000Z',
 };
@@ -447,6 +452,179 @@ describe('DELETE /api/auth/account', () => {
 
 		expect(res.status).toBe(500);
 		expect(apiError(res).code).toBe('INTERNAL_ERROR');
+	});
+});
+
+describe('GET /api/auth/settings', () => {
+	beforeEach(() => {
+		jest.mocked(getSupabaseClient).mockReturnValue({
+			auth: { signInWithPassword, getUser },
+		} as never);
+		getUser.mockReset();
+	});
+
+	it('devuelve los ajustes guardados del portador del token', async () => {
+		getUser.mockResolvedValue({
+			data: {
+				user: {
+					...supabaseUserFixture,
+					user_metadata: {
+						theme: 'lime',
+						avatar: { shape: 'Star', eyes: 'Rings' },
+					},
+				},
+			},
+			error: null,
+		});
+
+		const res = await client
+			.get('/api/auth/settings')
+			.set('Authorization', 'Bearer access-token-abc');
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toEqual({
+			theme: 'lime',
+			avatar: { shape: 'Star', eyes: 'Rings' },
+		});
+	});
+
+	it('devuelve nulos en cuentas anteriores a los ajustes', async () => {
+		getUser.mockResolvedValue({
+			data: { user: supabaseUserFixture },
+			error: null,
+		});
+
+		const res = await client
+			.get('/api/auth/settings')
+			.set('Authorization', 'Bearer access-token-abc');
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toEqual({ theme: null, avatar: null });
+	});
+
+	it('401 sin cabecera Authorization', async () => {
+		const res = await client.get('/api/auth/settings');
+
+		expect(res.status).toBe(401);
+		expect(apiError(res).message).toBe('Missing Authorization header');
+	});
+});
+
+describe('PATCH /api/auth/settings', () => {
+	beforeEach(() => {
+		jest.mocked(getUserScopedClient).mockReturnValue({
+			auth: { updateUser },
+		} as never);
+		updateUser.mockReset();
+	});
+
+	it('200 y guarda los ajustes enviados', async () => {
+		updateUser.mockResolvedValue({
+			data: {
+				user: {
+					...supabaseUserFixture,
+					user_metadata: {
+						theme: 'acid',
+						avatar: { shape: 'Ghost', eyes: 'Sparkles' },
+					},
+				},
+			},
+			error: null,
+		});
+
+		const res = await client
+			.patch('/api/auth/settings')
+			.set('Authorization', 'Bearer access-token-abc')
+			.send({ theme: 'acid' });
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toEqual({
+			theme: 'acid',
+			avatar: { shape: 'Ghost', eyes: 'Sparkles' },
+		});
+		expect(updateUser).toHaveBeenCalledWith({ data: { theme: 'acid' } });
+	});
+
+	it('400 sin body: el objeto vacío no cumple el mínimo de un campo', async () => {
+		updateUser.mockResolvedValue({
+			data: {
+				user: {
+					...supabaseUserFixture,
+					user_metadata: { theme: 'cyan' },
+				},
+			},
+			error: null,
+		});
+
+		const res = await client
+			.patch('/api/auth/settings')
+			.set('Authorization', 'Bearer access-token-abc');
+
+		expect(res.status).toBe(400);
+		expect(apiError(res).code).toBe('BAD_REQUEST');
+	});
+
+	it('acepta un avatar completo', async () => {
+		updateUser.mockResolvedValue({
+			data: {
+				user: {
+					...supabaseUserFixture,
+					user_metadata: { avatar: { shape: 'Pill', eyes: 'Dots' } },
+				},
+			},
+			error: null,
+		});
+
+		const res = await client
+			.patch('/api/auth/settings')
+			.set('Authorization', 'Bearer access-token-abc')
+			.send({ avatar: { shape: 'Pill', eyes: 'Dots' } });
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toMatchObject({
+			avatar: { shape: 'Pill', eyes: 'Dots' },
+		});
+	});
+
+	it.each([
+		[{}, 'body vacío'],
+		[{ theme: 'infrared' }, 'tema desconocido'],
+		[{ avatar: { shape: 'Octagon', eyes: 'Dots' } }, 'forma desconocida'],
+		[{ avatar: { shape: 'Cube' } }, 'avatar incompleto'],
+		[{ theme: 'cyan', motion: 'reduced' }, 'campo desconocido'],
+	])('400 ante body inválido: %s', async (body) => {
+		const res = await client
+			.patch('/api/auth/settings')
+			.set('Authorization', 'Bearer access-token-abc')
+			.send(body);
+
+		expect(res.status).toBe(400);
+		expect(apiError(res).code).toBe('BAD_REQUEST');
+		expect(updateUser).not.toHaveBeenCalled();
+	});
+
+	it('401 sin cabecera Authorization y sin llamar al proveedor', async () => {
+		const res = await client
+			.patch('/api/auth/settings')
+			.send({ theme: 'cyan' });
+
+		expect(res.status).toBe(401);
+		expect(updateUser).not.toHaveBeenCalled();
+	});
+
+	it('401 si el proveedor rechaza el token', async () => {
+		updateUser.mockResolvedValue({
+			data: { user: null },
+			error: { code: 'invalid_jwt', status: 401 },
+		});
+
+		const res = await client
+			.patch('/api/auth/settings')
+			.set('Authorization', 'Bearer invalido')
+			.send({ theme: 'cyan' });
+
+		expect(res.status).toBe(401);
+		expect(apiError(res).message).toBe('Invalid or expired token');
 	});
 });
 
