@@ -1,4 +1,4 @@
-import type { RequestHandler } from 'express';
+import type { Request, RequestHandler } from 'express';
 import { getCurrentUser } from '../../auth/auth.service';
 import type { User } from '../../models';
 import { asyncHandler } from '../http/async-handler';
@@ -20,20 +20,28 @@ declare global {
  */
 export function requireAuth(): RequestHandler {
 	return asyncHandler(async (req, res, next) => {
-		const header = req.header('authorization');
-		if (!header) {
-			throw ApiError.unauthorized('Missing Authorization header');
-		}
-
-		const [scheme, ...rest] = header.trim().split(/\s+/);
-		const token = rest.join(' ');
-		if (scheme?.toLowerCase() !== 'bearer' || !token) {
-			throw ApiError.unauthorized('Expected format is "Bearer <token>"');
-		}
-
-		res.locals.user = await getCurrentUser(token);
+		res.locals.user = await getCurrentUser(parseBearerToken(req));
 		next();
 	});
+}
+
+/**
+ * Extrae el token de `Authorization: Bearer <token>`. Se usa tanto en
+ * `requireAuth` como en rutas que validan el token contra el propio
+ * proveedor (p. ej. logout), sin necesidad de resolver el usuario antes.
+ */
+export function parseBearerToken(req: Request): string {
+	const header = req.header('authorization');
+	if (!header) {
+		throw ApiError.unauthorized('Missing Authorization header');
+	}
+
+	const [scheme, ...rest] = header.trim().split(/\s+/);
+	const token = rest.join(' ');
+	if (scheme?.toLowerCase() !== 'bearer' || !token) {
+		throw ApiError.unauthorized('Expected format is "Bearer <token>"');
+	}
+	return token;
 }
 
 /** Lector tipado del usuario que dejó `requireAuth`. */

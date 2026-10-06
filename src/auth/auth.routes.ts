@@ -2,15 +2,21 @@ import { Router } from 'express';
 import { asyncHandler } from '../common/http/async-handler';
 import { sendOk } from '../common/http/respond';
 import { parseOrThrow } from '../common/http/validate';
-import { currentUser, requireAuth } from '../common/middleware/require-auth';
+import {
+	currentUser,
+	parseBearerToken,
+	requireAuth,
+} from '../common/middleware/require-auth';
 import {
 	loginRequestSchema,
+	logoutRequestSchema,
 	registerRequestSchema,
 	type LoginResponse,
+	type LogoutResponse,
 	type RegisterResponse,
 	type User,
 } from '../models';
-import { login, register } from './auth.service';
+import { login, logout, register } from './auth.service';
 
 export const authRouter = Router();
 
@@ -39,6 +45,25 @@ authRouter.post(
 	asyncHandler(async (req, res) => {
 		const input = parseOrThrow(registerRequestSchema, req.body);
 		sendOk<RegisterResponse>(res, await register(input), 201);
+	}),
+);
+
+/**
+ * `POST /api/auth/logout`
+ * Cabecera `Authorization: Bearer <token>` obligatoria. Body opcional:
+ * `{ scope: "global" | "local" }` (defecto `"local"`). Responde 200 con
+ * `{ loggedOut: true, scope }` y 401 si el token no vale.
+ *
+ * No pasa por `requireAuth` a propósito: el propio endpoint de logout de
+ * Supabase ya valida el token, y así se ahorra una llamada de ida y
+ * vuelta por cada cierre de sesión.
+ */
+authRouter.post(
+	'/logout',
+	asyncHandler(async (req, res) => {
+		const token = parseBearerToken(req);
+		const { scope } = parseOrThrow(logoutRequestSchema, req.body ?? {});
+		sendOk<LogoutResponse>(res, await logout(token, scope));
 	}),
 );
 

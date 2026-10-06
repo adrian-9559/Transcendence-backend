@@ -6,6 +6,15 @@ Stack: Express 5 + TypeScript + Supabase (Postgres gestionado).
 Repo independiente pero integrado como submódulo en
 [`Transcendence`](https://github.com/adrian-9559/Transcendence) (padre).
 
+## Arranque rápido
+
+```bash
+cp .env.example .env   # rellena tus valores; .env jamás se commitea
+npm install
+npm run start:dev      # http://localhost:3000 (+ recarga)
+curl http://localhost:3000/health   # {"status":"ok",...}
+```
+
 ## Despliegue
 
 API en producción: <https://transcendence-backend-6pzf.onrender.com>
@@ -16,16 +25,26 @@ API en producción: <https://transcendence-backend-6pzf.onrender.com>
 
 ## Documentación
 
-- **[docs/USO.md](docs/USO.md)** — alcance del repo, mapa de ramas
-  (`main`, `develop`, `test`, `autenticacion`), flujo de PRs y convención
-  de commits. Léelo antes de tu primer `commit`.
+**Si vienes del frontend** (integrar login/registro):
+
+- **[docs/AUTH.md](docs/AUTH.md)** — qué mandar y qué recibes en cada
+  flujo de autenticación, con ejemplos listos para copiar.
+- **[docs/API.md](docs/API.md)** — referencia ruta por ruta del contrato
+  HTTP (`{ success, data, error }`) y códigos de error.
+
+**Si vas a desarrollar aquí** (backend):
+
+- **[docs/USO.md](docs/USO.md)** — alcance del repo, mapa de ramas,
+  flujo de PRs y convención de commits. Léelo antes de tu primer
+  `commit`. Incluye variables de entorno y scripts.
+- **[docs/TESTS.md](docs/TESTS.md)** — cómo escribir tests (plantillas
+  unit/e2e) y checklist pre-merge (cobertura ≥80%).
+
+**Datos y despliegue:**
+
 - **[docs/SUPABASE.md](docs/SUPABASE.md)** — conexión, env vars, política
   de keys y troubleshooting de la base de datos.
-- **[docs/TESTS.md](docs/TESTS.md)** — cómo escribir tus propios tests
-  (plantillas unit/e2e) y checklist pre-merge.
-- **[docs/API.md](docs/API.md)** — contrato HTTP: envoltura `{ success, data,
-  error }`, rutas disponibles y códigos de error.
-- **[docs/SCHEMA-SYNC.md](docs/SCHEMA-SYNC.md)** — herramienta de
-  verificación y creación de tablas al arrancar.
+- **[docs/SCHEMA-SYNC.md](docs/SCHEMA-SYNC.md)** — verificación y
+  creación de tablas al arrancar.
 - La operativa de submódulos (punteros, clonado) está en la
   [guía de equipo del padre](https://github.com/adrian-9559/Transcendence/blob/main/docs/GUIA-EQUIPO.md).

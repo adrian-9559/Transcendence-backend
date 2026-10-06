@@ -1,7 +1,7 @@
 import type { Request, Response } from 'express';
 import type { User } from '../../models';
 import { ApiError } from '../http/api-error';
-import { currentUser, requireAuth } from './require-auth';
+import { currentUser, parseBearerToken, requireAuth } from './require-auth';
 
 jest.mock('../../auth/auth.service', () => ({
 	getCurrentUser: jest.fn(),
@@ -12,6 +12,7 @@ import { getCurrentUser } from '../../auth/auth.service';
 const user: User = {
 	id: '11111111-1111-4111-8111-111111111111',
 	email: 'ada@example.com',
+	name: 'Ada Lovelace',
 	createdAt: '2024-01-01T00:00:00.000Z',
 	lastSignInAt: null,
 };
@@ -101,6 +102,41 @@ describe('currentUser', () => {
 			currentUser({ locals: {} });
 		} catch (err) {
 			expect((err as ApiError).message).toBe('User not authenticated');
+		}
+	});
+});
+
+describe('parseBearerToken', () => {
+	it('extrae el token de una cabecera Bearer', () => {
+		expect(parseBearerToken(fakeReq({ authorization: 'Bearer abc123' }))).toBe(
+			'abc123',
+		);
+	});
+
+	it('acepta el esquema en minúsculas y espacios extra', () => {
+		expect(
+			parseBearerToken(fakeReq({ authorization: '  bearer   abc123  ' })),
+		).toBe('abc123');
+	});
+
+	it('lanza 401 sin cabecera', () => {
+		expect(() => parseBearerToken(fakeReq({}))).toThrow(ApiError);
+		try {
+			parseBearerToken(fakeReq({}));
+		} catch (err) {
+			expect((err as ApiError).message).toBe('Missing Authorization header');
+		}
+	});
+
+	it('lanza 401 con otro esquema o sin token', () => {
+		for (const authorization of ['Basic abc', 'Bearer', 'Bearer ']) {
+			let status: number | undefined;
+			try {
+				parseBearerToken(fakeReq({ authorization }));
+			} catch (err) {
+				status = (err as ApiError).status;
+			}
+			expect(status).toBe(401);
 		}
 	});
 });

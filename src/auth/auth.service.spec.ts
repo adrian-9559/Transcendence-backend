@@ -7,6 +7,7 @@ import { getSupabaseClient } from '../supabase/supabase.client';
 import {
 	getCurrentUser,
 	login,
+	logout,
 	mapAuthError,
 	mapRegisterError,
 	register,
@@ -157,6 +158,81 @@ describe('auth.service', () => {
 				error: null,
 			});
 			await expect(register(input)).rejects.toMatchObject({ status: 500 });
+		});
+	});
+
+	describe('logout', () => {
+		const fetchMock = () =>
+			jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true } as Response);
+
+		afterEach(() => jest.restoreAllMocks());
+
+		it('calls the Auth logout endpoint with the user token', async () => {
+			const spy = fetchMock();
+
+			const result = await logout('access-token-abc');
+
+			expect(spy).toHaveBeenCalledWith(
+				'https://test.supabase.co/auth/v1/logout',
+				{
+					method: 'POST',
+					headers: {
+						apikey: 'test-key',
+						Authorization: 'Bearer access-token-abc',
+					},
+				},
+			);
+			expect(result).toEqual({ loggedOut: true, scope: 'local' });
+		});
+
+		it('appends scope=global when asked', async () => {
+			const spy = fetchMock();
+
+			const result = await logout('access-token-abc', 'global');
+
+			expect(spy).toHaveBeenCalledWith(
+				'https://test.supabase.co/auth/v1/logout?scope=global',
+				expect.objectContaining({ method: 'POST' }),
+			);
+			expect(result).toEqual({ loggedOut: true, scope: 'global' });
+		});
+
+		it('throws 401 when the provider rejects the token', async () => {
+			jest
+				.spyOn(global, 'fetch')
+				.mockResolvedValue({ ok: false, status: 401 } as Response);
+
+			await expect(logout('caducado')).rejects.toMatchObject({ status: 401 });
+		});
+
+		it('throws 429 when the provider rate-limits', async () => {
+			jest
+				.spyOn(global, 'fetch')
+				.mockResolvedValue({ ok: false, status: 429 } as Response);
+
+			await expect(logout('token')).rejects.toMatchObject({ status: 429 });
+		});
+
+		it('throws 503 when the provider is down', async () => {
+			jest
+				.spyOn(global, 'fetch')
+				.mockResolvedValue({ ok: false, status: 502 } as Response);
+
+			await expect(logout('token')).rejects.toMatchObject({ status: 503 });
+		});
+
+		it('throws 503 on network failure', async () => {
+			jest.spyOn(global, 'fetch').mockRejectedValue(new Error('down'));
+
+			await expect(logout('token')).rejects.toMatchObject({ status: 503 });
+		});
+
+		it('throws 400 on any other provider error', async () => {
+			jest
+				.spyOn(global, 'fetch')
+				.mockResolvedValue({ ok: false, status: 418 } as Response);
+
+			await expect(logout('token')).rejects.toMatchObject({ status: 400 });
 		});
 	});
 
