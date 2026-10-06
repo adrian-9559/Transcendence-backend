@@ -31,6 +31,8 @@ API en producción: <https://transcendence-backend-6pzf.onrender.com>
   flujo de autenticación, con ejemplos listos para copiar.
 - **[docs/API.md](docs/API.md)** — referencia ruta por ruta del contrato
   HTTP (`{ success, data, error }`) y códigos de error.
+- **[docs/routes-api.md](docs/routes-api.md)** — índice rápido de todas
+  las rutas (método, auth, request y respuesta en una página).
 
 **Si vas a desarrollar aquí** (backend):
 
