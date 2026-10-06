@@ -230,7 +230,56 @@ forgetSession(); // obligatorio, como en el logout
 
 ---
 
-## 8. Caducidad y refresco
+## 8. Ajustes (tema y avatar)
+
+El login y `/me` ya devuelven `user.theme` y `user.avatar`, así que al
+autenticar la configuración queda lista sin peticiones extra. La página
+de ajustes solo necesita dos rutas para leer y guardar.
+
+**Leer** (`GET /api/auth/settings`): recarga tras entrar o al abrir la
+página de ajustes.
+
+```ts
+const res = await fetch(`${API}/api/auth/settings`, {
+	headers: { Authorization: `Bearer ${accessToken}` },
+});
+const { theme, avatar } = (await res.json()).data;
+// theme: "cyan" | … | null · avatar: { shape, eyes } | null
+```
+
+Si vienen `null` (cuentas anteriores a los ajustes), cae a los valores
+locales: `cyan` / `Cube` / `Slant`.
+
+**Guardar** (`PATCH /api/auth/settings`): envía solo lo que cambie, al
+menos un campo.
+
+```ts
+await fetch(`${API}/api/auth/settings`, {
+	method: 'PATCH',
+	headers: {
+		Authorization: `Bearer ${accessToken}`,
+		'Content-Type': 'application/json',
+	},
+	body: JSON.stringify({ theme, avatar: { shape, eyes } }),
+});
+```
+
+Correspondencia con el frontend (`src/data/themes.ts`, `src/data/eye.ts`):
+
+| API            | Frontend                    | Valores                                                                                                      |
+| -------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `theme`        | `ThemeId` (`ll.theme`)      | `cyan`, `magenta`, `lime`, `amber`, `crimson`, `violet`, `acid`                                              |
+| `avatar.shape` | `EyeShape` (`ll.eye.shape`) | `Circle`, `Cube`, `Pill`, `Hexagon`, `Hex flat`, `Star`, `Heart`, `Flower`, `Sun`, `Diamond`, `Egg`, `Ghost` |
+| `avatar.eyes`  | `EyeLook` (`ll.eye.look`)   | `Slant`, `Dots`, `Squares`, `Almonds`, `Rings`, `Hearts`, `Sparkles`, `Stars`, `Diamonds`                    |
+
+⚠️ Los identificadores distinguen mayúsculas (`Hex flat` lleva espacio)
+y el avatar debe ir **completo** (`shape` + `eyes`): un `avatar` a
+medias es 400. Y "reducción de movimiento" (`ll.motion`) **no** pasa
+por aquí a propósito: vive solo en el frontend.
+
+---
+
+## 9. Caducidad y refresco
 
 `session.expiresIn` dice en segundos cuánto vive el `accessToken`
 (hoy 3600) y `expiresAt` el instante Unix de caducidad.
@@ -241,7 +290,7 @@ forgetSession(); // obligatorio, como en el logout
 
 ---
 
-## 9. Dónde guardar los tokens
+## 10. Dónde guardar los tokens
 
 - **Nunca** en código, logs ni URLs.
 - Mínimo aceptable: `localStorage` (persiste entre visitas; vulnerable a
@@ -253,7 +302,7 @@ forgetSession(); // obligatorio, como en el logout
 
 ---
 
-## 10. Desarrollo local
+## 11. Desarrollo local
 
 1. Levanta el backend: `npm run start:dev` en `backend/` (puerto 3000).
 2. Tu frontend (p. ej. `http://localhost:5173`) ya está permitido: el
@@ -268,7 +317,7 @@ sin llegar a la API.
 
 ---
 
-## 11. Notas de Supabase (para que nada sorprenda)
+## 12. Notas de Supabase (para que nada sorprenda)
 
 - La autenticación la provee Supabase Auth; este backend es un proxy con
   validación, modelos propios y mensajes unificados. El frontend **nunca**

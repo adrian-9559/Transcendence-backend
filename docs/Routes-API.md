@@ -16,6 +16,8 @@ Base local: `http://localhost:3000` · Producción:
 | 5   | `POST`   | `/api/auth/login`    | —      | Autenticar y obtener sesión     |
 | 6   | `GET`    | `/api/auth/me`       | Bearer | Perfil del portador del token   |
 | 7   | `POST`   | `/api/auth/logout`   | Bearer | Revocar la sesión               |
+| 8   | `GET`    | `/api/auth/settings` | Bearer | Leer los ajustes guardados      |
+| 9   | `PATCH`  | `/api/auth/settings` | Bearer | Guardar theme y/o avatar        |
 | 8   | `DELETE` | `/api/auth/account`  | Bearer | Borrar la cuenta (irreversible) |
 
 ---
@@ -111,6 +113,30 @@ Es **idempotente**: si la cuenta ya no existía se responde éxito igual.
 Es **irreversible** e invalida todas las sesiones, así que el cliente
 debe descartar sus tokens igual que en el logout. Requiere
 `SUPABASE_SERVICE_ROLE_KEY` en el servidor; sin ella responde 500.
+
+## 9. `GET /api/auth/settings`
+
+Ajustes guardados del portador del token. Sin parámetros.
+
+→ `200 { success, data: { theme, avatar: { shape, eyes } }, error: null }`
+→ `401 UNAUTHORIZED`
+
+En cuentas anteriores a los ajustes, `theme` y `avatar` son `null`.
+
+## 10. `PATCH /api/auth/settings`
+
+Guarda `theme` y/o `avatar` (al menos uno, objeto estricto):
+
+```json
+{ "theme": "violet", "avatar": { "shape": "Hex flat", "eyes": "Stars" } }
+```
+
+Valores exactos del frontend (`themes.ts`, `eye.ts`): distinguen
+mayúsculas. "Reducción de movimiento" no pasa por aquí: vive solo en
+el frontend.
+
+→ `200` con los ajustes actualizados
+→ `400 BAD_REQUEST` · `401 UNAUTHORIZED` · `429` · `503`
 
 ---
 
