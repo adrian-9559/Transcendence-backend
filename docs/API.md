@@ -183,18 +183,18 @@ no hay login.
 
 **Admite — body (JSON), todos los campos obligatorios:**
 
-| Campo      | Tipo   | Restricciones                                                                                        | Obligatorio |
-| ---------- | ------ | ---------------------------------------------------------------------------------------------------- | ----------- |
-| `email`    | string | Formato de email válido. Se normaliza igual que en el login (trim + minúsculas)                      | Sí          |
-| `password` | string | 1 a 200 caracteres. La política real (mínimo 6) la aplica Supabase y su mensaje se devuelve tal cual | Sí          |
-| `name`     | string | Nombre visible, 1 a 50 caracteres tras recortar espacios. Se guarda en `user_metadata`               | Sí          |
+| Campo      | Tipo   | Restricciones                                                                                                            | Obligatorio |
+| ---------- | ------ | ------------------------------------------------------------------------------------------------------------------------ | ----------- |
+| `email`    | string | Formato de email válido. Se normaliza igual que en el login (trim + minúsculas)                                          | Sí          |
+| `password` | string | 6 a 200 caracteres, con al menos una minúscula, una mayúscula y un número. Cada regla incumplida se informa por separado | Sí          |
+| `name`     | string | Nombre visible, 1 a 50 caracteres tras recortar espacios. Se guarda en `user_metadata`                                   | Sí          |
 
 El objeto es **estricto**: cualquier clave adicional provoca 400.
 
 ```bash
 curl -X POST http://localhost:3000/api/auth/register \
   -H 'Content-Type: application/json' \
-  -d '{"email":"ada@example.com","password":"secreto-seguro","name":"Ada Lovelace"}'
+  -d '{"email":"ada@example.com","password":"Secreto-Seguro1","name":"Ada Lovelace"}'
 ```
 
 **Devuelve** (201):
