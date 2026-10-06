@@ -35,8 +35,13 @@ export interface LoginResponse {
 
 /**
  * Body de `POST /api/auth/register`. Reutiliza las reglas del login
- * para email y contraseña, y añade el nombre visible, que se guarda en
- * `user_metadata` de Supabase Auth.
+ * para el email, exige una contraseña con política propia (mínimo 6
+ * caracteres con minúscula, mayúscula y número) y añade el nombre
+ * visible, que se guarda en `user_metadata` de Supabase Auth.
+ *
+ * La política se valida aquí y no solo en Supabase para dar mensajes
+ * por regla incumplida en vez de un único "débil" genérico. En el login
+ * no se aplica: una contraseña antigua debe seguir entrando.
  */
 export const registerRequestSchema = z
 	.object({
@@ -47,8 +52,11 @@ export const registerRequestSchema = z
 			.pipe(z.email({ error: 'Email is not a valid email address' })),
 		password: z
 			.string({ error: 'Password is required' })
-			.min(1, 'Password must not be empty')
-			.max(200, 'Password is too long'),
+			.min(6, 'Password must be at least 6 characters long')
+			.max(200, 'Password is too long')
+			.regex(/[a-z]/, 'Password must contain at least one lowercase letter')
+			.regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
+			.regex(/[0-9]/, 'Password must contain at least one number'),
 		name: z
 			.string({ error: 'Name is required' })
 			.trim()

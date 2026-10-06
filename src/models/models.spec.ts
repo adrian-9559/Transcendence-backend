@@ -134,7 +134,7 @@ describe('loginRequestSchema', () => {
 describe('registerRequestSchema', () => {
 	const valid = {
 		email: 'ada@example.com',
-		password: 'secreto-seguro',
+		password: 'Secreto-Seguro1',
 		name: 'Ada Lovelace',
 	};
 
@@ -179,5 +179,39 @@ describe('registerRequestSchema', () => {
 		expect(
 			registerRequestSchema.safeParse({ ...valid, password: '' }).success,
 		).toBe(false);
+	});
+
+	it('accepts a password meeting the policy', () => {
+		expect(
+			registerRequestSchema.safeParse({ ...valid, password: 'Secreto1' })
+				.success,
+		).toBe(true);
+	});
+
+	it.each([
+		['abc1D', 'too short'],
+		['SECRETO1', 'no lowercase'],
+		['secreto1', 'no uppercase'],
+		['SecretoSeguro', 'no number'],
+	])('rejects a password with %s', (password) => {
+		const result = registerRequestSchema.safeParse({ ...valid, password });
+		expect(result.success).toBe(false);
+	});
+
+	it('reports every unmet password rule', () => {
+		const result = registerRequestSchema.safeParse({
+			...valid,
+			password: 'abc',
+		});
+		expect(result.success).toBe(false);
+		if (result.success) return;
+		const messages = result.error.issues.map((issue) => issue.message);
+		expect(messages).toEqual(
+			expect.arrayContaining([
+				'Password must be at least 6 characters long',
+				'Password must contain at least one uppercase letter',
+				'Password must contain at least one number',
+			]),
+		);
 	});
 });

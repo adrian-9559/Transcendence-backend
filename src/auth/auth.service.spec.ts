@@ -101,7 +101,7 @@ describe('auth.service', () => {
 	describe('register', () => {
 		const input = {
 			email: 'ada@example.com',
-			password: 'secreto-seguro',
+			password: 'Secreto-Seguro1',
 			name: 'Ada Lovelace',
 		};
 		const namedUser = {
@@ -119,7 +119,7 @@ describe('auth.service', () => {
 
 			expect(signUp).toHaveBeenCalledWith({
 				email: 'ada@example.com',
-				password: 'secreto-seguro',
+				password: 'Secreto-Seguro1',
 				options: { data: { name: 'Ada Lovelace' } },
 			});
 			expect(result.user).toMatchObject({
