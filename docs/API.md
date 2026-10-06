@@ -18,6 +18,7 @@ Formato de todo el tráfico: **JSON UTF-8**.
 | 4   | `POST` | `/api/auth/register` | —      | Crear cuenta con email, contraseña y nombre |
 | 5   | `POST` | `/api/auth/login`    | —      | Autenticar y obtener sesión                 |
 | 6   | `GET`  | `/api/auth/me`       | Bearer | Perfil del portador del token               |
+| 7   | `POST` | `/api/auth/logout`   | Bearer | Revocar la sesión en Supabase               |
 
 Lo que cuelgue de `/api` es el contrato versionado del producto. `/` y
 `/health` son operativos y quedan fuera de ese contrato.
@@ -30,7 +31,7 @@ entrada solo entran por `body` (JSON) y por cabeceras.
 | Requisito      | Valor                     | Por qué                                                                                                    |
 | -------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `Content-Type` | `application/json`        | Obligatorio en las rutas con body. Sin él el body no se parsea y el validación falla con 400 `BAD_REQUEST` |
-| Tamaño de body | ≤ 100 KB                  | `express.json({ limit: '100kb' })`; por encima, 400                                                        |
+| Tamaño de body | ≤ 100 KB                  | `express.json({ limit: '100kb' })`; por encima, 413                                                        |
 | Origen (CORS)  | Cabecera `Origin`         | Solo se responde si está en `CORS_ORIGIN`; si la variable está vacía, se permite cualquiera                |
 | TLS            | Obligatorio en producción | Render lo termina; el cliente usa `https://`                                                               |
 
@@ -404,7 +405,64 @@ curl http://localhost:3000/api/auth/me \
 
 ---
 
-## 9. Comportamiento transversal
+## 9. `POST /api/auth/logout`
+
+Cierra la sesión revocándola en el servidor de Supabase: llama a su
+endpoint `/logout` con el propio token del usuario, así que no hace
+falta ninguna clave privilegiada.
+
+**Admite:**
+
+| Cabecera        | Formato                | Obligatoria |
+| --------------- | ---------------------- | ----------- |
+| `Authorization` | `Bearer <accessToken>` | Sí          |
+
+| Campo (body) | Tipo                                        | Obligatorio |
+| ------------ | ------------------------------------------- | ----------- |
+| `scope`      | `"local"` \| `"global"` (defecto `"local"`) | No          |
+
+- Sin body se cierra la sesión actual (`local`).
+- Con `{ "scope": "global" }` se revocan además todas las demás
+  sesiones del usuario (todos los dispositivos).
+- El objeto es **estricto**: cualquier clave adicional provoca 400.
+
+```bash
+curl -X POST http://localhost:3000/api/auth/logout \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"scope":"global"}'
+```
+
+**Devuelve** (200):
+
+```json
+{
+	"success": true,
+	"data": { "loggedOut": true, "scope": "global" },
+	"error": null
+}
+```
+
+> El cliente además debe **descartar los tokens que guardaba**. Un JWT
+> sigue siendo válido por firma hasta que caduca, pero Supabase ya no
+> lo acepta: `GET /api/auth/me` con ese token responde 401. La ruta no
+> pasa por `requireAuth` a propósito: el propio endpoint de logout ya
+> valida el token y así se ahorra una llamada de ida y vuelta.
+
+**Errores:**
+
+| Status | `code`                | `message`                                   | Causa                                 |
+| ------ | --------------------- | ------------------------------------------- | ------------------------------------- |
+| 400    | `BAD_REQUEST`         | `Invalid request data` (+ `details`)        | `scope` desconocido o clave extra     |
+| 401    | `UNAUTHORIZED`        | `Missing Authorization header`              | No se envió la cabecera               |
+| 401    | `UNAUTHORIZED`        | `Expected format is "Bearer <token>"`       | Esquema distinto de `Bearer`          |
+| 401    | `UNAUTHORIZED`        | `Session already closed or token invalid`   | Token caducado, revocado o ya cerrado |
+| 429    | `TOO_MANY_REQUESTS`   | `Too many attempts. Try again later`        | Rate limit de Supabase                |
+| 503    | `SERVICE_UNAVAILABLE` | `The authentication service is unavailable` | Supabase Auth caído                   |
+
+---
+
+## 10. Comportamiento transversal
 
 ### 404
 
@@ -454,17 +512,17 @@ permite despliegues sin cortes.
 
 ---
 
-## 10. Modelos
+## 11. Modelos
 
 Viven en `src/models/` y son la fuente de verdad del contrato. Cada uno
 es un esquema Zod que valida y genera su tipo a la vez (`z.infer`), así
 que tipo y validación no pueden desincronizarse.
 
-| Archivo            | Qué define                                                                                                                 |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| `user.model.ts`    | `userSchema` / `User` — perfil público                                                                                     |
-| `session.model.ts` | `sessionSchema` / `Session` — tokens y caducidad                                                                           |
-| `auth.model.ts`    | `loginRequestSchema` / `LoginRequest` / `LoginResponse` + `registerRequestSchema` / `RegisterRequest` / `RegisterResponse` |
+| Archivo            | Qué define                                                        |
+| ------------------ | ----------------------------------------------------------------- |
+| `user.model.ts`    | `userSchema` / `User` — perfil público                            |
+| `session.model.ts` | `sessionSchema` / `Session` — tokens y caducidad                  |
+| `auth.model.ts`    | login, register y logout: esquemas de entrada, tipos y respuestas |
 
 El `User` incluye `name` (string o null): el nombre visible guardado en
 `user_metadata` por el registro, `null` en cuentas anteriores.
@@ -473,7 +531,7 @@ Para añadir un campo al perfil se toca el modelo, no la ruta.
 
 ---
 
-## 11. Cómo añadir una ruta nueva
+## 12. Cómo añadir una ruta nueva
 
 1. **Modelo** en `src/models/`: esquema Zod + tipo. Si acepta datos de
    entrada, ese esquema es también su validación.
