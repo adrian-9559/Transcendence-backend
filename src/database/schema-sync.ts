@@ -19,6 +19,21 @@ export interface SchemaSyncReport {
  * - Sin DB_SYNC: informa de lo que falta sin crear nada.
  * - Con DB_URL pero BD inalcanzable: falla el arranque (fail-fast).
  */
+/**
+ * Divide un DDL en sentencias por `;`. Permite que una entrada del
+ * registro lleve tabla + índices + políticas RLS y que cada sentencia
+ * se ejecute por separado (postgres.js no admite multi-statement en
+ * una sola llamada). Un DDL de una sola sentencia se devuelve tal cual,
+ * byte a byte.
+ */
+export function splitStatements(ddl: string): string[] {
+	const parts = ddl
+		.split(';')
+		.map((statement) => statement.trim())
+		.filter((statement) => statement.length > 0);
+	return parts.length > 1 ? parts : [ddl];
+}
+
 export async function syncSchema(): Promise<SchemaSyncReport> {
 	const env = validateEnv();
 	const report: SchemaSyncReport = {
@@ -54,7 +69,9 @@ export async function syncSchema(): Promise<SchemaSyncReport> {
 				logger.warn(`Missing table "${table.name}" (DB_SYNC=false)`);
 				continue;
 			}
-			await sql.unsafe(table.ddl);
+			for (const statement of splitStatements(table.ddl)) {
+				await sql.unsafe(statement);
+			}
 			report.created.push(table.name);
 			logger.log(`Table "${table.name}" created`);
 		}

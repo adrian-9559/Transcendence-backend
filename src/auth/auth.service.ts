@@ -7,9 +7,7 @@ import { logger } from '../common/logger';
 import { validateEnv } from '../config/env.validation';
 import { z } from 'zod';
 import {
-	avatarSchema,
 	sessionSchema,
-	themeSchema,
 	userSchema,
 	type DeleteAccountResponse,
 	type LoginRequest,
@@ -23,6 +21,7 @@ import {
 	type User,
 	type UserSettings,
 } from '../models';
+import { findSettings, saveSettings } from '../profiles/profiles.repository';
 import {
 	getSupabaseAdminClient,
 	getSupabaseClient,
@@ -49,8 +48,14 @@ export async function login(credentials: LoginRequest): Promise<LoginResponse> {
 		throw ApiError.internal('Supabase returned an incomplete login response');
 	}
 
+	// Los ajustes viajan dentro del User: al loguearse la configuración
+	// queda lista sin peticiones extra.
+	const settings = await findSettings(
+		getUserScopedClient(data.session.access_token),
+		data.user.id,
+	);
 	return {
-		user: toPublicUser(data.user),
+		user: toPublicUser(data.user, settings),
 		session: toSession(data.session),
 	};
 }
@@ -81,8 +86,10 @@ export async function register(
 		);
 	}
 
+	// Cuenta recién creada: aún no hay fila en profiles (se crea con el
+	// primer PATCH), así que los ajustes son nulos sin consultar nada.
 	return {
-		user: toPublicUser(data.user),
+		user: toPublicUser(data.user, { theme: null, avatar: null }),
 		session: data.session ? toSession(data.session) : null,
 		emailConfirmationRequired: !data.session,
 	};
@@ -204,91 +211,65 @@ export function getSettings(user: User): UserSettings {
 }
 
 /**
- * `PATCH /api/auth/settings` — guarda theme y/o avatar en el
- * `user_metadata` del propio usuario (solo los campos enviados).
- * El token autoriza la operación: nadie puede tocar ajustes ajenos.
+ * `PATCH /api/auth/settings` — guarda theme y/o avatar en la tabla
+ * `profiles` del portador del token. Resuelve primero el user_id y
+ * delega en el repositorio, que fusiona con lo guardado para no borrar
+ * lo no enviado.
  */
 export async function updateSettings(
 	accessToken: string,
 	input: UpdateSettingsRequest,
 ): Promise<UserSettings> {
-	const supabase = getUserScopedClient(accessToken);
-	const { data, error } = await supabase.auth.updateUser({ data: input });
-
-	if (error) throw mapSettingsError(error);
-	if (!data.user) {
-		throw ApiError.internal(
-			'Supabase returned an incomplete settings response',
-		);
-	}
-	return getSettings(toPublicUser(data.user));
-}
-
-/**
- * Traduce los errores de guardado de ajustes a nuestro formato. Un
- * 401/403 es token inválido; el resto sigue el patrón de auth.
- */
-export function mapSettingsError(error: {
-	code?: string;
-	status?: number;
-}): ApiError {
-	logger.warn(
-		`Settings update rejected by Supabase (code=${error.code ?? 'unknown'}, status=${error.status ?? '-'})`,
-	);
-
-	if (error.status === 401 || error.status === 403) {
-		return ApiError.unauthorized('Invalid or expired token');
-	}
-	if (error.status === 429) {
-		return ApiError.tooManyRequests('Too many attempts. Try again later');
-	}
-	if (error.status && error.status >= 500) {
-		return ApiError.serviceUnavailable(
-			'The authentication service is unavailable',
-		);
-	}
-	return ApiError.badRequest('Settings update failed');
+	const user = await fetchAuthUser(accessToken);
+	return saveSettings(getUserScopedClient(accessToken), user.id, input);
 }
 
 /**
  * `GET /api/auth/me` — resuelve el usuario del access token Bearer.
  * `getUser(token)` valida contra el servidor de Auth (no solo el JWT),
- * así que un token caducado o revocado se rechaza aquí.
+ * así que un token caducado o revocado se rechaza aquí. Los ajustes se
+ * leen de la tabla `profiles`, así que el login los trae sin llamadas
+ * extra del cliente.
  */
 export async function getCurrentUser(accessToken: string): Promise<User> {
+	const user = await fetchAuthUser(accessToken);
+	const settings = await findSettings(
+		getUserScopedClient(accessToken),
+		user.id,
+	);
+	return toPublicUser(user, settings);
+}
+
+/**
+ * Valida el token contra el servidor de Auth y devuelve el usuario del
+ * proveedor. Punto único de resolución de identidad para getCurrentUser
+ * y updateSettings.
+ */
+async function fetchAuthUser(accessToken: string): Promise<SupabaseUser> {
 	const supabase = getSupabaseClient();
 	const { data, error } = await supabase.auth.getUser(accessToken);
 	if (error || !data.user)
 		throw ApiError.unauthorized('Invalid or expired token');
-	return toPublicUser(data.user);
+	return data.user;
 }
 
 /**
  * Mapea el usuario de Supabase al modelo público y lo valida con su
  * esquema: si algún día Supabase cambia una forma, falla aquí y no se
- * cuela un objeto raro por la API.
+ * cuela un objeto raro por la API. Los ajustes llegan de la tabla
+ * `profiles` (null cuando la cuenta aún no tiene fila).
  */
-export function toPublicUser(user: SupabaseUser): User {
+export function toPublicUser(user: SupabaseUser, settings: UserSettings): User {
 	const metadata = (user.user_metadata ?? {}) as Record<string, unknown>;
 	return userSchema.parse({
 		id: user.id,
 		email: user.email ?? '',
 		name: metadataText(metadata.name),
-		theme: metadataValue(themeSchema, metadata.theme),
-		avatar: metadataValue(avatarSchema, metadata.avatar),
+		theme: settings.theme,
+		avatar: settings.avatar,
 		createdAt: user.created_at,
 		lastSignInAt: user.last_sign_in_at ?? null,
 	});
-}
-
-/**
- * Lee un campo de `user_metadata` y devuelve null ante cualquier forma
- * inesperada (cuentas anteriores o metadata editada a mano): un perfil
- * con datos raros nunca debe ser un 500.
- */
-function metadataValue<T>(schema: z.ZodType<T>, value: unknown): T | null {
-	const parsed = schema.safeParse(value);
-	return parsed.success ? parsed.data : null;
 }
 
 /** Texto recortado no vacío, o null (requisito del nombre visible). */
