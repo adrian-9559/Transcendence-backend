@@ -53,4 +53,86 @@ describe('TABLES registry', () => {
 			expect(profiles?.ddl).toMatch(/CHECK \(avatar_eyes IS NULL OR/i);
 		});
 	});
+
+	describe('friendships table', () => {
+		const friendships = TABLES.find((table) => table.name === 'friendships');
+
+		it('is registered', () => {
+			expect(friendships).toBeDefined();
+		});
+
+		it('references auth.users twice with cascade delete', () => {
+			expect(friendships?.ddl).toMatch(/REFERENCES auth\.users\s*\(id\)/gi);
+			expect(
+				(friendships?.ddl.match(/REFERENCES auth\.users/gi) ?? []).length,
+			).toBe(2);
+			expect(friendships?.ddl).toMatch(/ON DELETE CASCADE/i);
+		});
+
+		it('has a directed pair key and no self-friendships', () => {
+			expect(friendships?.ddl).toMatch(
+				/PRIMARY KEY\s*\(\s*requester_id\s*,\s*addressee_id\s*\)/i,
+			);
+			expect(friendships?.ddl).toMatch(/requester_id\s*<>\s*addressee_id/i);
+		});
+
+		it('enables RLS with involved-party policies', () => {
+			expect(friendships?.ddl).toMatch(/ENABLE ROW LEVEL SECURITY/i);
+			for (const action of ['SELECT', 'INSERT', 'UPDATE', 'DELETE']) {
+				expect(friendships?.ddl).toMatch(
+					new RegExp(`FOR ${action}[\\s\\S]*auth\\.uid\\(\\)`, 'i'),
+				);
+			}
+		});
+
+		it('restricts writes to the owning side', () => {
+			expect(friendships?.ddl).toMatch(
+				/FOR INSERT WITH CHECK\s*\(\s*auth\.uid\(\)\s*=\s*requester_id\s*\)/i,
+			);
+			expect(friendships?.ddl).toMatch(
+				/FOR UPDATE USING\s*\(\s*auth\.uid\(\)\s*=\s*addressee_id\s*\)/i,
+			);
+		});
+	});
+
+	describe('messages table', () => {
+		const messages = TABLES.find((table) => table.name === 'messages');
+
+		it('is registered', () => {
+			expect(messages).toBeDefined();
+		});
+
+		it('references auth.users twice with cascade delete', () => {
+			expect(
+				(messages?.ddl.match(/REFERENCES auth\.users/gi) ?? []).length,
+			).toBe(2);
+			expect(messages?.ddl).toMatch(/ON DELETE CASCADE/i);
+		});
+
+		it('limits body length and forbids self-messages', () => {
+			expect(messages?.ddl).toMatch(/char_length\(body\) BETWEEN 1 AND 1000/i);
+			expect(messages?.ddl).toMatch(/sender_id\s*<>\s*recipient_id/i);
+		});
+
+		it('indexes the ordered conversation pair', () => {
+			expect(messages?.ddl).toMatch(
+				/CREATE INDEX IF NOT EXISTS messages_conversation_idx/i,
+			);
+		});
+
+		it('enables RLS with involved-party read and sender-only write', () => {
+			expect(messages?.ddl).toMatch(/ENABLE ROW LEVEL SECURITY/i);
+			expect(messages?.ddl).toMatch(
+				/FOR SELECT USING\s*\(\s*auth\.uid\(\)\s*=\s*sender_id\s*OR\s*auth\.uid\(\)\s*=\s*recipient_id\s*\)/i,
+			);
+			expect(messages?.ddl).toMatch(
+				/FOR INSERT WITH CHECK\s*\(\s*auth\.uid\(\)\s*=\s*sender_id\s*\)/i,
+			);
+		});
+
+		it('has no update or delete policy (messages are immutable)', () => {
+			expect(messages?.ddl).not.toMatch(/FOR UPDATE/i);
+			expect(messages?.ddl).not.toMatch(/FOR DELETE/i);
+		});
+	});
 });

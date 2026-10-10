@@ -44,6 +44,9 @@ export interface ProfilesTableStub {
 	upsert: jest.Mock;
 	single: jest.Mock;
 	inFilter: jest.Mock;
+	lt: jest.Mock;
+	order: jest.Mock;
+	limit: jest.Mock;
 	setOrResult: (result: { data: unknown; error: unknown }) => void;
 }
 
@@ -73,8 +76,12 @@ export function stubProfilesTable(): ProfilesTableStub {
 		data: null,
 		error: null,
 	};
+	const limit = jest.fn().mockResolvedValue({ data: [], error: null });
+	const order: jest.Mock = jest.fn(() => ({ limit }));
+	const lt: jest.Mock = jest.fn(() => ({ order }));
 	const or = jest.fn(() => ({
 		maybeSingle,
+		lt,
 		then: (resolve: (value: unknown) => void) => resolve(orResult),
 	}));
 	const insert = jest.fn(() => ({ select }));
@@ -105,6 +112,9 @@ export function stubProfilesTable(): ProfilesTableStub {
 		upsert,
 		single,
 		inFilter,
+		lt,
+		order,
+		limit,
 		setOrResult,
 	};
 }

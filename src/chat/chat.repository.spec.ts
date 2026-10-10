@@ -1,0 +1,165 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { logger } from '../common/logger';
+import {
+	stubProfilesTable,
+	type ProfilesTableStub,
+} from '../testing/supabase.fixtures';
+import {
+	listMessages,
+	mapChatError,
+	saveMessage,
+	toChatMessage,
+} from './chat.repository';
+
+const ME = '11111111-1111-4111-8111-111111111111';
+const THEM = '22222222-2222-4222-8222-222222222222';
+
+const messageRowFixture = {
+	id: '33333333-3333-4333-8333-333333333333',
+	sender_id: ME,
+	recipient_id: THEM,
+	body: 'hola',
+	created_at: '2024-01-01T00:00:00.000Z',
+};
+
+function withTable() {
+	const stub: ProfilesTableStub = stubProfilesTable();
+	return { stub, client: stub.client as unknown as SupabaseClient };
+}
+
+/**
+ * Sin red: el cliente es el stub de la cadena PostgREST. Los errores
+ * reales del proveedor se cubren en mapChatError.
+ */
+describe('chat.repository', () => {
+	beforeEach(() => {
+		jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+	});
+
+	afterEach(() => {
+		jest.restoreAllMocks();
+	});
+
+	describe('saveMessage', () => {
+		it('inserts the row and maps it to the contract', async () => {
+			const { stub, client } = withTable();
+			stub.single.mockResolvedValue({ data: messageRowFixture, error: null });
+
+			const message = await saveMessage(client, ME, THEM, 'hola');
+
+			expect(stub.insert).toHaveBeenCalledWith({
+				sender_id: ME,
+				recipient_id: THEM,
+				body: 'hola',
+			});
+			expect(message).toEqual({
+				id: messageRowFixture.id,
+				from: ME,
+				to: THEM,
+				body: 'hola',
+				at: '2024-01-01T00:00:00.000Z',
+			});
+		});
+
+		it('throws 500 when the insert returns no row', async () => {
+			const { stub, client } = withTable();
+			stub.single.mockResolvedValue({ data: null, error: null });
+
+			await expect(saveMessage(client, ME, THEM, 'hola')).rejects.toMatchObject(
+				{ status: 500 },
+			);
+		});
+
+		it('maps provider errors', async () => {
+			const { stub, client } = withTable();
+			stub.single.mockResolvedValue({
+				data: null,
+				error: { code: 'unexpected', status: 500 },
+			});
+
+			await expect(saveMessage(client, ME, THEM, 'hola')).rejects.toMatchObject(
+				{ status: 503 },
+			);
+		});
+	});
+
+	describe('listMessages', () => {
+		it('queries the ordered pair with cursor and limit', async () => {
+			const { stub, client } = withTable();
+			stub.limit.mockResolvedValue({ data: [messageRowFixture], error: null });
+
+			const messages = await listMessages(client, THEM, ME, { limit: 20 });
+
+			expect(stub.from).toHaveBeenCalledWith('messages');
+			expect(stub.or).toHaveBeenCalledWith(
+				`and(sender_id.eq.${ME},recipient_id.eq.${THEM}),` +
+					`and(sender_id.eq.${THEM},recipient_id.eq.${ME})`,
+			);
+			expect(stub.lt).toHaveBeenCalledWith('created_at', expect.any(String));
+			expect(stub.order).toHaveBeenCalledWith('created_at', {
+				ascending: true,
+			});
+			expect(stub.limit).toHaveBeenCalledWith(20);
+			expect(messages).toEqual([
+				{
+					id: messageRowFixture.id,
+					from: ME,
+					to: THEM,
+					body: 'hola',
+					at: '2024-01-01T00:00:00.000Z',
+				},
+			]);
+		});
+
+		it('returns an empty list without rows', async () => {
+			const { stub, client } = withTable();
+			stub.limit.mockResolvedValue({ data: null, error: null });
+
+			await expect(
+				listMessages(client, ME, THEM, { limit: 50 }),
+			).resolves.toEqual([]);
+		});
+
+		it('maps provider errors', async () => {
+			const { stub, client } = withTable();
+			stub.limit.mockResolvedValue({
+				data: null,
+				error: { code: 'unexpected', status: 500 },
+			});
+
+			await expect(
+				listMessages(client, ME, THEM, { limit: 50 }),
+			).rejects.toMatchObject({ status: 503 });
+		});
+	});
+
+	describe('toChatMessage', () => {
+		it('maps a row to the contract', () => {
+			expect(toChatMessage(messageRowFixture)).toEqual({
+				id: messageRowFixture.id,
+				from: ME,
+				to: THEM,
+				body: 'hola',
+				at: '2024-01-01T00:00:00.000Z',
+			});
+		});
+	});
+
+	describe('mapChatError', () => {
+		it.each([
+			[{ status: 401 }, 401],
+			[{ status: 403 }, 401],
+			[{ status: 429 }, 429],
+			[{ status: 503 }, 503],
+			[{ code: 'unexpected' }, 500],
+		])('maps %p to %i', (error, status) => {
+			expect(mapChatError(error, 'read').status).toBe(status);
+		});
+
+		it('hides engine details behind a generic message', () => {
+			expect(mapChatError({ code: '42501' }, 'write').message).toBe(
+				'Chat is unavailable',
+			);
+		});
+	});
+});
