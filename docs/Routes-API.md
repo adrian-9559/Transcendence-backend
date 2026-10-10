@@ -24,6 +24,8 @@ Base local: `http://localhost:3000` · Producción:
 | 13  | `POST` | `/api/friends`       | Bearer | Enviar solicitud de amistad    |
 | 14  | `POST` | `/api/friends/:userId/accept` | Bearer | Aceptar solicitud entrante |
 | 15  | `DELETE` | `/api/friends/:userId` | Bearer | Rechazar, cancelar o desfacer |
+| 16  | `GET`  | `/api/chat/:userId/messages` | Bearer | Historial de la conversación |
+| 17  | `WS`   | `/api/chat` | Bearer | Chat 1:1 en tiempo real      |
 
 ---
 
@@ -178,6 +180,27 @@ Rechaza, cancela o deshace la amistad. Idempotente: sin fila, éxito.
 
 → `200 { success, data: { removed: true }, error: null }`
 → `400` · `401`; nunca 404
+
+## 16. `GET /api/chat/:userId/messages`
+
+Historial con ese usuario en ascendente, paginado por cursor
+(`?before=<iso>&limit=1–100`, defecto 50 últimos). Solo entre amigos
+aceptados.
+
+→ `200 { success, data: { messages: [{ id, from, to, body, at }] }, error: null }`
+→ `400` (UUID o query inválidos) · `401` · `404` (sin amistad aceptada)
+
+## 17. WebSocket `/api/chat`
+
+Mismo servidor HTTP, upgrade a `/api/chat`. El token **no** va en la
+URL: el primer frame debe ser `{ "type": "auth", "token": "…" }`
+(sin él en 5 s, cierre `4401`).
+
+→ Cliente: `{ type: "send", to: "<uuid>", body: "1–1000 chars" }`
+→ Servidor: `{ type: "sent", … }` (confirmación), `{ type: "message", … }`
+(entrante), `{ type: "error", code }` (`BAD_FRAME`, `UNAUTHORIZED`,
+`NOT_FRIENDS`, `INTERNAL_ERROR`; sin cierre salvo auth fallido).
+→ Solo a amigos aceptados; offline queda guardado para el historial.
 
 ---
 

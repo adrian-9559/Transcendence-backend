@@ -35,7 +35,7 @@ usa el paquete `postgres` contra el pooler Supavisor (puerto 6543) con
 
 | Archivo                          | Rol                                                          |
 | -------------------------------- | ------------------------------------------------------------ |
-| `src/database/table.registry.ts` | Fuente de verdad: `TABLES: TableDefinition[]` (`profiles`, `friendships`) |
+| `src/database/table.registry.ts` | Fuente de verdad: `TABLES: TableDefinition[]` (`profiles`, `friendships`, `messages`) |
 | `src/database/schema-sync.ts`    | Lógica de verificación/creación + reporte                    |
 | `src/main.ts`                    | Invoca `syncSchema()` antes del `listen` y loguea el reporte |
 

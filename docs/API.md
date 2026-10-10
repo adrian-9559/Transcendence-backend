@@ -27,6 +27,8 @@ Formato de todo el tráfico: **JSON UTF-8**.
 | 13  | `POST`   | `/api/friends`                 | Bearer | Enviar solicitud de amistad                 |
 | 14  | `POST`   | `/api/friends/:userId/accept`  | Bearer | Aceptar solicitud entrante                  |
 | 15  | `DELETE` | `/api/friends/:userId`         | Bearer | Rechazar, cancelar o desfacer amistad       |
+| 16  | `WS`     | `/api/chat`                    | Bearer | Chat 1:1 en tiempo real (frames JSON)       |
+| 17  | `GET`    | `/api/chat/:userId/messages`   | Bearer | Historial de la conversación                |
 
 Lo que cuelgue de `/api` es el contrato versionado del producto. `/` y
 `/health` son operativos y quedan fuera de ese contrato.
@@ -721,7 +723,90 @@ Es **idempotente**: sin fila se responde éxito igual. **Errores:**
 
 ---
 
-## 18. Comportamiento transversal
+## 18. `GET /api/chat/:userId/messages`
+
+Historial de la conversación con ese usuario, en ascendente y paginado
+por cursor. Solo entre amigos aceptados; si no, 404 sin revelar nada.
+
+**Admite — query opcional:**
+
+| Parámetro | Tipo                       | Defecto      |
+| --------- | -------------------------- | ------------ |
+| `before`  | string (ISO 8601)          | Ahora mismo  |
+| `limit`   | entero 1–100               | 50           |
+
+```bash
+curl "http://localhost:3000/api/chat/22222222-2222-4222-8222-222222222222/messages?limit=20" \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+**Devuelve** (200):
+
+```json
+{
+  "success": true,
+  "data": {
+    "messages": [
+      { "id": "…", "from": "11111111-…", "to": "22222222-…", "body": "hola", "at": "2024-01-01T00:00:00.000Z" }
+    ]
+  },
+  "error": null
+}
+```
+
+Con `before` devuelve los anteriores a ese instante (para "cargar
+anteriores"). **Errores:** 400 (UUID o query inválidos), 401 y 404
+(sin amistad aceptada).
+
+---
+
+## 19. WebSocket `/api/chat`
+
+Chat 1:1 en tiempo real sobre el mismo servidor HTTP (sin puerto
+aparte). El token **no** va en la URL: el cliente conecta anónimo y el
+primer frame debe ser el `auth` (si no llega en 5 s, cierre `4401`).
+
+```ts
+const ws = new WebSocket('wss://transcendence-backend-6pzf.onrender.com/api/chat');
+ws.send(JSON.stringify({ type: 'auth', token: accessToken }));
+ws.send(JSON.stringify({ type: 'send', to: friendId, body: 'hola' }));
+```
+
+**Frames cliente → servidor:**
+
+| Frame   | Forma                                              |
+| ------- | -------------------------------------------------- |
+| `auth`  | `{ type: "auth", token }` — primero y obligatorio  |
+| `send`  | `{ type: "send", to: "<uuid>", body: "1–1000 chars" }` |
+
+**Frames servidor → cliente:**
+
+| Frame     | Forma                                                        |
+| --------- | ------------------------------------------------------------ |
+| `sent`    | `{ type: "sent", to, id, at }` — confirmación al emisor      |
+| `message` | `{ type: "message", id, from, body, at }` — entrante        |
+| `error`   | `{ type: "error", code }` — la conexión **sigue abierta**   |
+
+Códigos de `error`: `BAD_FRAME` (JSON roto o forma inválida),
+`UNAUTHORIZED` (token malo), `NOT_FRIENDS` (sin amistad aceptada),
+`INTERNAL_ERROR` (fallo al guardar). Solo el `auth` fallido cierra la
+conexión (código `4401`); el resto son frames sin cierre.
+
+Notas:
+
+- Solo se puede escribir a **amigos aceptados**; el servidor lo
+  comprueba en cada `send`.
+- Si el destinatario no está conectado, el mensaje queda guardado y
+  se lee con el historial (sin push).
+- Heartbeat con ping/pong cada 30 s (Render corta conexiones ociosas):
+  el cliente debe reconectar con backoff al cerrarse el socket.
+- Una sola instancia en Render: las conexiones viven en memoria. Si
+  algún día hay varias, el punto a cambiar es el registro interno
+  (`ConnectionRegistry`), no el protocolo.
+
+---
+
+## 20. Comportamiento transversal
 
 ### 404
 
@@ -771,7 +856,7 @@ permite despliegues sin cortes.
 
 ---
 
-## 19. Modelos
+## 21. Modelos
 
 Viven en `src/models/` y son la fuente de verdad del contrato. Cada uno
 es un esquema Zod que valida y genera su tipo a la vez (`z.infer`), así
@@ -782,7 +867,8 @@ que tipo y validación no pueden desincronizarse.
 | `user.model.ts`     | `userSchema` / `User` — perfil público                                                    |
 | `session.model.ts`  | `sessionSchema` / `Session` — tokens y caducidad                                          |
 | `auth.model.ts`     | login, register y logout: esquemas de entrada, tipos y respuestas                         |
-| `friendship.model.ts` | `addFriendSchema`, `friendIdParamSchema`, `friendshipStatusSchema` / `Friendship`, `FriendsListResponse`, `FriendshipResponse` |                         |
+| `friendship.model.ts` | `addFriendSchema`, `friendIdParamSchema`, `friendshipStatusSchema` / `Friendship`, `FriendsListResponse`, `FriendshipResponse` |
+| `chat.model.ts` | frames `auth`/`send`, `chatHistoryQuerySchema` / `ChatMessage`, `ChatHistoryResponse` |                         |
 | `settings.model.ts` | `themeSchema`, `avatarSchema`, `updateSettingsSchema` / `Theme`, `Avatar`, `UserSettings` |
 
 El `User` incluye `name` (string o null, en `user_metadata`) más
@@ -793,7 +879,7 @@ Para añadir un campo al perfil se toca el modelo, no la ruta.
 
 ---
 
-## 20. Cómo añadir una ruta nueva
+## 22. Cómo añadir una ruta nueva
 
 1. **Modelo** en `src/models/`: esquema Zod + tipo. Si acepta datos de
    entrada, ese esquema es también su validación.
