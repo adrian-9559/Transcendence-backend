@@ -14,11 +14,16 @@ Base local: `http://localhost:3000` · Producción:
 | 3   | `GET`    | `/health/ready`      | —      | Readiness: ¿responde Supabase?  |
 | 4   | `POST`   | `/api/auth/register` | —      | Crear cuenta                    |
 | 5   | `POST`   | `/api/auth/login`    | —      | Autenticar y obtener sesión     |
-| 6   | `GET`    | `/api/auth/me`       | Bearer | Perfil del portador del token   |
-| 7   | `POST`   | `/api/auth/logout`   | Bearer | Revocar la sesión               |
-| 8   | `GET`    | `/api/auth/settings` | Bearer | Leer los ajustes guardados      |
-| 9   | `PATCH`  | `/api/auth/settings` | Bearer | Guardar theme y/o avatar        |
+| 6   | `GET`  | `/api/auth/me`       | Bearer | Perfil del portador del token  |
+| 7   | `POST` | `/api/auth/logout`   | Bearer | Revocar la sesión              |
 | 8   | `DELETE` | `/api/auth/account`  | Bearer | Borrar la cuenta (irreversible) |
+| 9   | `GET`  | `/api/auth/settings` | Bearer | Leer los ajustes guardados     |
+| 10  | `PATCH` | `/api/auth/settings` | Bearer | Guardar theme y/o avatar       |
+| 11  | `GET`  | `/api/friends`       | Bearer | Amigos, entrantes y salientes  |
+| 12  | `GET`  | `/api/friends/:userId` | Bearer | Relación con ese usuario     |
+| 13  | `POST` | `/api/friends`       | Bearer | Enviar solicitud de amistad    |
+| 14  | `POST` | `/api/friends/:userId/accept` | Bearer | Aceptar solicitud entrante |
+| 15  | `DELETE` | `/api/friends/:userId` | Bearer | Rechazar, cancelar o desfacer |
 
 ---
 
@@ -137,6 +142,42 @@ el frontend.
 
 → `200` con los ajustes actualizados
 → `400 BAD_REQUEST` · `401 UNAUTHORIZED` · `429` · `503`
+
+## 11. `GET /api/friends`
+
+Amigos aceptados más solicitudes entrantes y salientes, con perfiles
+completos. Sin query params.
+
+→ `200 { success, data: { friends, incoming, outgoing }, error: null }`
+→ `401 UNAUTHORIZED`
+
+## 12. `GET /api/friends/:userId`
+
+La relación con ese usuario, si existe.
+
+→ `200 { success, data: { friendship: { status, createdAt }, friend }, error: null }`
+→ `400 BAD_REQUEST` (UUID inválido) · `401` · `404 NOT_FOUND` (sin relación)
+
+## 13. `POST /api/friends`
+
+Envía una solicitud (`{ "friendId": "<uuid>" }`, objeto estricto).
+
+→ `201` al crearla · `200` si ya había una entrante y se acepta
+→ `400` (UUID inválido, clave extra, a uno mismo) · `401` · `404` (destino inexistente) · `409` (ya amigos o ya enviada)
+
+## 14. `POST /api/friends/:userId/accept`
+
+Acepta la solicitud entrante de ese usuario.
+
+→ `200 { success, data: { friendship: { status: "accepted", … }, friend }, error: null }`
+→ `400` · `401` · `404` (sin pendiente entrante: no revela nada)
+
+## 15. `DELETE /api/friends/:userId`
+
+Rechaza, cancela o deshace la amistad. Idempotente: sin fila, éxito.
+
+→ `200 { success, data: { removed: true }, error: null }`
+→ `400` · `401`; nunca 404
 
 ---
 

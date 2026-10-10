@@ -69,7 +69,29 @@ Dashboard). En producción (Render) **no** se configura `DB_URL`:
 el arranque solo verifica, y un parpadeo del pooler no debe tumbar
 la app (ver [DEPLOY.md](DEPLOY.md)).
 
-## 5. Troubleshooting
+## 5. Tabla `friendships` y RLS
+
+`public.friendships` guarda las relaciones entre usuarios. La fila es
+dirigida (`requester_id` → `addressee_id`, ambos FK a `auth.users(id)`
+con `ON DELETE CASCADE`) con `status` (`pending`/`accepted`, por
+defecto `pending`). La PK del par impide duplicados y un `CHECK`
+impide la auto-amistad.
+
+RLS activada con cuatro políticas (en el DDL del registro):
+
+| Política                          | Permite                                            |
+| --------------------------------- | -------------------------------------------------- |
+| `friendships_select_involved`     | Leer filas donde participa (`SELECT`)              |
+| `friendships_insert_requester`    | Crear solo como `requester_id` (`INSERT`)          |
+| `friendships_update_addressee`   | Modificar solo como `addressee_id` (`UPDATE`: aceptar) |
+| `friendships_delete_involved`    | Borrar donde participa (`DELETE`)                  |
+
+Sin política de borrado ajeno ni de escritura cruzada: nadie lee,
+acepta ni borra relaciones en las que no participa. El backend opera
+con el token del propio usuario (anon key + RLS) y solo usa
+service_role para enriquecer con perfiles públicos.
+
+## 6. Troubleshooting
 
 | Síntoma                                            | Causa                                                | Solución                                                     |
 | -------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------ |
@@ -78,7 +100,7 @@ la app (ver [DEPLOY.md](DEPLOY.md)).
 | `POST /api/auth/login` → 401 siempre               | Usuario inexistente o contraseña mala (correcto)     | Crea el usuario en Supabase Dashboard → Authentication       |
 | `GET /rest/v1/` → 401 "Only service_role"          | La raíz PostgREST exige service_role                 | Normal: el health usa `/auth/v1/health`, válido con anon key |
 
-## 6. Schema-sync (verificación de tablas al arrancar)
+## 7. Schema-sync (verificación de tablas al arrancar)
 
 Ver **[SCHEMA-SYNC.md](SCHEMA-SYNC.md)**: flujo de verificación/creación,
 por qué conexión SQL directa, archivos, cómo añadir una tabla (3 pasos),

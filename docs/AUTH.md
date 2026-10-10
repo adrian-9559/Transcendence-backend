@@ -279,7 +279,54 @@ por aquí a propósito: vive solo en el frontend.
 
 ---
 
-## 9. Caducidad y refresco
+## 9. Amigos
+
+Las amistades funcionan **con solicitud**: enviar no hace amigos al
+instante, deja un pendiente que la otra parte acepta (o rechaza). Los
+tres grupos llegan ya particionados, cada uno con perfiles completos
+(listos para pintar nombre, email y avatar).
+
+```ts
+// Listar todo de una vez
+const res = await fetch(`${API}/api/friends`, {
+	headers: { Authorization: `Bearer ${accessToken}` },
+});
+const { friends, incoming, outgoing } = (await res.json()).data;
+```
+
+```ts
+// Enviar solicitud (201 creada · 200 si ya había una entrante y se aceptó)
+await fetch(`${API}/api/friends`, {
+	method: 'POST',
+	headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+	body: JSON.stringify({ friendId }),
+});
+
+// Aceptar una entrante
+await fetch(`${API}/api/friends/${friendId}/accept`, {
+	method: 'POST',
+	headers: { Authorization: `Bearer ${accessToken}` },
+});
+
+// Rechazar, cancelar o desfacer (siempre 200, incluso sin fila)
+await fetch(`${API}/api/friends/${friendId}`, {
+	method: 'DELETE',
+	headers: { Authorization: `Bearer ${accessToken}` },
+});
+```
+
+| Situación                                        | Respuesta | Qué hacer en la UI                          |
+| ------------------------------------------------ | --------- | ------------------------------------------- |
+| Solicitud creada                                 | 201       | "Solicitud enviada"                         |
+| Ya existía una entrante (se acepta sola)         | 200       | "¡Ya sois amigos!"                          |
+| A uno mismo                                      | 400       | No ofrecer el botón en el propio perfil     |
+| Ya amigos o ya enviada                           | 409       | Mostrar el estado real en vez del botón     |
+| Destino inexistente                              | 404       | Error genérico                               |
+| Aceptar sin pendiente entrante                   | 404       | No mostrar "aceptar" donde no toca          |
+
+---
+
+## 10. Caducidad y refresco
 
 `session.expiresIn` dice en segundos cuánto vive el `accessToken`
 (hoy 3600) y `expiresAt` el instante Unix de caducidad.
@@ -290,7 +337,7 @@ por aquí a propósito: vive solo en el frontend.
 
 ---
 
-## 10. Dónde guardar los tokens
+## 11. Dónde guardar los tokens
 
 - **Nunca** en código, logs ni URLs.
 - Mínimo aceptable: `localStorage` (persiste entre visitas; vulnerable a
@@ -302,7 +349,7 @@ por aquí a propósito: vive solo en el frontend.
 
 ---
 
-## 11. Desarrollo local
+## 12. Desarrollo local
 
 1. Levanta el backend: `npm run start:dev` en `backend/` (puerto 3000).
 2. Tu frontend (p. ej. `http://localhost:5173`) ya está permitido: el
@@ -317,7 +364,7 @@ sin llegar a la API.
 
 ---
 
-## 12. Notas de Supabase (para que nada sorprenda)
+## 13. Notas de Supabase (para que nada sorprenda)
 
 - La autenticación la provee Supabase Auth; este backend es un proxy con
   validación, modelos propios y mensajes unificados. El frontend **nunca**
