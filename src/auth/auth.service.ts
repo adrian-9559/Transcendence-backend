@@ -242,10 +242,12 @@ export async function getCurrentUser(accessToken: string): Promise<User> {
 
 /**
  * Valida el token contra el servidor de Auth y devuelve el usuario del
- * proveedor. Punto único de resolución de identidad para getCurrentUser
- * y updateSettings.
+ * proveedor. Punto único de resolución de identidad para getCurrentUser,
+ * updateSettings y los servicios que necesitan el user_id (p. ej. friends).
  */
-async function fetchAuthUser(accessToken: string): Promise<SupabaseUser> {
+export async function fetchAuthUser(
+	accessToken: string,
+): Promise<SupabaseUser> {
 	const supabase = getSupabaseClient();
 	const { data, error } = await supabase.auth.getUser(accessToken);
 	if (error || !data.user)
