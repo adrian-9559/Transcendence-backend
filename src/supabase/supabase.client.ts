@@ -34,10 +34,12 @@ export function resetSupabaseClient(): void {
  */
 export function getUserScopedClient(accessToken: string): SupabaseClient {
 	const { SUPABASE_URL, SUPABASE_ANON_KEY } = validateEnv();
+	// createClient devuelve una instanciación más ancha que el alias
+	// por defecto; el cast la estrecha sin cambiar nada en runtime.
 	return createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
 		auth: { persistSession: false, autoRefreshToken: false },
 		global: { headers: { Authorization: `Bearer ${accessToken}` } },
-	});
+	}) as SupabaseClient;
 }
 
 /**

@@ -7,6 +7,7 @@ import {
 } from '../testing/supabase.fixtures';
 import {
 	findSettings,
+	findSettingsMany,
 	mapProfileError,
 	saveSettings,
 } from './profiles.repository';
@@ -78,6 +79,61 @@ describe('profiles.repository', () => {
 
 			await expect(
 				findSettings(stub.client as unknown as SupabaseClient, userId),
+			).rejects.toMatchObject({ status: 503 });
+		});
+	});
+
+	describe('findSettingsMany', () => {
+		it('returns an empty map without ids and without querying', async () => {
+			const stub = withTable(null);
+
+			const result = await findSettingsMany(
+				stub.client as unknown as SupabaseClient,
+				[],
+			);
+
+			expect(result).toEqual(new Map());
+			expect(stub.from).not.toHaveBeenCalled();
+		});
+
+		it('maps rows by user_id, deduplicating the filter', async () => {
+			const stub = withTable(null);
+			stub.inFilter.mockResolvedValue({
+				data: [
+					{ user_id: 'id-1', ...profileRowFixture },
+					{
+						user_id: 'id-2',
+						theme: null,
+						avatar_shape: null,
+						avatar_eyes: null,
+					},
+				],
+				error: null,
+			});
+
+			const result = await findSettingsMany(
+				stub.client as unknown as SupabaseClient,
+				['id-1', 'id-2', 'id-1'],
+			);
+
+			expect(stub.inFilter).toHaveBeenCalledWith('user_id', ['id-1', 'id-2']);
+			expect(result.get('id-1')).toEqual({
+				theme: 'violet',
+				avatar: { shape: 'Hex flat', eyes: 'Stars' },
+			});
+			expect(result.get('id-2')).toEqual({ theme: null, avatar: null });
+			expect(result.has('id-3')).toBe(false);
+		});
+
+		it('maps provider errors', async () => {
+			const stub = withTable(null);
+			stub.inFilter.mockResolvedValue({
+				data: null,
+				error: { code: 'unexpected', status: 500 },
+			});
+
+			await expect(
+				findSettingsMany(stub.client as unknown as SupabaseClient, ['id-1']),
 			).rejects.toMatchObject({ status: 503 });
 		});
 	});

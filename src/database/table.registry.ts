@@ -37,4 +37,25 @@ export const TABLES: TableDefinition[] = [
 		DROP POLICY IF EXISTS "profiles_update_own" ON profiles;
 		CREATE POLICY "profiles_update_own" ON profiles FOR UPDATE USING (auth.uid() = user_id);`,
 	},
+	{
+		name: 'friendships',
+		ddl: `CREATE TABLE IF NOT EXISTS friendships (
+			requester_id uuid NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
+			addressee_id uuid NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
+			status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted')),
+			created_at timestamptz NOT NULL DEFAULT now(),
+			updated_at timestamptz NOT NULL DEFAULT now(),
+			PRIMARY KEY (requester_id, addressee_id),
+			CHECK (requester_id <> addressee_id)
+		);
+		ALTER TABLE friendships ENABLE ROW LEVEL SECURITY;
+		DROP POLICY IF EXISTS "friendships_select_involved" ON friendships;
+		CREATE POLICY "friendships_select_involved" ON friendships FOR SELECT USING (auth.uid() = requester_id OR auth.uid() = addressee_id);
+		DROP POLICY IF EXISTS "friendships_insert_requester" ON friendships;
+		CREATE POLICY "friendships_insert_requester" ON friendships FOR INSERT WITH CHECK (auth.uid() = requester_id);
+		DROP POLICY IF EXISTS "friendships_update_addressee" ON friendships;
+		CREATE POLICY "friendships_update_addressee" ON friendships FOR UPDATE USING (auth.uid() = addressee_id);
+		DROP POLICY IF EXISTS "friendships_delete_involved" ON friendships;
+		CREATE POLICY "friendships_delete_involved" ON friendships FOR DELETE USING (auth.uid() = requester_id OR auth.uid() = addressee_id);`,
+	},
 ];

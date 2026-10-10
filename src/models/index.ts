@@ -1,4 +1,15 @@
 export { userSchema, type User } from './user.model';
+export {
+	addFriendSchema,
+	friendIdParamSchema,
+	friendshipStatusSchema,
+	type AddFriendRequest,
+	type FriendsListResponse,
+	type Friendship,
+	type FriendshipResponse,
+	type FriendshipStatus,
+	type RemoveFriendResponse,
+} from './friendship.model';
 export { sessionSchema, type Session } from './session.model';
 export {
 	avatarEyesSchema,

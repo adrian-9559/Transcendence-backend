@@ -71,6 +71,30 @@ export async function saveSettings(
 	return toUserSettings(data);
 }
 
+/**
+ * Lee los ajustes de varios usuarios de una vez (para enriquecer
+ * listas como la de amigos). Sin fila → nulos, igual que en lectura
+ * individual.
+ */
+export async function findSettingsMany(
+	client: SupabaseClient,
+	userIds: string[],
+): Promise<Map<string, UserSettings>> {
+	const settings = new Map<string, UserSettings>();
+	if (userIds.length === 0) return settings;
+
+	const { data, error } = await client
+		.from('profiles')
+		.select('user_id, theme, avatar_shape, avatar_eyes')
+		.in('user_id', [...new Set(userIds)]);
+
+	if (error) throw mapProfileError(error, 'read');
+	for (const row of (data ?? []) as (ProfileRow & { user_id: string })[]) {
+		settings.set(row.user_id, toUserSettings(row));
+	}
+	return settings;
+}
+
 function toUserSettings(row: ProfileRow): UserSettings {
 	// Aunque los CHECK de la tabla lo garantizan, se valida contra los
 	// esquemas: un valor insertado a mano nunca debe romper el contrato.

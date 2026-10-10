@@ -22,6 +22,11 @@ Formato de todo el tráfico: **JSON UTF-8**.
 | 8   | `DELETE` | `/api/auth/account`  | Bearer | Borrar la cuenta (irreversible)             |
 | 9   | `GET`    | `/api/auth/settings` | Bearer | Leer los ajustes guardados                  |
 | 10  | `PATCH`  | `/api/auth/settings` | Bearer | Guardar theme y/o avatar                    |
+| 11  | `GET`    | `/api/friends`                 | Bearer | Amigos, entrantes y salientes               |
+| 12  | `GET`    | `/api/friends/:userId`         | Bearer | Relación con ese usuario                    |
+| 13  | `POST`   | `/api/friends`                 | Bearer | Enviar solicitud de amistad                 |
+| 14  | `POST`   | `/api/friends/:userId/accept`  | Bearer | Aceptar solicitud entrante                  |
+| 15  | `DELETE` | `/api/friends/:userId`         | Bearer | Rechazar, cancelar o desfacer amistad       |
 
 Lo que cuelgue de `/api` es el contrato versionado del producto. `/` y
 `/health` son operativos y quedan fuera de ese contrato.
@@ -591,7 +596,132 @@ curl -X PATCH http://localhost:3000/api/auth/settings \
 
 ---
 
-## 13. Comportamiento transversal
+## 13. `GET /api/friends`
+
+Amigos aceptados más solicitudes entrantes y salientes del portador
+del token, cada grupo con perfiles completos (`User`). Sin query
+params, por convención del repo.
+
+**Devuelve** (200):
+
+```json
+{
+  "success": true,
+  "data": {
+    "friends": [{ "id": "…", "email": "grace@example.com", "name": "Grace", "theme": "violet", "avatar": { "shape": "Cube", "eyes": "Slant" }, "createdAt": "…", "lastSignInAt": "…" }],
+    "incoming": [],
+    "outgoing": []
+  },
+  "error": null
+}
+```
+
+**Errores:**
+
+| Status | `code`         | Causa                              |
+| ------ | -------------- | ---------------------------------- |
+| 401    | `UNAUTHORIZED` | Sin cabecera, mal esquema o token inválido (como `/me`) |
+
+---
+
+## 14. `GET /api/friends/:userId`
+
+La relación con ese usuario, si existe.
+
+**Devuelve** (200):
+
+```json
+{
+  "success": true,
+  "data": {
+    "friendship": { "status": "accepted", "createdAt": "2024-01-01T00:00:00.000Z" },
+    "friend": { "id": "…", "email": "grace@example.com", "name": "Grace", "theme": null, "avatar": null, "createdAt": "…", "lastSignInAt": null }
+  },
+  "error": null
+}
+```
+
+**Errores:**
+
+| Status | `code`         | Causa                              |
+| ------ | -------------- | ---------------------------------- |
+| 400    | `BAD_REQUEST`  | UUID inválido en `:userId`         |
+| 401    | `UNAUTHORIZED` | Sin cabecera, mal esquema o token inválido |
+| 404    | `NOT_FOUND`    | Sin relación con ese usuario       |
+
+---
+
+## 15. `POST /api/friends`
+
+Envía una solicitud de amistad. Body JSON estricto con el destinatario.
+
+**Admite:**
+
+| Campo      | Tipo            | Obligatorio |
+| ---------- | --------------- | ----------- |
+| `friendId` | string (UUID)   | Sí          |
+
+```bash
+curl -X POST http://localhost:3000/api/friends \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"friendId":"22222222-2222-4222-8222-222222222222"}'
+```
+
+**Devuelve:**
+
+| Caso                                    | Status | Cuerpo                                              |
+| --------------------------------------- | ------ | --------------------------------------------------- |
+| Solicitud creada                        | 201    | `{ friendship: { status: "pending", … }, friend }`  |
+| Ya existía una entrante → se acepta     | 200    | `{ friendship: { status: "accepted", … }, friend }` |
+
+**Errores:**
+
+| Status | `code`         | Causa                                              |
+| ------ | -------------- | -------------------------------------------------- |
+| 400    | `BAD_REQUEST`  | UUID inválido, clave extra o invitarse a uno mismo |
+| 401    | `UNAUTHORIZED` | Sin cabecera, mal esquema o token inválido         |
+| 404    | `NOT_FOUND`    | El destinatario no existe                          |
+| 409    | `CONFLICT`     | Ya son amigos o la solicitud ya se envió           |
+
+---
+
+## 16. `POST /api/friends/:userId/accept`
+
+Acepta la solicitud **entrante** de ese usuario.
+
+**Devuelve** (200):
+
+```json
+{ "success": true, "data": { "friendship": { "status": "accepted", "createdAt": "…" }, "friend": { "id": "…", "email": "…", "name": "…" } }, "error": null }
+```
+
+**Errores:**
+
+| Status | `code`         | Causa                                                        |
+| ------ | -------------- | ------------------------------------------------------------ |
+| 400    | `BAD_REQUEST`  | UUID inválido en `:userId`                                   |
+| 401    | `UNAUTHORIZED` | Sin cabecera, mal esquema o token inválido                   |
+| 404    | `NOT_FOUND`    | Sin pendiente entrante (tampoco si ya son amigos o la enviaste tú: no revela nada) |
+
+---
+
+## 17. `DELETE /api/friends/:userId`
+
+Rechaza, cancela o deshace la amistad según lo que haya. Sin body.
+
+**Devuelve** (200):
+
+```json
+{ "success": true, "data": { "removed": true }, "error": null }
+```
+
+Es **idempotente**: sin fila se responde éxito igual. **Errores:**
+400 (UUID inválido) y 401; nunca 404.
+
+---
+
+## 18. Comportamiento transversal
 
 ### 404
 
@@ -641,7 +771,7 @@ permite despliegues sin cortes.
 
 ---
 
-## 14. Modelos
+## 19. Modelos
 
 Viven en `src/models/` y son la fuente de verdad del contrato. Cada uno
 es un esquema Zod que valida y genera su tipo a la vez (`z.infer`), así
@@ -652,6 +782,7 @@ que tipo y validación no pueden desincronizarse.
 | `user.model.ts`     | `userSchema` / `User` — perfil público                                                    |
 | `session.model.ts`  | `sessionSchema` / `Session` — tokens y caducidad                                          |
 | `auth.model.ts`     | login, register y logout: esquemas de entrada, tipos y respuestas                         |
+| `friendship.model.ts` | `addFriendSchema`, `friendIdParamSchema`, `friendshipStatusSchema` / `Friendship`, `FriendsListResponse`, `FriendshipResponse` |                         |
 | `settings.model.ts` | `themeSchema`, `avatarSchema`, `updateSettingsSchema` / `Theme`, `Avatar`, `UserSettings` |
 
 El `User` incluye `name` (string o null, en `user_metadata`) más
@@ -662,7 +793,7 @@ Para añadir un campo al perfil se toca el modelo, no la ruta.
 
 ---
 
-## 15. Cómo añadir una ruta nueva
+## 20. Cómo añadir una ruta nueva
 
 1. **Modelo** en `src/models/`: esquema Zod + tipo. Si acepta datos de
    entrada, ese esquema es también su validación.
