@@ -54,7 +54,7 @@ middlewares. Aquí vive en `src/app.ts` (`createApp()`) y `src/routes.ts`.
   tipo y validación no pueden desincronizarse.
 - **Errores unificados**: todo fallo acaba en `ApiError` y el
   `errorHandler` lo traduce al sobre `{ success, data, error }` con
-  su `code` estable (`docs/API.md`).
+  su `code` estable ([API.md](API.md) §2).
 - **Auth por Bearer**: `requireAuth()` valida el token contra
   Supabase Auth y deja el usuario en `res.locals`; `parseBearerToken()`
   solo extrae el token cuando es el propio proveedor quien valida
@@ -71,7 +71,8 @@ Supabase es Postgres gestionado con Auth incorporada (proyecto
   por `schema-sync` (ver §6).
 - **Auth**: registro, login, sesiones y borrado van contra Supabase
   Auth; el backend es un proxy con validación y modelos propios. El
-  frontend **nunca** habla con Supabase directamente.
+  frontend **nunca** habla con Supabase directamente (manual de uso
+  en [AUTH.md](AUTH.md)).
 - **RLS (Row Level Security)**: cada tabla trae sus políticas desde el
   primer día — cada usuario solo lee/escribe sus filas
   (`auth.uid() = …`). Por eso el backend consulta siempre con el
