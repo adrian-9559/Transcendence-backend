@@ -1,6 +1,8 @@
 import {
+	addFriendSchema,
 	avatarEyesSchema,
 	avatarShapeSchema,
+	friendIdParamSchema,
 	loginRequestSchema,
 	logoutRequestSchema,
 	registerRequestSchema,
@@ -359,5 +361,44 @@ describe('logoutRequestSchema', () => {
 		expect(
 			logoutRequestSchema.safeParse({ scope: 'local', all: true }).success,
 		).toBe(false);
+	});
+});
+
+describe('addFriendSchema', () => {
+	it('accepts a UUID friendId', () => {
+		expect(
+			addFriendSchema.parse({
+				friendId: '22222222-2222-4222-8222-222222222222',
+			}),
+		).toEqual({ friendId: '22222222-2222-4222-8222-222222222222' });
+	});
+
+	it('rejects a missing, malformed or extra field', () => {
+		expect(addFriendSchema.safeParse({}).success).toBe(false);
+		expect(addFriendSchema.safeParse({ friendId: 'no-uuid' }).success).toBe(
+			false,
+		);
+		expect(
+			addFriendSchema.safeParse({
+				friendId: '22222222-2222-4222-8222-222222222222',
+				extra: true,
+			}).success,
+		).toBe(false);
+	});
+});
+
+describe('friendIdParamSchema', () => {
+	it('accepts a UUID userId', () => {
+		expect(
+			friendIdParamSchema.parse({
+				userId: '22222222-2222-4222-8222-222222222222',
+			}),
+		).toEqual({ userId: '22222222-2222-4222-8222-222222222222' });
+	});
+
+	it('rejects a malformed userId', () => {
+		expect(friendIdParamSchema.safeParse({ userId: 'no-uuid' }).success).toBe(
+			false,
+		);
 	});
 });

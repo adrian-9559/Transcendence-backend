@@ -36,24 +36,77 @@ export interface ProfilesTableStub {
 	from: jest.Mock;
 	select: jest.Mock;
 	eq: jest.Mock;
+	or: jest.Mock;
 	maybeSingle: jest.Mock;
+	insert: jest.Mock;
+	update: jest.Mock;
+	remove: jest.Mock;
 	upsert: jest.Mock;
 	single: jest.Mock;
+	inFilter: jest.Mock;
+	setOrResult: (result: { data: unknown; error: unknown }) => void;
 }
 
 /**
- * Doble de la cadena PostgREST (`from().select().eq().maybeSingle()` y
- * `from().upsert().select().single()`). Sin fila por defecto
- * (`data: null`), como una cuenta sin ajustes guardados.
+ * Doble de la cadena PostgREST (`from().select().eq().maybeSingle()`,
+ * `from().upsert().select().single()`, `select().or()`,
+ * `insert()/update()/delete()` encadenados y `select().in()`). Sin fila
+ * por defecto (`data: null`).
+ *
+ * `or()` es terminal en unas consultas y encadenable en otras, así que
+ * devuelve un thenable con `maybeSingle`: `await or()` resuelve lo
+ * fijado con `setOrResult`, y `or().maybeSingle()` usa ese mock.
  */
 export function stubProfilesTable(): ProfilesTableStub {
 	const maybeSingle = jest.fn().mockResolvedValue({ data: null, error: null });
 	const single = jest.fn();
-	const eq = jest.fn(() => ({ maybeSingle }));
-	const select = jest.fn(() => ({ eq, single }));
+	const inFilter = jest.fn().mockResolvedValue({ data: null, error: null });
+	const select: jest.Mock = jest.fn(() => ({
+		eq,
+		or,
+		maybeSingle,
+		single,
+		in: inFilter,
+	}));
+	const eq: jest.Mock = jest.fn(() => ({ eq, select, maybeSingle, single }));
+	let orResult: { data: unknown; error: unknown } = {
+		data: null,
+		error: null,
+	};
+	const or = jest.fn(() => ({
+		maybeSingle,
+		then: (resolve: (value: unknown) => void) => resolve(orResult),
+	}));
+	const insert = jest.fn(() => ({ select }));
+	const update = jest.fn(() => ({ eq }));
+	const remove = jest.fn(() => ({ or }));
 	const upsert = jest.fn(() => ({ select }));
-	const from = jest.fn(() => ({ select, upsert }));
-	return { client: { from }, from, select, eq, maybeSingle, upsert, single };
+	const from = jest.fn(() => ({
+		select,
+		insert,
+		update,
+		delete: remove,
+		upsert,
+		in: inFilter,
+	}));
+	const setOrResult = (result: { data: unknown; error: unknown }) => {
+		orResult = result;
+	};
+	return {
+		client: { from },
+		from,
+		select,
+		eq,
+		or,
+		maybeSingle,
+		insert,
+		update,
+		remove,
+		upsert,
+		single,
+		inFilter,
+		setOrResult,
+	};
 }
 
 export const profileRowFixture = {
