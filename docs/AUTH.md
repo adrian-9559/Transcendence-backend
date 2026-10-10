@@ -298,7 +298,10 @@ const { friends, incoming, outgoing } = (await res.json()).data;
 // Enviar solicitud (201 creada · 200 si ya había una entrante y se aceptó)
 await fetch(`${API}/api/friends`, {
 	method: 'POST',
-	headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+	headers: {
+		Authorization: `Bearer ${accessToken}`,
+		'Content-Type': 'application/json',
+	},
 	body: JSON.stringify({ friendId }),
 });
 
@@ -315,33 +318,38 @@ await fetch(`${API}/api/friends/${friendId}`, {
 });
 ```
 
-| Situación                                        | Respuesta | Qué hacer en la UI                          |
-| ------------------------------------------------ | --------- | ------------------------------------------- |
-| Solicitud creada                                 | 201       | "Solicitud enviada"                         |
-| Ya existía una entrante (se acepta sola)         | 200       | "¡Ya sois amigos!"                          |
-| A uno mismo                                      | 400       | No ofrecer el botón en el propio perfil     |
-| Ya amigos o ya enviada                           | 409       | Mostrar el estado real en vez del botón     |
-| Destino inexistente                              | 404       | Error genérico                               |
-| Aceptar sin pendiente entrante                   | 404       | No mostrar "aceptar" donde no toca          |
+| Situación                                | Respuesta | Qué hacer en la UI                      |
+| ---------------------------------------- | --------- | --------------------------------------- |
+| Solicitud creada                         | 201       | "Solicitud enviada"                     |
+| Ya existía una entrante (se acepta sola) | 200       | "¡Ya sois amigos!"                      |
+| A uno mismo                              | 400       | No ofrecer el botón en el propio perfil |
+| Ya amigos o ya enviada                   | 409       | Mostrar el estado real en vez del botón |
+| Destino inexistente                      | 404       | Error genérico                          |
+| Aceptar sin pendiente entrante           | 404       | No mostrar "aceptar" donde no toca      |
 
 ---
 
 ## 10. Chat con un amigo
+
+> Guía completa (arquitectura, protocolo, reconexión, historial y
+> límites de producción) en [CHAT.md](CHAT.md). Aquí el resumen.
 
 WebSocket en tiempo real sobre el mismo servidor (`/api/chat`), con
 historial persistido. El token **no** va en la URL: se envía en el
 primer frame tras conectar.
 
 ```ts
-const ws = new WebSocket('wss://transcendence-backend-6pzf.onrender.com/api/chat');
+const ws = new WebSocket(
+	'wss://transcendence-backend-6pzf.onrender.com/api/chat',
+);
 ws.send(JSON.stringify({ type: 'auth', token: accessToken }));
 ws.send(JSON.stringify({ type: 'send', to: friendId, body: 'hola' }));
 
 ws.onmessage = (event) => {
-  const frame = JSON.parse(event.data);
-  if (frame.type === 'message') paintMessage(frame); // { id, from, body, at }
-  if (frame.type === 'sent') markAsDelivered(frame); // { to, id, at }
-  if (frame.type === 'error') handleChatError(frame.code); // BAD_FRAME, UNAUTHORIZED, NOT_FRIENDS, INTERNAL_ERROR
+	const frame = JSON.parse(event.data);
+	if (frame.type === 'message') paintMessage(frame); // { id, from, body, at }
+	if (frame.type === 'sent') markAsDelivered(frame); // { to, id, at }
+	if (frame.type === 'error') handleChatError(frame.code); // BAD_FRAME, UNAUTHORIZED, NOT_FRIENDS, INTERNAL_ERROR
 };
 ```
 

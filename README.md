@@ -29,6 +29,8 @@ API en producción: <https://transcendence-backend-6pzf.onrender.com>
 
 - **[docs/AUTH.md](docs/AUTH.md)** — qué mandar y qué recibes en cada
   flujo de autenticación, con ejemplos listos para copiar.
+- **[docs/CHAT.md](docs/CHAT.md)** — cómo funciona el chat (protocolo,
+  persistencia, reconexión) y cómo integrarlo desde el frontend.
 - **[docs/API.md](docs/API.md)** — referencia ruta por ruta del contrato
   HTTP (`{ success, data, error }`) y códigos de error.
 - **[docs/Routes-API.md](docs/Routes-API.md)** — índice rápido de todas
