@@ -43,6 +43,8 @@ API en producción: <https://transcendence-backend-6pzf.onrender.com>
   `commit`. Incluye variables de entorno y scripts.
 - **[docs/TESTS.md](docs/TESTS.md)** — cómo escribir tests (plantillas
   unit/e2e) y checklist pre-merge (cobertura ≥80%).
+- **[docs/TECNOLOGIAS.md](docs/TECNOLOGIAS.md)** — qué es cada pieza
+  del stack (incluidos los WebSockets) y cómo se usa aquí.
 
 **Datos y despliegue:**
 
