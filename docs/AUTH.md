@@ -298,7 +298,10 @@ const { friends, incoming, outgoing } = (await res.json()).data;
 // Enviar solicitud (201 creada · 200 si ya había una entrante y se aceptó)
 await fetch(`${API}/api/friends`, {
 	method: 'POST',
-	headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+	headers: {
+		Authorization: `Bearer ${accessToken}`,
+		'Content-Type': 'application/json',
+	},
 	body: JSON.stringify({ friendId }),
 });
 
@@ -315,18 +318,54 @@ await fetch(`${API}/api/friends/${friendId}`, {
 });
 ```
 
-| Situación                                        | Respuesta | Qué hacer en la UI                          |
-| ------------------------------------------------ | --------- | ------------------------------------------- |
-| Solicitud creada                                 | 201       | "Solicitud enviada"                         |
-| Ya existía una entrante (se acepta sola)         | 200       | "¡Ya sois amigos!"                          |
-| A uno mismo                                      | 400       | No ofrecer el botón en el propio perfil     |
-| Ya amigos o ya enviada                           | 409       | Mostrar el estado real en vez del botón     |
-| Destino inexistente                              | 404       | Error genérico                               |
-| Aceptar sin pendiente entrante                   | 404       | No mostrar "aceptar" donde no toca          |
+| Situación                                | Respuesta | Qué hacer en la UI                      |
+| ---------------------------------------- | --------- | --------------------------------------- |
+| Solicitud creada                         | 201       | "Solicitud enviada"                     |
+| Ya existía una entrante (se acepta sola) | 200       | "¡Ya sois amigos!"                      |
+| A uno mismo                              | 400       | No ofrecer el botón en el propio perfil |
+| Ya amigos o ya enviada                   | 409       | Mostrar el estado real en vez del botón |
+| Destino inexistente                      | 404       | Error genérico                          |
+| Aceptar sin pendiente entrante           | 404       | No mostrar "aceptar" donde no toca      |
 
 ---
 
-## 10. Caducidad y refresco
+## 10. Chat con un amigo
+
+> Guía completa (arquitectura, protocolo, reconexión, historial y
+> límites de producción) en [CHAT.md](CHAT.md). Aquí el resumen.
+
+WebSocket en tiempo real sobre el mismo servidor (`/api/chat`), con
+historial persistido. El token **no** va en la URL: se envía en el
+primer frame tras conectar.
+
+```ts
+const ws = new WebSocket(
+	'wss://transcendence-backend-6pzf.onrender.com/api/chat',
+);
+ws.send(JSON.stringify({ type: 'auth', token: accessToken }));
+ws.send(JSON.stringify({ type: 'send', to: friendId, body: 'hola' }));
+
+ws.onmessage = (event) => {
+	const frame = JSON.parse(event.data);
+	if (frame.type === 'message') paintMessage(frame); // { id, from, body, at }
+	if (frame.type === 'sent') markAsDelivered(frame); // { to, id, at }
+	if (frame.type === 'error') handleChatError(frame.code); // BAD_FRAME, UNAUTHORIZED, NOT_FRIENDS, INTERNAL_ERROR
+};
+```
+
+- Solo se puede escribir a **amigos aceptados**; si no, llega
+  `{ type: "error", code: "NOT_FRIENDS" }` y nada se guarda.
+- Si el amigo no está conectado, el mensaje queda guardado: se lee
+  con `GET /api/chat/:userId/messages` (`?before=<iso>&limit=<1-100>`,
+  defecto 50 últimos, en ascendente).
+- Ante cierre del socket, **reconectar con backoff** (en Render el
+  plan gratuito apaga el servicio a los 15 min sin tráfico).
+- Un `body` de más de 1000 caracteres se rechaza; el objeto del frame
+  es estricto.
+
+---
+
+## 11. Caducidad y refresco
 
 `session.expiresIn` dice en segundos cuánto vive el `accessToken`
 (hoy 3600) y `expiresAt` el instante Unix de caducidad.
@@ -337,7 +376,7 @@ await fetch(`${API}/api/friends/${friendId}`, {
 
 ---
 
-## 11. Dónde guardar los tokens
+## 12. Dónde guardar los tokens
 
 - **Nunca** en código, logs ni URLs.
 - Mínimo aceptable: `localStorage` (persiste entre visitas; vulnerable a
@@ -349,7 +388,7 @@ await fetch(`${API}/api/friends/${friendId}`, {
 
 ---
 
-## 12. Desarrollo local
+## 13. Desarrollo local
 
 1. Levanta el backend: `npm run start:dev` en `backend/` (puerto 3000).
 2. Tu frontend (p. ej. `http://localhost:5173`) ya está permitido: el
@@ -364,7 +403,7 @@ sin llegar a la API.
 
 ---
 
-## 13. Notas de Supabase (para que nada sorprenda)
+## 14. Notas de Supabase (para que nada sorprenda)
 
 - La autenticación la provee Supabase Auth; este backend es un proxy con
   validación, modelos propios y mensajes unificados. El frontend **nunca**

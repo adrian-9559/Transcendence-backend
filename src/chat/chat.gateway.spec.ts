@@ -1,0 +1,394 @@
+import type { Server as HttpServer } from 'node:http';
+import { createServer } from 'node:http';
+import { WebSocket } from 'ws';
+import { fetchAuthUser } from '../auth/auth.service';
+import { findBetween } from '../friends/friendships.repository';
+import { getUserScopedClient } from '../supabase/supabase.client';
+import { saveMessage } from './chat.repository';
+import {
+	attachChatGateway,
+	createConnectionRegistry,
+	heartbeatTick,
+	sendError,
+	CLOSE_AUTH_REQUIRED,
+	type ConnectionRegistry,
+} from './chat.gateway';
+
+jest.mock('../auth/auth.service', () => ({
+	fetchAuthUser: jest.fn(),
+}));
+jest.mock('../friends/friendships.repository', () => ({
+	findBetween: jest.fn(),
+	toFriendship: jest.fn(),
+	mapFriendshipError: jest.fn(),
+}));
+jest.mock('../supabase/supabase.client', () => ({
+	getSupabaseClient: jest.fn(),
+	getSupabaseAdminClient: jest.fn(),
+	getUserScopedClient: jest.fn(),
+	resetSupabaseClient: jest.fn(),
+	pingSupabase: jest.fn(),
+}));
+jest.mock('./chat.repository', () => ({
+	saveMessage: jest.fn(),
+	listMessages: jest.fn(),
+	mapChatError: jest.fn(),
+	toChatMessage: jest.fn(),
+}));
+
+jest.mock('../common/logger', () => ({
+	logger: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}));
+
+const ME = '11111111-1111-4111-8111-111111111111';
+const THEM = '22222222-2222-4222-8222-222222222222';
+
+const acceptedRow = {
+	requester_id: ME,
+	addressee_id: THEM,
+	status: 'accepted',
+	created_at: '2024-01-01T00:00:00.000Z',
+};
+
+function connect(port: number): Promise<WebSocket> {
+	return new Promise((resolve, reject) => {
+		const ws = new WebSocket(`ws://localhost:${port}/api/chat`);
+		ws.on('open', () => resolve(ws));
+		ws.on('error', reject);
+	});
+}
+
+function nextMessage(ws: WebSocket): Promise<unknown> {
+	return new Promise((resolve) => {
+		ws.once('message', (data) => resolve(JSON.parse(data.toString())));
+	});
+}
+
+function nextClose(ws: WebSocket): Promise<{ code: number; reason: string }> {
+	return new Promise((resolve) => {
+		ws.once('close', (code: number, reason: Buffer) =>
+			resolve({ code, reason: reason.toString() }),
+		);
+	});
+}
+
+async function listen(): Promise<{ server: HttpServer; port: number }> {
+	const server = createServer();
+	await new Promise<void>((resolve) => server.listen(0, resolve));
+	const address = server.address();
+	if (address === null || typeof address === 'string') {
+		throw new Error('No se pudo abrir el puerto efímero');
+	}
+	return { server, port: address.port };
+}
+
+async function shutdown(
+	server: HttpServer,
+	sockets: WebSocket[],
+	closeGateway: () => void,
+): Promise<void> {
+	closeGateway();
+	for (const socket of sockets) {
+		try {
+			socket.terminate();
+		} catch {
+			// Ya cerrado: nada que hacer.
+		}
+	}
+	await new Promise<void>((resolve) => server.close(() => resolve()));
+}
+
+describe('createConnectionRegistry', () => {
+	it('tracks sockets per user and cleans empty sets', () => {
+		const registry = createConnectionRegistry();
+		const a = {} as WebSocket;
+		const b = {} as WebSocket;
+
+		expect(registry.count()).toBe(0);
+		expect(registry.get('ghost')).toEqual(new Set());
+
+		registry.add(ME, a);
+		registry.add(ME, b);
+		registry.add(THEM, a);
+		expect(registry.count()).toBe(3);
+		expect(registry.get(ME)).toEqual(new Set([a, b]));
+
+		registry.remove(ME, a);
+		expect(registry.get(ME)).toEqual(new Set([b]));
+
+		registry.remove(ME, b);
+		expect(registry.get(ME)).toEqual(new Set());
+		expect(registry.count()).toBe(1);
+
+		registry.remove('ghost', a);
+		expect(registry.count()).toBe(1);
+	});
+});
+
+describe('heartbeatTick', () => {
+	function fakeSocket(alive?: boolean) {
+		return {
+			isAlive: alive,
+			ping: jest.fn(),
+			terminate: jest.fn(),
+		};
+	}
+
+	it('pings live sockets and marks them for the next round', () => {
+		const socket = fakeSocket(true);
+
+		heartbeatTick(new Set([socket]));
+
+		expect(socket.ping).toHaveBeenCalled();
+		expect(socket.isAlive).toBe(false);
+		expect(socket.terminate).not.toHaveBeenCalled();
+	});
+
+	it('terminates sockets that missed their pong', () => {
+		const socket = fakeSocket(false);
+
+		heartbeatTick(new Set([socket]));
+
+		expect(socket.terminate).toHaveBeenCalled();
+		expect(socket.ping).not.toHaveBeenCalled();
+	});
+});
+
+describe('sendError', () => {
+	it('sends the error frame on open sockets', () => {
+		const socket = {
+			readyState: WebSocket.OPEN,
+			send: jest.fn(),
+		} as unknown as WebSocket;
+
+		sendError(socket, 'BAD_FRAME');
+
+		expect(socket.send).toHaveBeenCalledWith(
+			JSON.stringify({ type: 'error', code: 'BAD_FRAME' }),
+		);
+	});
+
+	it('stays silent on closed sockets', () => {
+		const socket = {
+			readyState: WebSocket.CLOSED,
+			send: jest.fn(),
+		} as unknown as WebSocket;
+
+		sendError(socket, 'BAD_FRAME');
+
+		expect(socket.send).not.toHaveBeenCalled();
+	});
+});
+
+describe('attachChatGateway', () => {
+	let server: HttpServer;
+	let port: number;
+	let sockets: WebSocket[];
+	let closeGateway: () => void;
+	let registry: ConnectionRegistry;
+
+	beforeEach(() => {
+		jest.clearAllMocks();
+		jest
+			.mocked(fetchAuthUser)
+			.mockImplementation((token: string) =>
+				Promise.resolve({ id: token === 'token-them' ? THEM : ME } as never),
+			);
+		jest.mocked(findBetween).mockResolvedValue(acceptedRow);
+		jest.mocked(saveMessage).mockResolvedValue({
+			id: 'm1',
+			from: ME,
+			to: THEM,
+			body: 'hola',
+			at: '2024-01-01T00:00:00.000Z',
+		});
+		jest.mocked(getUserScopedClient).mockReturnValue({} as never);
+		sockets = [];
+	});
+
+	afterEach(async () => {
+		await shutdown(server, sockets, closeGateway);
+	});
+
+	async function boot(options?: { authTimeoutMs?: number }): Promise<void> {
+		({ server, port } = await listen());
+		const gateway = attachChatGateway(server, {
+			authTimeoutMs: 5000,
+			heartbeatMs: 60_000,
+			...options,
+		});
+		closeGateway = gateway.close;
+		registry = gateway.registry;
+	}
+
+	async function authedSocket(token = 'token-abc'): Promise<WebSocket> {
+		const ws = await connect(port);
+		sockets.push(ws);
+		ws.send(JSON.stringify({ type: 'auth', token }));
+		// El auth no responde nada: se espera a que el servidor registre
+		// la conexión antes de enviar nada más.
+		const before = registry.count();
+		for (let i = 0; i < 200 && registry.count() === before; i++) {
+			await new Promise((resolve) => setTimeout(resolve, 5));
+		}
+		return ws;
+	}
+
+	it('delivers messages between friends and confirms the sender', async () => {
+		await boot();
+		const receiver = await authedSocket('token-them');
+		const sender = await authedSocket('token-me');
+		const incoming = nextMessage(receiver);
+		const confirmation = nextMessage(sender);
+
+		sender.send(JSON.stringify({ type: 'send', to: THEM, body: 'hola' }));
+
+		expect(await incoming).toEqual({
+			type: 'message',
+			id: 'm1',
+			from: ME,
+			body: 'hola',
+			at: '2024-01-01T00:00:00.000Z',
+		});
+		expect(await confirmation).toEqual({
+			type: 'sent',
+			to: THEM,
+			id: 'm1',
+			at: '2024-01-01T00:00:00.000Z',
+		});
+		expect(saveMessage).toHaveBeenCalledWith(
+			expect.anything(),
+			ME,
+			THEM,
+			'hola',
+		);
+	});
+
+	it('closes when the client never authenticates', async () => {
+		await boot({ authTimeoutMs: 150 });
+		const ws = await connect(port);
+		sockets.push(ws);
+
+		const closed = await nextClose(ws);
+		expect(closed.code).toBe(CLOSE_AUTH_REQUIRED);
+	});
+
+	it('closes on invalid token with an error frame first', async () => {
+		await boot();
+		jest.mocked(fetchAuthUser).mockRejectedValue(new Error('bad token'));
+		const ws = await connect(port);
+		sockets.push(ws);
+		const error = nextMessage(ws);
+		const closed = nextClose(ws);
+
+		ws.send(JSON.stringify({ type: 'auth', token: 'malo' }));
+
+		expect(await error).toEqual({ type: 'error', code: 'UNAUTHORIZED' });
+		expect((await closed).code).toBe(CLOSE_AUTH_REQUIRED);
+	});
+
+	it('closes when the first frame is not auth', async () => {
+		await boot();
+		const ws = await connect(port);
+		sockets.push(ws);
+		const error = nextMessage(ws);
+		const closed = nextClose(ws);
+
+		ws.send(JSON.stringify({ type: 'send', to: THEM, body: 'hola' }));
+
+		expect(await error).toEqual({ type: 'error', code: 'UNAUTHORIZED' });
+		expect((await closed).code).toBe(CLOSE_AUTH_REQUIRED);
+	});
+
+	it('rejects sends to non-friends without persisting', async () => {
+		await boot();
+		jest.mocked(findBetween).mockResolvedValue(null);
+		const ws = await authedSocket();
+		const error = nextMessage(ws);
+
+		ws.send(JSON.stringify({ type: 'send', to: THEM, body: 'hola' }));
+
+		expect(await error).toEqual({ type: 'error', code: 'NOT_FRIENDS' });
+		expect(saveMessage).not.toHaveBeenCalled();
+	});
+
+	it('answers BAD_FRAME to garbage and keeps the connection', async () => {
+		await boot();
+		const ws = await authedSocket();
+		const first = nextMessage(ws);
+
+		ws.send('esto no es json{{{');
+		expect(await first).toEqual({ type: 'error', code: 'BAD_FRAME' });
+
+		const second = nextMessage(ws);
+		ws.send(JSON.stringify({ type: 'send' }));
+		expect(await second).toEqual({ type: 'error', code: 'BAD_FRAME' });
+		expect(ws.readyState).toBe(WebSocket.OPEN);
+	});
+
+	it('answers INTERNAL_ERROR when persisting fails', async () => {
+		await boot();
+		jest.mocked(saveMessage).mockRejectedValue(new Error('db down'));
+		const ws = await authedSocket();
+		const error = nextMessage(ws);
+
+		ws.send(JSON.stringify({ type: 'send', to: THEM, body: 'hola' }));
+
+		expect(await error).toEqual({ type: 'error', code: 'INTERNAL_ERROR' });
+		expect(ws.readyState).toBe(WebSocket.OPEN);
+	});
+
+	it('keeps connections alive across heartbeats', async () => {
+		({ server, port } = await listen());
+		const gateway = attachChatGateway(server, {
+			authTimeoutMs: 5000,
+			heartbeatMs: 40,
+		});
+		closeGateway = gateway.close;
+		registry = gateway.registry;
+		const ws = await authedSocket();
+
+		await new Promise((resolve) => setTimeout(resolve, 150));
+
+		expect(ws.readyState).toBe(WebSocket.OPEN);
+		expect(gateway.registry.count()).toBe(1);
+	});
+
+	it('close() shuts everything down', async () => {
+		await boot();
+		await authedSocket();
+		await authedSocket();
+
+		closeGateway();
+		await new Promise((resolve) => setTimeout(resolve, 50));
+
+		// close() ya se llamó: el afterEach solo cierra servidor y sockets.
+	});
+
+	it('works with default options', async () => {
+		({ server, port } = await listen());
+		const gateway = attachChatGateway(server);
+		closeGateway = gateway.close;
+		registry = gateway.registry;
+		const ws = await authedSocket();
+
+		expect(ws.readyState).toBe(WebSocket.OPEN);
+		expect(registry.count()).toBe(1);
+	});
+
+	it('skips peers that are no longer open', async () => {
+		await boot();
+		const sender = await authedSocket();
+		const deadPeer = {
+			readyState: WebSocket.CLOSED,
+			send: jest.fn(),
+		} as unknown as WebSocket;
+		registry.add(THEM, deadPeer);
+		const confirmation = nextMessage(sender);
+
+		sender.send(JSON.stringify({ type: 'send', to: THEM, body: 'hola' }));
+
+		expect(await confirmation).toMatchObject({ type: 'sent' });
+		expect(deadPeer.send).not.toHaveBeenCalled();
+	});
+});

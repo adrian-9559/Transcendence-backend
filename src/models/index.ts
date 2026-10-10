@@ -1,5 +1,18 @@
 export { userSchema, type User } from './user.model';
 export {
+	chatAuthFrameSchema,
+	chatBodySchema,
+	chatHistoryQuerySchema,
+	chatSendFrameSchema,
+	type ChatErrorFrame,
+	type ChatHistoryQuery,
+	type ChatHistoryResponse,
+	type ChatMessage,
+	type ChatMessageFrame,
+	type ChatSendFrame,
+	type ChatSentFrame,
+} from './chat.model';
+export {
 	addFriendSchema,
 	friendIdParamSchema,
 	friendshipStatusSchema,

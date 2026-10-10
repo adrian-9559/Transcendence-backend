@@ -91,7 +91,21 @@ acepta ni borra relaciones en las que no participa. El backend opera
 con el token del propio usuario (anon key + RLS) y solo usa
 service_role para enriquecer con perfiles públicos.
 
-## 6. Troubleshooting
+## 6. Tabla `messages` y RLS
+
+`public.messages` guarda el historial del chat (`sender_id` y
+`recipient_id` FK a `auth.users(id)` con `ON DELETE CASCADE`, `body`
+de 1 a 1000 caracteres, `created_at`). Un `CHECK` impide
+auto-mensajes y un índice cubre la conversación por par ordenado
+(`least`/`greatest` + `created_at DESC`).
+
+RLS activada con dos políticas (en el DDL del registro): leer donde
+se participa (`SELECT`) y escribir solo como emisor (`INSERT` con
+`auth.uid() = sender_id`). Sin `UPDATE` ni `DELETE`: los mensajes son
+inmutables. El WebSocket y el historial operan con el token del
+propio usuario, sin service_role.
+
+## 7. Troubleshooting
 
 | Síntoma                                            | Causa                                                | Solución                                                     |
 | -------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------ |
@@ -100,7 +114,7 @@ service_role para enriquecer con perfiles públicos.
 | `POST /api/auth/login` → 401 siempre               | Usuario inexistente o contraseña mala (correcto)     | Crea el usuario en Supabase Dashboard → Authentication       |
 | `GET /rest/v1/` → 401 "Only service_role"          | La raíz PostgREST exige service_role                 | Normal: el health usa `/auth/v1/health`, válido con anon key |
 
-## 7. Schema-sync (verificación de tablas al arrancar)
+## 8. Schema-sync (verificación de tablas al arrancar)
 
 Ver **[SCHEMA-SYNC.md](SCHEMA-SYNC.md)**: flujo de verificación/creación,
 por qué conexión SQL directa, archivos, cómo añadir una tabla (3 pasos),
