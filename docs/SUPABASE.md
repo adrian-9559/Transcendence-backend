@@ -79,12 +79,12 @@ impide la auto-amistad.
 
 RLS activada con cuatro políticas (en el DDL del registro):
 
-| Política                          | Permite                                            |
-| --------------------------------- | -------------------------------------------------- |
-| `friendships_select_involved`     | Leer filas donde participa (`SELECT`)              |
-| `friendships_insert_requester`    | Crear solo como `requester_id` (`INSERT`)          |
-| `friendships_update_addressee`   | Modificar solo como `addressee_id` (`UPDATE`: aceptar) |
-| `friendships_delete_involved`    | Borrar donde participa (`DELETE`)                  |
+| Política                       | Permite                                                |
+| ------------------------------ | ------------------------------------------------------ |
+| `friendships_select_involved`  | Leer filas donde participa (`SELECT`)                  |
+| `friendships_insert_requester` | Crear solo como `requester_id` (`INSERT`)              |
+| `friendships_update_addressee` | Modificar solo como `addressee_id` (`UPDATE`: aceptar) |
+| `friendships_delete_involved`  | Borrar donde participa (`DELETE`)                      |
 
 Sin política de borrado ajeno ni de escritura cruzada: nadie lee,
 acepta ni borra relaciones en las que no participa. El backend opera

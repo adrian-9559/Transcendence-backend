@@ -33,11 +33,11 @@ usa el paquete `postgres` contra el pooler Supavisor (puerto 6543) con
 
 ## 3. Archivos
 
-| Archivo                          | Rol                                                          |
-| -------------------------------- | ------------------------------------------------------------ |
+| Archivo                          | Rol                                                                                   |
+| -------------------------------- | ------------------------------------------------------------------------------------- |
 | `src/database/table.registry.ts` | Fuente de verdad: `TABLES: TableDefinition[]` (`profiles`, `friendships`, `messages`) |
-| `src/database/schema-sync.ts`    | Lógica de verificación/creación + reporte                    |
-| `src/main.ts`                    | Invoca `syncSchema()` antes del `listen` y loguea el reporte |
+| `src/database/schema-sync.ts`    | Lógica de verificación/creación + reporte                                             |
+| `src/main.ts`                    | Invoca `syncSchema()` antes del `listen` y loguea el reporte                          |
 
 ## 4. Añadir una tabla (3 pasos)
 
@@ -59,7 +59,8 @@ Convención obligatoria: nombre `snake_case` + `CREATE TABLE IF NOT EXISTS`
 El `ddl` puede llevar varias sentencias separadas por `;` (tabla +
 índices + políticas RLS, como hace `profiles`): el sync las ejecuta una
 a una. Cada sentencia debe ser idempotente por sí misma (`IF NOT EXISTS`
-o `DROP ... IF EXISTS`).
+o `DROP ... IF EXISTS`). Qué tablas hay y con qué RLS, en
+[SUPABASE.md](SUPABASE.md) §§4–6.
 
 2. `table.registry.spec.ts` impone la convención automáticamente:
    si tu DDL la incumple, el test falla.
@@ -96,6 +97,7 @@ Probado contra el proyecto real `trascendence`:
   sin tablas (no conecta), tabla existe, falta sin flag (warning),
   falta con flag (crea), fallo de conexión (propaga, fail-fast).
 - Sin red en unitarios; el live solo se prueba manualmente como en §6.
+  Plantillas y convenciones de test en [TESTS.md](TESTS.md).
 
 ## 8. Troubleshooting
 

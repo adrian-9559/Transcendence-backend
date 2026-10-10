@@ -2,7 +2,8 @@
 
 Todo el código del backend de Transcendence vive aquí: API, lógica del juego
 en tiempo real, chat y autenticación. Stack: **Express 5 + TypeScript +
-Supabase** (Postgres gestionado).
+Supabase** (Postgres gestionado). Qué es cada pieza y cómo se usa aquí:
+**[TECNOLOGIAS.md](TECNOLOGIAS.md)**.
 
 Este repo es un **submódulo** del padre `Transcendence`: GitHub lo versiona
 por separado y el padre solo guarda un puntero a su commit.
@@ -22,7 +23,7 @@ docs propias del backend.
 | `main`          | Código estable. El padre solo apunta a commits de aquí                      | — (destino final) | Sí, solo vía PR desde `develop` |
 | `develop`       | Integración: aquí se juntan los apartados antes de liberar                  | `main`            | Sí, solo vía PR                 |
 | `test`          | Infraestructura de tests: config de Jest, `supertest`, `pg-mem`, tests base | `develop`         | No (PR recomendado)             |
-| `autenticacion` | Login con Supabase Auth, refresh, 2FA **con sus tests**                      | `develop`         | No (PR recomendado)             |
+| `autenticacion` | Login con Supabase Auth, refresh, 2FA **con sus tests**                     | `develop`         | No (PR recomendado)             |
 | `schema-sync`   | Verificación y creación de tablas al arrancar                               | `develop`         | No (PR recomendado)             |
 
 Convención para futuros apartados: una rama por tema con nombre en
@@ -72,25 +73,28 @@ npm run start:dev      # arranca en modo watch en http://localhost:3000
 curl http://localhost:3000/health   # debe devolver {"status":"ok",...}
 ```
 
-| Variable                    | Obligatoria | Qué es y de dónde sale                                                                  |
-| --------------------------- | ----------- | --------------------------------------------------------------------------------------- |
-| `SUPABASE_URL`              | Sí          | URL del proyecto (`https://<ref>.supabase.co`). Dashboard → Project Settings → Data API |
-| `SUPABASE_ANON_KEY`         | Sí          | Clave pública anon (respeta RLS). Dashboard → API Keys                                  |
+| Variable                    | Obligatoria  | Qué es y de dónde sale                                                                                             |
+| --------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `SUPABASE_URL`              | Sí           | URL del proyecto (`https://<ref>.supabase.co`). Dashboard → Project Settings → Data API                            |
+| `SUPABASE_ANON_KEY`         | Sí           | Clave pública anon (respeta RLS). Dashboard → API Keys                                                             |
 | `SUPABASE_SERVICE_ROLE_KEY` | Solo borrado | Solo servidor (bypass RLS + Admin API). Sin ella, `DELETE /api/auth/account` responde 500. Jamás sale del servidor |
-| `PORT`                      | No (3000)   | Puerto local                                                                            |
-| `TEST_USER_EMAIL`           | No          | Solo tests: email de un usuario de prueba para el e2e de login                        |
-| `TEST_USER_PASSWORD`        | No          | Solo tests: contraseña de ese usuario (nunca se commitea)                              |
+| `PORT`                      | No (3000)    | Puerto local                                                                                                       |
+| `TEST_USER_EMAIL`           | No           | Solo tests: email de un usuario de prueba para el e2e de login                                                     |
+| `TEST_USER_PASSWORD`        | No           | Solo tests: contraseña de ese usuario (nunca se commitea)                                                          |
 
 `src/config/env.validation.ts` valida todo al arrancar (fail-fast):
 sin URL o key válidas la app no arranca. Para rotar una key: genera la
 nueva en Dashboard → actualiza tu `.env` → avisa al equipo. Las keys
 nunca van en código, PRs ni capturas.
 
-| Script                                 | Uso                       |
-| -------------------------------------- | ------------------------- |
+| Script                                 | Uso                                  |
+| -------------------------------------- | ------------------------------------ |
 | `npm run start:dev`                    | Desarrollo con recarga (`tsx watch`) |
-| `npm run build` + `npm run start:prod` | Compilar con `tsc` y servir `dist/` |
-| `npm test` / `test:e2e` / `test:cov`   | Tests (ver §6)            |
+| `npm run build` + `npm run start:prod` | Compilar con `tsc` y servir `dist/`  |
+| `npm test` / `test:e2e` / `test:cov`   | Tests (ver §6)                       |
+
+Despliegue en Render (servicio, variables, verificación y límites del
+plan gratuito): **[DEPLOY.md](DEPLOY.md)**.
 
 El contrato HTTP (envoltura `{ success, data, error }`, rutas y códigos
 de error) está en **[API.md](API.md)**. Detalle a fondo de la base de

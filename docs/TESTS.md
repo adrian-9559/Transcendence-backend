@@ -24,8 +24,8 @@ npx jest -t "ping"  # solo tests cuyo nombre coincida
 
 No llames a `request(app)` a pelo: su `res.body` es `any` y eslint lo
 marca. Usa el cliente de `src/testing/api.client.ts`, que devuelve la
-envoltura tipada y te da `data()` y `apiError()` para leer cada mitad
-sin castear.
+envoltura tipada (`{ success, data, error }`, ver [API.md](API.md) §2)
+y te da `data()` y `apiError()` para leer cada mitad sin castear.
 
 ```ts
 import { createApp } from '../app';
@@ -39,11 +39,15 @@ it('200 con la sesión', async () => {
 		.send({ email: 'ada@example.com', password: 'secreto' });
 
 	expect(res.status).toBe(200);
-	expect(data<LoginResponse>(res).session.accessToken).toEqual(expect.any(String));
+	expect(data<LoginResponse>(res).session.accessToken).toEqual(
+		expect.any(String),
+	);
 });
 
 it('401 genérico sin filtrar si el email existe', async () => {
-	const res = await client.post('/api/auth/login').send({ email, password: 'mala' });
+	const res = await client
+		.post('/api/auth/login')
+		.send({ email, password: 'mala' });
 
 	expect(res.status).toBe(401);
 	expect(apiError(res)).toEqual({
@@ -149,7 +153,8 @@ describeIf('Auth (e2e)', () => {
 ```
 
 Para activarlo en local, crea un usuario en Supabase Dashboard →
-Authentication y pon en tu `.env`:
+Authentication y pon en tu `.env` (variables documentadas en
+[USO.md](USO.md) §5):
 
 ```
 TEST_USER_EMAIL=ada@example.com
@@ -164,4 +169,5 @@ Nunca commitees esas credenciales.
 2. `npm run lint` sin errores.
 3. `npm run test:cov` en verde (≥80%).
 4. `npm run test:e2e` en verde.
-5. Toda rama de apartado mergea a `develop` solo con el punto 3 en verde.
+5. Toda rama de apartado mergea a `develop` solo con el punto 3 en verde
+   (flujo de ramas y PRs en [USO.md](USO.md) §§2–3).

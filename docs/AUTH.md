@@ -31,6 +31,9 @@ toda petición privada  →  Authorization: Bearer <accessToken>
 logout  →  el servidor revoca la sesión + tú borras los tokens
 ```
 
+Índice rápido de todas las rutas en una página:
+[Routes-API.md](Routes-API.md).
+
 ---
 
 ## 2. Registro — `POST /api/auth/register`
@@ -398,7 +401,8 @@ ws.onmessage = (event) => {
 
 ⚠️ **Coordinación CORS**: en producción solo responde a los orígenes de
 `CORS_ORIGIN`. Cuando el frontend tenga dominio definitivo, avisa para
-fijarlo en Render; hasta entonces, todo origen ajeno recibe 401 de CORS
+fijarlo en Render (variables en [DEPLOY.md](DEPLOY.md) §2); hasta
+entonces, todo origen ajeno recibe 401 de CORS
 sin llegar a la API.
 
 ---
@@ -407,7 +411,8 @@ sin llegar a la API.
 
 - La autenticación la provee Supabase Auth; este backend es un proxy con
   validación, modelos propios y mensajes unificados. El frontend **nunca**
-  habla con Supabase directamente: no necesita su URL ni su anon key.
+  habla con Supabase directamente: no necesita su URL ni su anon key
+  (conexión y política de keys en [SUPABASE.md](SUPABASE.md) §§1–3).
 - La **confirmación por email está desactivada**: el registro devuelve
   sesión inmediata. Si se activa, el registro pasará a devolver
   `session: null` + `emailConfirmationRequired: true` (ya contemplado

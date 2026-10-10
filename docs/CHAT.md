@@ -80,6 +80,7 @@ navegador ──HTTP upgrade /api/chat──▶ Express + ws (mismo :3000)
 ```ts
 const WS_URL = 'wss://transcendence-backend-6pzf.onrender.com/api/chat';
 // En local: 'ws://localhost:3000/api/chat'
+// El accessToken sale del login o del registro ([AUTH.md](AUTH.md) §§2–3).
 
 const ws = new WebSocket(WS_URL);
 
@@ -206,7 +207,7 @@ const older = await fetch(
 - **Plan gratuito de Render**: apaga a los 15 min sin tráfico y la
   primera petición/socket tarda ~1 min. Prevé estado de carga y
   reconexión (§4). Para juego + chat en tiempo real hará falta plan
-  de pago.
+  de pago (límites completos en [DEPLOY.md](DEPLOY.md) §4).
 - **750 h/mes** por workspace; sin shell SSH; 512 MB de RAM.
 - Los mensajes viven en Postgres (no en memoria): sobreviven a
   reinicios y despliegues. Al borrar una cuenta, sus mensajes caen en

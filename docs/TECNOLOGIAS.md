@@ -1,0 +1,194 @@
+# TECNOLOGÍAS — stack del backend y cómo se usa cada pieza
+
+Mapa de todo lo que corre en este backend: qué es cada tecnología,
+para qué la usamos aquí y dónde vive en el código. Las versiones son
+las instaladas (`package.json` + `package-lock.json`); si actualizas
+una, actualiza también su fila.
+
+## 1. Mapa rápido
+
+| Capa            | Tecnología             | Versión  | Para qué aquí                                        |
+| --------------- | ---------------------- | -------- | ---------------------------------------------------- |
+| Runtime         | Node.js                | 24.x     | Ejecutar el servidor (`engines`)                     |
+| Lenguaje        | TypeScript             | 5.9      | Todo el código (`strictNullChecks`)                  |
+| Framework HTTP  | Express                | 5.2      | Rutas REST, middlewares, errores                     |
+| Tiempo real     | ws                     | 8.22     | Chat 1:1 por WebSocket (§5)                          |
+| Base de datos   | Supabase (Postgres 17) | —        | Tablas `profiles`, `friendships`, `messages` + Auth  |
+| Cliente BD/Auth | @supabase/supabase-js  | 2.117    | Queries con RLS y Supabase Auth                      |
+| SQL directo     | postgres (porsager)    | 3.4      | Solo `schema-sync` (DDL al arrancar)                 |
+| Validación      | Zod                    | 4.6      | Bodies, queries, env vars y modelos                  |
+| Seguridad HTTP  | helmet + cors          | 8.3/2.8  | Cabeceras y orígenes permitidos                      |
+| Configuración   | dotenv                 | 18.0     | Cargar `.env` en local                               |
+| Tests           | Jest + ts-jest         | 30.5     | Unitarios (`*.spec.ts`, umbral 80%)                  |
+| Tests HTTP/WS   | supertest + `ws`       | 7.3/8.22 | e2e contra la app y sockets reales                   |
+| Calidad         | ESLint + Prettier      | 9.39/3.9 | Lint tipado y formato (tabs)                         |
+| Despliegue      | Render (plan free)     | —        | Servicio `transcendence-backend`, región `frankfurt` |
+
+## 2. Node.js + TypeScript
+
+El servidor corre en **Node.js 24** (`"engines": { "node": "24.x" }`
+en `package.json`: Render instala esa versión). El código es
+**TypeScript** con `strictNullChecks` y `target ES2023`, compilado con
+`tsc` a `dist/` (`npm run build`, lo que ejecuta Render).
+
+- En desarrollo se usa `tsx` (`npm run start:dev`): ejecuta el
+  TypeScript directo con recarga, sin compilar.
+- `nodenext` en `module`/`moduleResolution`: los imports relativos
+  llevan extensión (`.js`) aunque el fichero sea `.ts`.
+- Punto de entrada: `src/main.ts` (valida env → `syncSchema()` →
+  `createApp()` → `listen` + gateway del chat).
+
+## 3. Express 5
+
+Framework HTTP minimalista: enruta peticiones a funciones y encadena
+middlewares. Aquí vive en `src/app.ts` (`createApp()`) y `src/routes.ts`.
+
+- **Middlewares globales, en orden**: `helmet()` (cabeceras de
+  seguridad) → `cors()` (orígenes de `CORS_ORIGIN`) → `express.json()`
+  (body JSON, límite 100 KB).
+- **Rutas por dominio** (`src/<dominio>/<dominio>.routes.ts`),
+  montadas en `src/routes.ts` bajo `/api`. Solo `/` y `/health`
+  cuelgan fuera.
+- **Validación con Zod** (`parseOrThrow`): el body/query se valida
+  contra un esquema y lo que sale es ya el tipo (`z.infer`), así que
+  tipo y validación no pueden desincronizarse.
+- **Errores unificados**: todo fallo acaba en `ApiError` y el
+  `errorHandler` lo traduce al sobre `{ success, data, error }` con
+  su `code` estable ([API.md](API.md) §2).
+- **Auth por Bearer**: `requireAuth()` valida el token contra
+  Supabase Auth y deja el usuario en `res.locals`; `parseBearerToken()`
+  solo extrae el token cuando es el propio proveedor quien valida
+  (logout, settings, friends, chat).
+
+## 4. Supabase: Postgres + Auth + RLS
+
+Supabase es Postgres gestionado con Auth incorporada (proyecto
+`trascendence`, región `eu-west-1`). Detalle en [SUPABASE.md](SUPABASE.md).
+
+- **Tablas propias** (`public.profiles`, `public.friendships`,
+  `public.messages`): definidas como DDL idempotente en
+  `src/database/table.registry.ts` y creadas/verificadas al arrancar
+  por `schema-sync` (ver §6).
+- **Auth**: registro, login, sesiones y borrado van contra Supabase
+  Auth; el backend es un proxy con validación y modelos propios. El
+  frontend **nunca** habla con Supabase directamente (manual de uso
+  en [AUTH.md](AUTH.md)).
+- **RLS (Row Level Security)**: cada tabla trae sus políticas desde el
+  primer día — cada usuario solo lee/escribe sus filas
+  (`auth.uid() = …`). Por eso el backend consulta siempre con el
+  token del propio usuario (anon key + RLS), no con privilegios.
+- **Keys**: la `anon` respeta RLS y vale en cliente y servidor; la
+  `service_role` hace bypass y vive **solo** en el servidor para la
+  Admin API (detalle de perfiles al listar amigos, borrado de cuenta).
+  Jamás sale en una respuesta ni va al repo (`.env` ignorado).
+
+## 5. WebSockets (chat en tiempo real)
+
+### 5.1. Qué son
+
+HTTP es **petición-respuesta**: el cliente pregunta, el servidor
+contesta y la conexión se cierra. Para un chat eso obligaría a
+preguntar "¿hay algo nuevo?" cada segundo (_polling_): lento y
+derrochador.
+
+Un **WebSocket** es un **canal bidireccional y persistente** sobre la
+misma conexión TCP:
+
+1. El cliente pide un _upgrade_ (`GET /api/chat` con cabecera
+   `Upgrade: websocket`).
+2. El servidor acepta con `101 Switching Protocols` y, desde ahí,
+   **ambos lados envían frames cuando quieren**, sin nuevas
+   peticiones. Ideal para "el amigo me escribe y me llega al
+   instante".
+3. Cada lado puede cerrar cuando quiera (códigos como `1001` al
+   apagar, o `4401` personalizado si no te autenticas).
+
+El protocolo lo define [RFC 6455](https://datatracker.ietf.org/doc/html/rfc6455):
+handshake HTTP, después frames binarios o de texto, más **ping/pong**
+de control para detectar conexiones muertas.
+
+### 5.2. Cómo lo usamos aquí (`ws` 8.22)
+
+La librería `ws` es el servidor/cliente WebSocket de referencia en
+Node: sin magia, solo sockets y eventos. Nuestro gateway vive en
+`src/chat/chat.gateway.ts`:
+
+- **Mismo servidor y puerto** que la API: `new WebSocketServer({
+server, path: '/api/chat' })` atiende solo upgrades a esa ruta
+  (enganchado en `src/main.ts`, cerrado en `SIGTERM`/`SIGINT`).
+- **El token no va en la URL** (acabaría en logs): el cliente conecta
+  anónimo y el **primer frame debe ser**
+  `{ "type": "auth", "token": "…" }`. Sin auth en 5 s, o con token
+  inválido → frame `{ type: "error", code: "UNAUTHORIZED" }` y cierre
+  `4401`.
+- **Frames de la app** (validados con Zod, objeto estricto):
+  el cliente envía `{ type: "send", to: "<uuid>", body: "1–1000" }`;
+  el servidor responde `{ type: "sent", … }` al emisor y
+  `{ type: "message", id, from, body, at }` al destinatario si está
+  conectado. Cualquier error es `{ type: "error", code }`
+  (`BAD_FRAME`, `NOT_FRIENDS`, `INTERNAL_ERROR`) **sin tumbar** la
+  conexión: solo el auth fallido la cierra.
+- **Solo entre amigos aceptados**: cada `send` comprueba la fila en
+  `friendships` antes de guardar. Sin amistad → error y nada se
+  persiste.
+- **Entrega en memoria** (`ConnectionRegistry`: `Map<userId,
+Set<socket>>`). Vale con una sola instancia (nuestro caso en
+  Render); si algún día hay varias, ese registro se sustituye por
+  Redis pub/sub sin tocar el protocolo.
+- **Heartbeat cada 30 s** (ping/pong): Render corta conexiones
+  ociosas, y los sockets muertos se terminan. El frontend debe
+  reconectar con backoff (ver [CHAT.md](CHAT.md)).
+- **Offline = guardado, no perdido**: si el destinatario no está
+  conectado, el mensaje queda en `messages` y se lee con
+  `GET /api/chat/:userId/messages` (cursor `before` + `limit`).
+
+## 6. SQL directo solo para el schema (`postgres` 3.4 + `pg-mem`)
+
+`supabase-js` no ejecuta DDL, así que la herramienta `schema-sync`
+usa el driver **`postgres`** (porsager) con conexión directa al
+pooler (`SUPABASE_DB_URL`, `prepare: false` obligatorio con
+Supavisor en modo transacción):
+
+- Al arrancar verifica que existen las tablas del registro y, solo
+  con `DB_SYNC=true`, crea las que falten (DDL idempotente, seguro
+  ante arranques simultáneos). Sin `DB_URL` solo avisa; si la BD es
+  inalcanzable, falla el arranque a propósito (_fail-fast_).
+- En producción (Render) **no** se configura `DB_URL`: el arranque
+  solo verifica, y un parpadeo del pooler no tumba la app.
+- `pg-mem` queda reservado en devDependencies para tests futuros con
+  SQL directo. Detalle en [SCHEMA-SYNC.md](SCHEMA-SYNC.md).
+
+## 7. Zod 4
+
+Validación y tipos de una sola definición (`docs/API.md` § Modelos):
+
+- Bodies, params y queries se validan con `parseOrThrow(schema, …)`:
+  lo que sale es ya el tipo (`z.infer`), y lo que falla es 400 con
+  detalle por campo (`{ field, message }`).
+- Objetos **estrictos**: una clave de más es 400 (así un `role:
+"admin"` inyectado no cuela).
+- `src/models/*.model.ts` es la fuente de verdad del contrato; los
+  enums (temas, formas de avatar, estados) son gemelos de los `CHECK`
+  de la BD y de las listas del frontend.
+
+## 8. Tests y calidad
+
+- **Jest 30 + ts-jest**: `*.spec.ts` junto al código; umbral de
+  cobertura **80%** bloqueante (`npm run test:cov`).
+- **`supertest`**: e2e HTTP contra la app en memoria; lo que necesita
+  Supabase real se salta sin credenciales (`describe.skip`) para no
+  acoplar el CI a la nube.
+- **`ws` como cliente en tests**: el gateway se prueba con sockets
+  reales contra servidor efímero (puerto 0): entrega, errores,
+  timeout de auth, heartbeat y cierre.
+- **ESLint 9 tipado + Prettier** (tabs, comillas simples): `npm run
+lint` debe pasar antes de cada push. Detalle en [TESTS.md](TESTS.md).
+
+## 9. Despliegue (Render)
+
+Servicio `transcendence-backend` en región `frankfurt` (gratis y
+cerca de Supabase), plan free (0,1 CPU / 512 MB), definido como
+código en `render.yaml` (Blueprint): `npm ci && npm run build` →
+`node dist/main.js`, health check en `/health`. Cada push a `main`
+redespliega solo. Secretos como variables del dashboard, nunca en el
+repo. Detalle y límites del plan gratuito en [DEPLOY.md](DEPLOY.md).

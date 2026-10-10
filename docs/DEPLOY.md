@@ -14,15 +14,15 @@ la configuración ya puesta. Solo pide los valores de `SUPABASE_URL`,
 Opción B (manual): Dashboard → New → Web Service → repo
 `Transcendence-backend`, rama `main`, con estos valores:
 
-| Ajuste          | Valor                          |
-| --------------- | ------------------------------ |
-| Language        | `Node`                         |
-| Region          | `Frankfurt` (gratis y cerca de Supabase `eu-west-1`) |
-| Branch          | `main`                         |
-| Build Command   | `npm ci && npm run build`      |
-| Start Command   | `node dist/main.js`            |
-| Plan            | `Free` (0,1 CPU / 512 MB)      |
-| Health Check Path | `/health`                    |
+| Ajuste            | Valor                                                |
+| ----------------- | ---------------------------------------------------- |
+| Language          | `Node`                                               |
+| Region            | `Frankfurt` (gratis y cerca de Supabase `eu-west-1`) |
+| Branch            | `main`                                               |
+| Build Command     | `npm ci && npm run build`                            |
+| Start Command     | `node dist/main.js`                                  |
+| Plan              | `Free` (0,1 CPU / 512 MB)                            |
+| Health Check Path | `/health`                                            |
 
 La versión de Node sale de `engines` en `package.json` (`24.x` con
 cota superior: Render avisa que un rango sin cota como `>=20`
@@ -30,28 +30,31 @@ resuelve al último major y puede romper el build).
 
 ## 2. Variables
 
-**Poner** en el dashboard (Environment → Secrets donde aplique):
+**Poner** en el dashboard (Environment → Secrets donde aplique).
+Detalle de cada variable en [USO.md](USO.md) §5 y política de keys en
+[SUPABASE.md](SUPABASE.md) §3:
 
-| Variable                    | Valor                                              |
-| --------------------------- | -------------------------------------------------- |
-| `SUPABASE_URL`              | URL del proyecto Supabase                          |
-| `SUPABASE_ANON_KEY`         | Anon key del Dashboard                             |
+| Variable                    | Valor                                                                    |
+| --------------------------- | ------------------------------------------------------------------------ |
+| `SUPABASE_URL`              | URL del proyecto Supabase                                                |
+| `SUPABASE_ANON_KEY`         | Anon key del Dashboard                                                   |
 | `SUPABASE_SERVICE_ROLE_KEY` | Service role del Dashboard (obligatoria para `DELETE /api/auth/account`) |
-| `CORS_ORIGIN`               | Dominio del frontend en prod                       |
+| `CORS_ORIGIN`               | Dominio del frontend en prod                                             |
 
 **No poner:**
 
-| Variable          | Por qué no                                                  |
-| ----------------- | ----------------------------------------------------------- |
-| `PORT`            | Lo inyecta Render solo; la app ya lo lee                    |
-| `NODE_ENV`        | No lo necesitamos; el build usa devDeps y el runtime no     |
+| Variable          | Por qué no                                                                         |
+| ----------------- | ---------------------------------------------------------------------------------- |
+| `PORT`            | Lo inyecta Render solo; la app ya lo lee                                           |
+| `NODE_ENV`        | No lo necesitamos; el build usa devDeps y el runtime no                            |
 | `SUPABASE_DB_URL` | `syncSchema()` hace fail-fast: un parpadeo del pooler dejaría la app en crash-loop |
-| `DB_SYNC`         | Sin efecto sin `SUPABASE_DB_URL`; el schema se sincroniza desde local o CI |
-| `TEST_USER_*`     | Solo para el e2e local; el test se salta sin ellas          |
+| `DB_SYNC`         | Sin efecto sin `SUPABASE_DB_URL`; el schema se sincroniza desde local o CI         |
+| `TEST_USER_*`     | Solo para el e2e local; el test se salta sin ellas                                 |
 
-`/health` es solo liveness (200 siempre, sin dependencias). No usar
-`/health/ready` como health check: devuelve 503 si Supabase no
-contesta y el orquestador reiniciaría instancias sanas.
+`/health` es solo liveness (200 siempre, sin dependencias; ver
+[API.md](API.md) §4). No usar `/health/ready` como health check:
+devuelve 503 si Supabase no contesta y el orquestador reiniciaría
+instancias sanas.
 
 ## 3. Verificación
 
