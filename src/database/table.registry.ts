@@ -58,4 +58,21 @@ export const TABLES: TableDefinition[] = [
 		DROP POLICY IF EXISTS "friendships_delete_involved" ON friendships;
 		CREATE POLICY "friendships_delete_involved" ON friendships FOR DELETE USING (auth.uid() = requester_id OR auth.uid() = addressee_id);`,
 	},
+	{
+		name: 'messages',
+		ddl: `CREATE TABLE IF NOT EXISTS messages (
+			id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+			sender_id uuid NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
+			recipient_id uuid NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
+			body text NOT NULL CHECK (char_length(body) BETWEEN 1 AND 1000),
+			created_at timestamptz NOT NULL DEFAULT now(),
+			CHECK (sender_id <> recipient_id)
+		);
+		CREATE INDEX IF NOT EXISTS messages_conversation_idx ON messages (least(sender_id, recipient_id), greatest(sender_id, recipient_id), created_at DESC);
+		ALTER TABLE messages ENABLE ROW LEVEL SECURITY;
+		DROP POLICY IF EXISTS "messages_select_involved" ON messages;
+		CREATE POLICY "messages_select_involved" ON messages FOR SELECT USING (auth.uid() = sender_id OR auth.uid() = recipient_id);
+		DROP POLICY IF EXISTS "messages_insert_sender" ON messages;
+		CREATE POLICY "messages_insert_sender" ON messages FOR INSERT WITH CHECK (auth.uid() = sender_id);`,
+	},
 ];

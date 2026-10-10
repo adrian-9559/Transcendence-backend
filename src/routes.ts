@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { authRouter } from './auth/auth.routes';
+import { chatRouter } from './chat/chat.routes';
 import { friendsRouter } from './friends/friends.routes';
 
 /**
@@ -11,3 +12,4 @@ export const apiRouter = Router();
 
 apiRouter.use('/auth', authRouter);
 apiRouter.use('/friends', friendsRouter);
+apiRouter.use('/chat', chatRouter);
