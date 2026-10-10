@@ -10,28 +10,30 @@ Formato de todo el tráfico: **JSON UTF-8**.
 
 ## 1. Resumen
 
-| #   | Método   | Ruta                 | Auth   | Para qué sirve                              |
-| --- | -------- | -------------------- | ------ | ------------------------------------------- |
-| 1   | `GET`    | `/`                  | —      | Identidad y versión de la API               |
-| 2   | `GET`    | `/health`            | —      | Liveness: ¿sigue viva la app?               |
-| 3   | `GET`    | `/health/ready`      | —      | Readiness: ¿responde Supabase?              |
-| 4   | `POST`   | `/api/auth/register` | —      | Crear cuenta con email, contraseña y nombre |
-| 5   | `POST`   | `/api/auth/login`    | —      | Autenticar y obtener sesión                 |
-| 6   | `GET`    | `/api/auth/me`       | Bearer | Perfil del portador del token               |
-| 7   | `POST`   | `/api/auth/logout`   | Bearer | Revocar la sesión en Supabase               |
-| 8   | `DELETE` | `/api/auth/account`  | Bearer | Borrar la cuenta (irreversible)             |
-| 9   | `GET`    | `/api/auth/settings` | Bearer | Leer los ajustes guardados                  |
-| 10  | `PATCH`  | `/api/auth/settings` | Bearer | Guardar theme y/o avatar                    |
-| 11  | `GET`    | `/api/friends`                 | Bearer | Amigos, entrantes y salientes               |
-| 12  | `GET`    | `/api/friends/:userId`         | Bearer | Relación con ese usuario                    |
-| 13  | `POST`   | `/api/friends`                 | Bearer | Enviar solicitud de amistad                 |
-| 14  | `POST`   | `/api/friends/:userId/accept`  | Bearer | Aceptar solicitud entrante                  |
-| 15  | `DELETE` | `/api/friends/:userId`         | Bearer | Rechazar, cancelar o desfacer amistad       |
-| 16  | `WS`     | `/api/chat`                    | Bearer | Chat 1:1 en tiempo real (frames JSON)       |
-| 17  | `GET`    | `/api/chat/:userId/messages`   | Bearer | Historial de la conversación                |
+| #   | Método   | Ruta                          | Auth   | Para qué sirve                              |
+| --- | -------- | ----------------------------- | ------ | ------------------------------------------- |
+| 1   | `GET`    | `/`                           | —      | Identidad y versión de la API               |
+| 2   | `GET`    | `/health`                     | —      | Liveness: ¿sigue viva la app?               |
+| 3   | `GET`    | `/health/ready`               | —      | Readiness: ¿responde Supabase?              |
+| 4   | `POST`   | `/api/auth/register`          | —      | Crear cuenta con email, contraseña y nombre |
+| 5   | `POST`   | `/api/auth/login`             | —      | Autenticar y obtener sesión                 |
+| 6   | `GET`    | `/api/auth/me`                | Bearer | Perfil del portador del token               |
+| 7   | `POST`   | `/api/auth/logout`            | Bearer | Revocar la sesión en Supabase               |
+| 8   | `DELETE` | `/api/auth/account`           | Bearer | Borrar la cuenta (irreversible)             |
+| 9   | `GET`    | `/api/auth/settings`          | Bearer | Leer los ajustes guardados                  |
+| 10  | `PATCH`  | `/api/auth/settings`          | Bearer | Guardar theme y/o avatar                    |
+| 11  | `GET`    | `/api/friends`                | Bearer | Amigos, entrantes y salientes               |
+| 12  | `GET`    | `/api/friends/:userId`        | Bearer | Relación con ese usuario                    |
+| 13  | `POST`   | `/api/friends`                | Bearer | Enviar solicitud de amistad                 |
+| 14  | `POST`   | `/api/friends/:userId/accept` | Bearer | Aceptar solicitud entrante                  |
+| 15  | `DELETE` | `/api/friends/:userId`        | Bearer | Rechazar, cancelar o desfacer amistad       |
+| 16  | `WS`     | `/api/chat`                   | Bearer | Chat 1:1 en tiempo real (frames JSON)       |
+| 17  | `GET`    | `/api/chat/:userId/messages`  | Bearer | Historial de la conversación                |
 
 Lo que cuelgue de `/api` es el contrato versionado del producto. `/` y
-`/health` son operativos y quedan fuera de ese contrato.
+`/health` son operativos y quedan fuera de ese contrato. Si vienes del
+frontend y prefieres el manual de uso con ejemplos, empieza por
+[AUTH.md](AUTH.md).
 
 **Ninguna ruta acepta hoy parámetros de query ni de ruta.** Los datos de
 entrada solo entran por `body` (JSON) y por cabeceras.
@@ -70,7 +72,8 @@ Toda respuesta, éxito o error, tiene las mismas tres claves:
 
 > **Convención:** todo texto que sale del servidor va en inglés
 > (errores, validaciones y logs). Los `code` y los nombres de campo
-> **no** se traducen: son identificadores de contrato.
+> **no** se traducen: son identificadores de contrato. Cómo reacciona
+> el cliente a cada código, en [AUTH.md](AUTH.md).
 
 ### Códigos de error
 
@@ -124,9 +127,10 @@ curl https://transcendence-backend-6pzf.onrender.com/
 **Liveness.** Responde 200 en cuanto el proceso levanta. No consulta
 ninguna dependencia, así que da 200 aunque Supabase esté caído.
 
-Es la ruta que vigila el health check de la plataforma de despliegue.
-Por eso **no** debe usarse `/health/ready` para eso: si el proveedor cae,
-el orquestador reiniciaría instancias que están perfectamente sanas.
+Es la ruta que vigila el health check de la plataforma de despliegue
+([DEPLOY.md](DEPLOY.md)). Por eso **no** debe usarse `/health/ready`
+para eso: si el proveedor cae, el orquestador reiniciaría instancias
+que están perfectamente sanas.
 
 **Admite:** nada.
 
@@ -608,20 +612,30 @@ params, por convención del repo.
 
 ```json
 {
-  "success": true,
-  "data": {
-    "friends": [{ "id": "…", "email": "grace@example.com", "name": "Grace", "theme": "violet", "avatar": { "shape": "Cube", "eyes": "Slant" }, "createdAt": "…", "lastSignInAt": "…" }],
-    "incoming": [],
-    "outgoing": []
-  },
-  "error": null
+	"success": true,
+	"data": {
+		"friends": [
+			{
+				"id": "…",
+				"email": "grace@example.com",
+				"name": "Grace",
+				"theme": "violet",
+				"avatar": { "shape": "Cube", "eyes": "Slant" },
+				"createdAt": "…",
+				"lastSignInAt": "…"
+			}
+		],
+		"incoming": [],
+		"outgoing": []
+	},
+	"error": null
 }
 ```
 
 **Errores:**
 
-| Status | `code`         | Causa                              |
-| ------ | -------------- | ---------------------------------- |
+| Status | `code`         | Causa                                                   |
+| ------ | -------------- | ------------------------------------------------------- |
 | 401    | `UNAUTHORIZED` | Sin cabecera, mal esquema o token inválido (como `/me`) |
 
 ---
@@ -634,22 +648,33 @@ La relación con ese usuario, si existe.
 
 ```json
 {
-  "success": true,
-  "data": {
-    "friendship": { "status": "accepted", "createdAt": "2024-01-01T00:00:00.000Z" },
-    "friend": { "id": "…", "email": "grace@example.com", "name": "Grace", "theme": null, "avatar": null, "createdAt": "…", "lastSignInAt": null }
-  },
-  "error": null
+	"success": true,
+	"data": {
+		"friendship": {
+			"status": "accepted",
+			"createdAt": "2024-01-01T00:00:00.000Z"
+		},
+		"friend": {
+			"id": "…",
+			"email": "grace@example.com",
+			"name": "Grace",
+			"theme": null,
+			"avatar": null,
+			"createdAt": "…",
+			"lastSignInAt": null
+		}
+	},
+	"error": null
 }
 ```
 
 **Errores:**
 
-| Status | `code`         | Causa                              |
-| ------ | -------------- | ---------------------------------- |
-| 400    | `BAD_REQUEST`  | UUID inválido en `:userId`         |
+| Status | `code`         | Causa                                      |
+| ------ | -------------- | ------------------------------------------ |
+| 400    | `BAD_REQUEST`  | UUID inválido en `:userId`                 |
 | 401    | `UNAUTHORIZED` | Sin cabecera, mal esquema o token inválido |
-| 404    | `NOT_FOUND`    | Sin relación con ese usuario       |
+| 404    | `NOT_FOUND`    | Sin relación con ese usuario               |
 
 ---
 
@@ -659,9 +684,9 @@ Envía una solicitud de amistad. Body JSON estricto con el destinatario.
 
 **Admite:**
 
-| Campo      | Tipo            | Obligatorio |
-| ---------- | --------------- | ----------- |
-| `friendId` | string (UUID)   | Sí          |
+| Campo      | Tipo          | Obligatorio |
+| ---------- | ------------- | ----------- |
+| `friendId` | string (UUID) | Sí          |
 
 ```bash
 curl -X POST http://localhost:3000/api/friends \
@@ -672,10 +697,10 @@ curl -X POST http://localhost:3000/api/friends \
 
 **Devuelve:**
 
-| Caso                                    | Status | Cuerpo                                              |
-| --------------------------------------- | ------ | --------------------------------------------------- |
-| Solicitud creada                        | 201    | `{ friendship: { status: "pending", … }, friend }`  |
-| Ya existía una entrante → se acepta     | 200    | `{ friendship: { status: "accepted", … }, friend }` |
+| Caso                                | Status | Cuerpo                                              |
+| ----------------------------------- | ------ | --------------------------------------------------- |
+| Solicitud creada                    | 201    | `{ friendship: { status: "pending", … }, friend }`  |
+| Ya existía una entrante → se acepta | 200    | `{ friendship: { status: "accepted", … }, friend }` |
 
 **Errores:**
 
@@ -695,15 +720,22 @@ Acepta la solicitud **entrante** de ese usuario.
 **Devuelve** (200):
 
 ```json
-{ "success": true, "data": { "friendship": { "status": "accepted", "createdAt": "…" }, "friend": { "id": "…", "email": "…", "name": "…" } }, "error": null }
+{
+	"success": true,
+	"data": {
+		"friendship": { "status": "accepted", "createdAt": "…" },
+		"friend": { "id": "…", "email": "…", "name": "…" }
+	},
+	"error": null
+}
 ```
 
 **Errores:**
 
-| Status | `code`         | Causa                                                        |
-| ------ | -------------- | ------------------------------------------------------------ |
-| 400    | `BAD_REQUEST`  | UUID inválido en `:userId`                                   |
-| 401    | `UNAUTHORIZED` | Sin cabecera, mal esquema o token inválido                   |
+| Status | `code`         | Causa                                                                              |
+| ------ | -------------- | ---------------------------------------------------------------------------------- |
+| 400    | `BAD_REQUEST`  | UUID inválido en `:userId`                                                         |
+| 401    | `UNAUTHORIZED` | Sin cabecera, mal esquema o token inválido                                         |
 | 404    | `NOT_FOUND`    | Sin pendiente entrante (tampoco si ya son amigos o la enviaste tú: no revela nada) |
 
 ---
@@ -730,10 +762,10 @@ por cursor. Solo entre amigos aceptados; si no, 404 sin revelar nada.
 
 **Admite — query opcional:**
 
-| Parámetro | Tipo                       | Defecto      |
-| --------- | -------------------------- | ------------ |
-| `before`  | string (ISO 8601)          | Ahora mismo  |
-| `limit`   | entero 1–100               | 50           |
+| Parámetro | Tipo              | Defecto     |
+| --------- | ----------------- | ----------- |
+| `before`  | string (ISO 8601) | Ahora mismo |
+| `limit`   | entero 1–100      | 50          |
 
 ```bash
 curl "http://localhost:3000/api/chat/22222222-2222-4222-8222-222222222222/messages?limit=20" \
@@ -744,13 +776,19 @@ curl "http://localhost:3000/api/chat/22222222-2222-4222-8222-222222222222/messag
 
 ```json
 {
-  "success": true,
-  "data": {
-    "messages": [
-      { "id": "…", "from": "11111111-…", "to": "22222222-…", "body": "hola", "at": "2024-01-01T00:00:00.000Z" }
-    ]
-  },
-  "error": null
+	"success": true,
+	"data": {
+		"messages": [
+			{
+				"id": "…",
+				"from": "11111111-…",
+				"to": "22222222-…",
+				"body": "hola",
+				"at": "2024-01-01T00:00:00.000Z"
+			}
+		]
+	},
+	"error": null
 }
 ```
 
@@ -767,25 +805,27 @@ aparte). El token **no** va en la URL: el cliente conecta anónimo y el
 primer frame debe ser el `auth` (si no llega en 5 s, cierre `4401`).
 
 ```ts
-const ws = new WebSocket('wss://transcendence-backend-6pzf.onrender.com/api/chat');
+const ws = new WebSocket(
+	'wss://transcendence-backend-6pzf.onrender.com/api/chat',
+);
 ws.send(JSON.stringify({ type: 'auth', token: accessToken }));
 ws.send(JSON.stringify({ type: 'send', to: friendId, body: 'hola' }));
 ```
 
 **Frames cliente → servidor:**
 
-| Frame   | Forma                                              |
-| ------- | -------------------------------------------------- |
-| `auth`  | `{ type: "auth", token }` — primero y obligatorio  |
-| `send`  | `{ type: "send", to: "<uuid>", body: "1–1000 chars" }` |
+| Frame  | Forma                                                  |
+| ------ | ------------------------------------------------------ |
+| `auth` | `{ type: "auth", token }` — primero y obligatorio      |
+| `send` | `{ type: "send", to: "<uuid>", body: "1–1000 chars" }` |
 
 **Frames servidor → cliente:**
 
-| Frame     | Forma                                                        |
-| --------- | ------------------------------------------------------------ |
-| `sent`    | `{ type: "sent", to, id, at }` — confirmación al emisor      |
-| `message` | `{ type: "message", id, from, body, at }` — entrante        |
-| `error`   | `{ type: "error", code }` — la conexión **sigue abierta**   |
+| Frame     | Forma                                                     |
+| --------- | --------------------------------------------------------- |
+| `sent`    | `{ type: "sent", to, id, at }` — confirmación al emisor   |
+| `message` | `{ type: "message", id, from, body, at }` — entrante      |
+| `error`   | `{ type: "error", code }` — la conexión **sigue abierta** |
 
 Códigos de `error`: `BAD_FRAME` (JSON roto o forma inválida),
 `UNAUTHORIZED` (token malo), `NOT_FRIENDS` (sin amistad aceptada),
@@ -862,14 +902,14 @@ Viven en `src/models/` y son la fuente de verdad del contrato. Cada uno
 es un esquema Zod que valida y genera su tipo a la vez (`z.infer`), así
 que tipo y validación no pueden desincronizarse.
 
-| Archivo             | Qué define                                                                                |
-| ------------------- | ----------------------------------------------------------------------------------------- |
-| `user.model.ts`     | `userSchema` / `User` — perfil público                                                    |
-| `session.model.ts`  | `sessionSchema` / `Session` — tokens y caducidad                                          |
-| `auth.model.ts`     | login, register y logout: esquemas de entrada, tipos y respuestas                         |
+| Archivo               | Qué define                                                                                                                     |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `user.model.ts`       | `userSchema` / `User` — perfil público                                                                                         |
+| `session.model.ts`    | `sessionSchema` / `Session` — tokens y caducidad                                                                               |
+| `auth.model.ts`       | login, register y logout: esquemas de entrada, tipos y respuestas                                                              |
 | `friendship.model.ts` | `addFriendSchema`, `friendIdParamSchema`, `friendshipStatusSchema` / `Friendship`, `FriendsListResponse`, `FriendshipResponse` |
-| `chat.model.ts` | frames `auth`/`send`, `chatHistoryQuerySchema` / `ChatMessage`, `ChatHistoryResponse` |                         |
-| `settings.model.ts` | `themeSchema`, `avatarSchema`, `updateSettingsSchema` / `Theme`, `Avatar`, `UserSettings` |
+| `chat.model.ts`       | frames `auth`/`send`, `chatHistoryQuerySchema` / `ChatMessage`, `ChatHistoryResponse`                                          |     |
+| `settings.model.ts`   | `themeSchema`, `avatarSchema`, `updateSettingsSchema` / `Theme`, `Avatar`, `UserSettings`                                      |
 
 El `User` incluye `name` (string o null, en `user_metadata`) más
 `theme` y `avatar` (en la tabla `profiles`; nulos si la cuenta aún no
@@ -894,5 +934,5 @@ Para añadir un campo al perfil se toca el modelo, no la ruta.
 4. **Montaje** del router en `src/routes.ts` bajo `/api`.
 5. **Tests** en `<dominio>.routes.spec.ts` con el cliente de
    `src/testing/api.client.ts`, mockeando
-   `src/supabase/supabase.client` para no salir a la red. Luego actualiza
-   el §1 de este documento.
+   `src/supabase/supabase.client` para no salir a la red (plantillas en
+   [TESTS.md](TESTS.md)). Luego actualiza el §1 de este documento.

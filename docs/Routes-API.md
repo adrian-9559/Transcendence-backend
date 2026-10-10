@@ -7,25 +7,25 @@ para la guía de integración del frontend, ver [AUTH.md](AUTH.md).
 Base local: `http://localhost:3000` · Producción:
 <https://transcendence-backend-6pzf.onrender.com>
 
-| #   | Método   | Ruta                 | Auth   | Descripción                     |
-| --- | -------- | -------------------- | ------ | ------------------------------- |
-| 1   | `GET`    | `/`                  | —      | Identidad y versión de la API   |
-| 2   | `GET`    | `/health`            | —      | Liveness: la app está viva      |
-| 3   | `GET`    | `/health/ready`      | —      | Readiness: ¿responde Supabase?  |
-| 4   | `POST`   | `/api/auth/register` | —      | Crear cuenta                    |
-| 5   | `POST`   | `/api/auth/login`    | —      | Autenticar y obtener sesión     |
-| 6   | `GET`  | `/api/auth/me`       | Bearer | Perfil del portador del token  |
-| 7   | `POST` | `/api/auth/logout`   | Bearer | Revocar la sesión              |
-| 8   | `DELETE` | `/api/auth/account`  | Bearer | Borrar la cuenta (irreversible) |
-| 9   | `GET`  | `/api/auth/settings` | Bearer | Leer los ajustes guardados     |
-| 10  | `PATCH` | `/api/auth/settings` | Bearer | Guardar theme y/o avatar       |
-| 11  | `GET`  | `/api/friends`       | Bearer | Amigos, entrantes y salientes  |
-| 12  | `GET`  | `/api/friends/:userId` | Bearer | Relación con ese usuario     |
-| 13  | `POST` | `/api/friends`       | Bearer | Enviar solicitud de amistad    |
-| 14  | `POST` | `/api/friends/:userId/accept` | Bearer | Aceptar solicitud entrante |
-| 15  | `DELETE` | `/api/friends/:userId` | Bearer | Rechazar, cancelar o desfacer |
-| 16  | `GET`  | `/api/chat/:userId/messages` | Bearer | Historial de la conversación |
-| 17  | `WS`   | `/api/chat` | Bearer | Chat 1:1 en tiempo real      |
+| #   | Método   | Ruta                          | Auth   | Descripción                     |
+| --- | -------- | ----------------------------- | ------ | ------------------------------- |
+| 1   | `GET`    | `/`                           | —      | Identidad y versión de la API   |
+| 2   | `GET`    | `/health`                     | —      | Liveness: la app está viva      |
+| 3   | `GET`    | `/health/ready`               | —      | Readiness: ¿responde Supabase?  |
+| 4   | `POST`   | `/api/auth/register`          | —      | Crear cuenta                    |
+| 5   | `POST`   | `/api/auth/login`             | —      | Autenticar y obtener sesión     |
+| 6   | `GET`    | `/api/auth/me`                | Bearer | Perfil del portador del token   |
+| 7   | `POST`   | `/api/auth/logout`            | Bearer | Revocar la sesión               |
+| 8   | `DELETE` | `/api/auth/account`           | Bearer | Borrar la cuenta (irreversible) |
+| 9   | `GET`    | `/api/auth/settings`          | Bearer | Leer los ajustes guardados      |
+| 10  | `PATCH`  | `/api/auth/settings`          | Bearer | Guardar theme y/o avatar        |
+| 11  | `GET`    | `/api/friends`                | Bearer | Amigos, entrantes y salientes   |
+| 12  | `GET`    | `/api/friends/:userId`        | Bearer | Relación con ese usuario        |
+| 13  | `POST`   | `/api/friends`                | Bearer | Enviar solicitud de amistad     |
+| 14  | `POST`   | `/api/friends/:userId/accept` | Bearer | Aceptar solicitud entrante      |
+| 15  | `DELETE` | `/api/friends/:userId`        | Bearer | Rechazar, cancelar o desfacer   |
+| 16  | `GET`    | `/api/chat/:userId/messages`  | Bearer | Historial de la conversación    |
+| 17  | `WS`     | `/api/chat`                   | Bearer | Chat 1:1 en tiempo real         |
 
 ---
 
