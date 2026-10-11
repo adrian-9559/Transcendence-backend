@@ -7,25 +7,27 @@ para la guía de integración del frontend, ver [AUTH.md](AUTH.md).
 Base local: `http://localhost:3000` · Producción:
 <https://transcendence-backend-6pzf.onrender.com>
 
-| #   | Método   | Ruta                          | Auth   | Descripción                     |
-| --- | -------- | ----------------------------- | ------ | ------------------------------- |
-| 1   | `GET`    | `/`                           | —      | Identidad y versión de la API   |
-| 2   | `GET`    | `/health`                     | —      | Liveness: la app está viva      |
-| 3   | `GET`    | `/health/ready`               | —      | Readiness: ¿responde Supabase?  |
-| 4   | `POST`   | `/api/auth/register`          | —      | Crear cuenta                    |
-| 5   | `POST`   | `/api/auth/login`             | —      | Autenticar y obtener sesión     |
-| 6   | `GET`    | `/api/auth/me`                | Bearer | Perfil del portador del token   |
-| 7   | `POST`   | `/api/auth/logout`            | Bearer | Revocar la sesión               |
-| 8   | `DELETE` | `/api/auth/account`           | Bearer | Borrar la cuenta (irreversible) |
-| 9   | `GET`    | `/api/auth/settings`          | Bearer | Leer los ajustes guardados      |
-| 10  | `PATCH`  | `/api/auth/settings`          | Bearer | Guardar theme y/o avatar        |
-| 11  | `GET`    | `/api/friends`                | Bearer | Amigos, entrantes y salientes   |
-| 12  | `GET`    | `/api/friends/:userId`        | Bearer | Relación con ese usuario        |
-| 13  | `POST`   | `/api/friends`                | Bearer | Enviar solicitud de amistad     |
-| 14  | `POST`   | `/api/friends/:userId/accept` | Bearer | Aceptar solicitud entrante      |
-| 15  | `DELETE` | `/api/friends/:userId`        | Bearer | Rechazar, cancelar o desfacer   |
-| 16  | `GET`    | `/api/chat/:userId/messages`  | Bearer | Historial de la conversación    |
-| 17  | `WS`     | `/api/chat`                   | Bearer | Chat 1:1 en tiempo real         |
+| #   | Método   | Ruta                          | Auth   | Descripción                          |
+| --- | -------- | ----------------------------- | ------ | ------------------------------------ |
+| 1   | `GET`    | `/`                           | —      | Identidad y versión de la API        |
+| 2   | `GET`    | `/health`                     | —      | Liveness: la app está viva           |
+| 3   | `GET`    | `/health/ready`               | —      | Readiness: ¿responde Supabase?       |
+| 4   | `POST`   | `/api/auth/register`          | —      | Crear cuenta                         |
+| 5   | `POST`   | `/api/auth/login`             | —      | Autenticar y obtener sesión          |
+| 6   | `GET`    | `/api/auth/me`                | Bearer | Perfil del portador del token        |
+| 7   | `POST`   | `/api/auth/logout`            | Bearer | Revocar la sesión                    |
+| 8   | `DELETE` | `/api/auth/account`           | Bearer | Borrar la cuenta (irreversible)      |
+| 9   | `GET`    | `/api/auth/settings`          | Bearer | Leer los ajustes guardados           |
+| 10  | `PATCH`  | `/api/auth/settings`          | Bearer | Guardar theme y/o avatar             |
+| 11  | `GET`    | `/api/friends`                | Bearer | Amigos, entrantes y salientes        |
+| 12  | `GET`    | `/api/friends/:userId`        | Bearer | Relación con ese usuario             |
+| 13  | `POST`   | `/api/friends`                | Bearer | Enviar solicitud de amistad          |
+| 14  | `POST`   | `/api/friends/:userId/accept` | Bearer | Aceptar solicitud entrante           |
+| 15  | `DELETE` | `/api/friends/:userId`        | Bearer | Rechazar, cancelar o desfacer        |
+| 16  | `GET`    | `/api/chat/:userId/messages`  | Bearer | Historial de la conversación         |
+| 17  | `WS`     | `/api/chat`                   | Bearer | Chat 1:1 en tiempo real              |
+| 18  | `GET`    | `/api/chat/conversations`     | Bearer | Resumen por amigo con último mensaje |
+| 19  | `GET`    | `/api/users`                  | Bearer | Buscar usuarios por nombre o email   |
 
 ---
 
@@ -201,6 +203,23 @@ URL: el primer frame debe ser `{ "type": "auth", "token": "…" }`
 (entrante), `{ type: "error", code }` (`BAD_FRAME`, `UNAUTHORIZED`,
 `NOT_FRIENDS`, `INTERNAL_ERROR`; sin cierre salvo auth fallido).
 → Solo a amigos aceptados; offline queda guardado para el historial.
+
+## 18. `GET /api/chat/conversations`
+
+Resumen por amigo aceptado con su último mensaje (`null` si el hilo
+está vacío, sin omitir filas). Ordenado por recencia, vacíos al final.
+
+→ `200 { success, data: { conversations: [{ peer, lastMessage }] }, error: null }`
+→ `401 UNAUTHORIZED`
+
+## 19. `GET /api/users`
+
+Busca usuarios por nombre o email (`?search=<texto>&limit=<1–50>`,
+defecto 20). Se excluye al propio usuario.
+
+→ `200 { success, data: { users: [User] }, error: null }` (vacía sin
+resultados, nunca 404)
+→ `400` (menos de 2 caracteres o `limit` fuera de rango) · `401` · `503`
 
 ---
 

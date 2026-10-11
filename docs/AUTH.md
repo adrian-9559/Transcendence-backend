@@ -298,6 +298,15 @@ const { friends, incoming, outgoing } = (await res.json()).data;
 ```
 
 ```ts
+// Descubrir a quién añadir (mínimo 2 caracteres; vacía sin resultados)
+const search = await fetch(
+	`${API}/api/users?search=${encodeURIComponent(texto)}&limit=10`,
+	{ headers: { Authorization: `Bearer ${accessToken}` } },
+);
+const { users } = (await search.json()).data; // User[] con la misma forma
+```
+
+```ts
 // Enviar solicitud (201 creada · 200 si ya había una entrante y se aceptó)
 await fetch(`${API}/api/friends`, {
 	method: 'POST',
@@ -361,6 +370,9 @@ ws.onmessage = (event) => {
 - Si el amigo no está conectado, el mensaje queda guardado: se lee
   con `GET /api/chat/:userId/messages` (`?before=<iso>&limit=<1-100>`,
   defecto 50 últimos, en ascendente).
+- Para la lista de chats, una sola llamada basta:
+  `GET /api/chat/conversations` devuelve por cada amigo su último
+  mensaje (`null` si el hilo está vacío), ordenados por recencia.
 - Ante cierre del socket, **reconectar con backoff** (en Render el
   plan gratuito apaga el servicio a los 15 min sin tráfico).
 - Un `body` de más de 1000 caracteres se rechaza; el objeto del frame

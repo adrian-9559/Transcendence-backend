@@ -29,6 +29,9 @@ Formato de todo el tráfico: **JSON UTF-8**.
 | 15  | `DELETE` | `/api/friends/:userId`        | Bearer | Rechazar, cancelar o desfacer amistad       |
 | 16  | `WS`     | `/api/chat`                   | Bearer | Chat 1:1 en tiempo real (frames JSON)       |
 | 17  | `GET`    | `/api/chat/:userId/messages`  | Bearer | Historial de la conversación                |
+| 18  | `GET`    | `/api/chat/conversations`     | Bearer | Resumen por amigo con último mensaje        |
+| 19  | `GET`    | `/api/users`                  | Bearer | Buscar usuarios por nombre o email          |
+| 17  | `GET`    | `/api/chat/:userId/messages`  | Bearer | Historial de la conversación                |
 
 Lo que cuelgue de `/api` es el contrato versionado del producto. `/` y
 `/health` son operativos y quedan fuera de ese contrato. Si vienes del
@@ -846,7 +849,80 @@ Notas:
 
 ---
 
-## 20. Comportamiento transversal
+## 20. `GET /api/chat/conversations`
+
+Un resumen por amigo aceptado con su último mensaje (`null` si el
+hilo está vacío, sin omitir nunca la fila). Ordenado por recencia,
+vacíos al final. Sustituye N llamadas al historial por una sola.
+
+**Devuelve** (200):
+
+```json
+{
+	"success": true,
+	"data": {
+		"conversations": [
+			{
+				"peer": {
+					"id": "…",
+					"email": "grace@example.com",
+					"name": "Grace",
+					"theme": null,
+					"avatar": null,
+					"createdAt": "…",
+					"lastSignInAt": null
+				},
+				"lastMessage": {
+					"id": "…",
+					"from": "…",
+					"to": "…",
+					"body": "hola",
+					"at": "…"
+				}
+			}
+		]
+	},
+	"error": null
+}
+```
+
+**Errores:** 401; nunca 404 (sin amigos es una lista vacía, no un error).
+
+---
+
+## 21. `GET /api/users`
+
+Busca usuarios por nombre o email para descubrir a quién añadir como
+amigo. Se excluye siempre al propio usuario.
+
+**Admite — query:**
+
+| Parámetro | Tipo        | Defecto | Reglas                                       |
+| --------- | ----------- | ------- | -------------------------------------------- |
+| `search`  | string      | —       | Obligatorio; se recorta, mínimo 2 caracteres |
+| `limit`   | entero 1–50 | 20      | Tope de resultados                           |
+
+```bash
+curl "http://localhost:3000/api/users?search=grace&limit=10" \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+**Devuelve** (200) `{ users: User[] }` con la misma forma de usuario
+que el resto de la API. **Sin resultados responde 200 con `users:
+[]`, nunca 404**: una búsqueda vacía es normal, no un error.
+
+**Errores:** 400 (menos de 2 caracteres o `limit` fuera de rango),
+401 y 503.
+
+> Parada intermedia, no la solución final: el nombre vive en el
+> `user_metadata` de Auth y PostgREST no lo expone, así que el
+> backend pagina `admin.listUsers` (100 por página) y filtra en
+> memoria. Si la base crece, lo correcto es un índice de búsqueda
+> propio.
+
+---
+
+## 22. Comportamiento transversal
 
 ### 404
 
@@ -896,7 +972,7 @@ permite despliegues sin cortes.
 
 ---
 
-## 21. Modelos
+## 23. Modelos
 
 Viven en `src/models/` y son la fuente de verdad del contrato. Cada uno
 es un esquema Zod que valida y genera su tipo a la vez (`z.infer`), así
@@ -908,7 +984,7 @@ que tipo y validación no pueden desincronizarse.
 | `session.model.ts`    | `sessionSchema` / `Session` — tokens y caducidad                                                                               |
 | `auth.model.ts`       | login, register y logout: esquemas de entrada, tipos y respuestas                                                              |
 | `friendship.model.ts` | `addFriendSchema`, `friendIdParamSchema`, `friendshipStatusSchema` / `Friendship`, `FriendsListResponse`, `FriendshipResponse` |
-| `chat.model.ts`       | frames `auth`/`send`, `chatHistoryQuerySchema` / `ChatMessage`, `ChatHistoryResponse`                                          |     |
+| `chat.model.ts`       | frames `auth`/`send`, `chatHistoryQuerySchema` / `ChatMessage`, `ChatHistoryResponse`, `Conversation`, `ConversationsResponse` |     |
 | `settings.model.ts`   | `themeSchema`, `avatarSchema`, `updateSettingsSchema` / `Theme`, `Avatar`, `UserSettings`                                      |
 
 El `User` incluye `name` (string o null, en `user_metadata`) más
@@ -919,7 +995,7 @@ Para añadir un campo al perfil se toca el modelo, no la ruta.
 
 ---
 
-## 22. Cómo añadir una ruta nueva
+## 24. Cómo añadir una ruta nueva
 
 1. **Modelo** en `src/models/`: esquema Zod + tipo. Si acepta datos de
    entrada, ese esquema es también su validación.
