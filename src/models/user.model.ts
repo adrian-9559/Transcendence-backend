@@ -27,3 +27,22 @@ export const userSchema = z.object({
 });
 
 export type User = z.infer<typeof userSchema>;
+
+/**
+ * Query de `GET /api/users`: búsqueda de texto sobre nombre y email,
+ * con tope de resultados. Mínimo 2 caracteres: con uno sería un
+ * volcado de tabla, no una búsqueda.
+ */
+export const userSearchQuerySchema = z.object({
+	search: z
+		.string()
+		.trim()
+		.min(2, 'Search text must be at least 2 characters long'),
+	limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+
+export type UserSearchQuery = z.infer<typeof userSearchQuerySchema>;
+
+export interface UserSearchResponse {
+	users: User[];
+}
