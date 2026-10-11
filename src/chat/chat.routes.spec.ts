@@ -1,6 +1,7 @@
 import { createApp } from '../app';
 import { api, apiError, data } from '../testing/api.client';
 import {
+	getSupabaseAdminClient,
 	getSupabaseClient,
 	getUserScopedClient,
 } from '../supabase/supabase.client';
@@ -120,5 +121,74 @@ describe('GET /api/chat/:friendId/messages', () => {
 
 		expect(res.status).toBe(404);
 		expect(apiError(res).code).toBe('NOT_FOUND');
+	});
+});
+
+describe('GET /api/chat/conversations', () => {
+	beforeEach(() => {
+		jest.mocked(getSupabaseClient).mockReturnValue({
+			auth: { getUser },
+		} as never);
+		getUser.mockReset();
+	});
+
+	it('401 sin cabecera Authorization', async () => {
+		const res = await client.get('/api/chat/conversations');
+
+		expect(res.status).toBe(401);
+		expect(apiError(res).message).toBe('Missing Authorization header');
+	});
+
+	it('200 con una fila por amigo aunque el hilo esté vacío', async () => {
+		const stub = stubProfilesTable();
+		stub.setOrResult({
+			data: [
+				{
+					requester_id: ME,
+					addressee_id: THEM,
+					status: 'accepted',
+					created_at: '2024-01-01T00:00:00.000Z',
+				},
+			],
+			error: null,
+		});
+		stub.limit.mockResolvedValue({ data: [], error: null });
+		getUser.mockResolvedValue({
+			data: { user: { id: ME } },
+			error: null,
+		});
+		jest.mocked(getUserScopedClient).mockReturnValue(stub.client as never);
+		const adminStub = stubProfilesTable();
+		const getUserById = jest.fn().mockResolvedValue({
+			data: {
+				user: {
+					id: THEM,
+					email: 'grace@example.com',
+					user_metadata: {},
+					created_at: '2024-01-01T00:00:00.000Z',
+					last_sign_in_at: null,
+				},
+			},
+			error: null,
+		});
+		jest.mocked(getSupabaseAdminClient).mockReturnValue({
+			...adminStub.client,
+			auth: { admin: { getUserById } },
+		} as never);
+
+		const res = await client.get('/api/chat/conversations').set(AUTH);
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toEqual({
+			conversations: [
+				{
+					peer: expect.objectContaining({
+						id: THEM,
+						email: 'grace@example.com',
+					}),
+					lastMessage: null,
+				},
+			],
+		});
 	});
 });

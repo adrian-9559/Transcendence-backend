@@ -2,6 +2,7 @@ import {
 	addFriendSchema,
 	avatarEyesSchema,
 	avatarShapeSchema,
+	chatBodySchema,
 	friendIdParamSchema,
 	loginRequestSchema,
 	logoutRequestSchema,
@@ -10,6 +11,7 @@ import {
 	themeSchema,
 	updateSettingsSchema,
 	userSchema,
+	userSearchQuerySchema,
 } from './index';
 
 const validUser = {
@@ -400,5 +402,50 @@ describe('friendIdParamSchema', () => {
 		expect(friendIdParamSchema.safeParse({ userId: 'no-uuid' }).success).toBe(
 			false,
 		);
+	});
+});
+
+describe('chatBodySchema', () => {
+	it('accepts text between 1 and 1000 characters', () => {
+		expect(chatBodySchema.safeParse('hola').success).toBe(true);
+		expect(chatBodySchema.safeParse('x'.repeat(1000)).success).toBe(true);
+		expect(chatBodySchema.safeParse('').success).toBe(false);
+		expect(chatBodySchema.safeParse('x'.repeat(1001)).success).toBe(false);
+	});
+});
+
+describe('userSearchQuerySchema', () => {
+	it('accepts text with default limit', () => {
+		expect(userSearchQuerySchema.parse({ search: 'grace' })).toEqual({
+			search: 'grace',
+			limit: 20,
+		});
+	});
+
+	it('trims the search text', () => {
+		expect(userSearchQuerySchema.parse({ search: '  grace  ' }).search).toBe(
+			'grace',
+		);
+	});
+
+	it('rejects text shorter than 2 characters', () => {
+		expect(userSearchQuerySchema.safeParse({ search: 'g' }).success).toBe(
+			false,
+		);
+		expect(userSearchQuerySchema.safeParse({ search: '  ' }).success).toBe(
+			false,
+		);
+	});
+
+	it('rejects limits outside 1-50', () => {
+		expect(
+			userSearchQuerySchema.safeParse({ search: 'grace', limit: 0 }).success,
+		).toBe(false);
+		expect(
+			userSearchQuerySchema.safeParse({ search: 'grace', limit: 51 }).success,
+		).toBe(false);
+		expect(
+			userSearchQuerySchema.safeParse({ search: 'grace', limit: '10' }).success,
+		).toBe(true);
 	});
 });
