@@ -437,6 +437,21 @@ describe('userSearchQuerySchema', () => {
 		);
 	});
 
+	it('caps text at 40 characters', () => {
+		expect(
+			userSearchQuerySchema.safeParse({ search: 'a'.repeat(40) }).success,
+		).toBe(true);
+		const tooLong = userSearchQuerySchema.safeParse({
+			search: 'a'.repeat(41),
+		});
+		expect(tooLong.success).toBe(false);
+		if (!tooLong.success) {
+			expect(tooLong.error.issues[0].message).toBe(
+				'Search text must be at most 40 characters long',
+			);
+		}
+	});
+
 	it('rejects limits outside 1-50', () => {
 		expect(
 			userSearchQuerySchema.safeParse({ search: 'grace', limit: 0 }).success,
