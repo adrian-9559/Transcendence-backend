@@ -173,9 +173,9 @@ async function ensureUserExists(userId: string): Promise<void> {
  * Convierte ids en perfiles públicos completos (identidad de Auth +
  * ajustes de profiles). Falla cerrado: con cascade de borrado toda
  * fila apunta a usuarios existentes, así que un fallo aquí es del
- * proveedor, no del cliente.
+ * proveedor, no del cliente. Se reutiliza desde chat (conversaciones).
  */
-async function enrichUsers(ids: string[]): Promise<User[]> {
+export async function enrichUsers(ids: string[]): Promise<User[]> {
 	if (ids.length === 0) return [];
 	const admin = getSupabaseAdminClient();
 	const settingsById = await findSettingsMany(admin, ids);

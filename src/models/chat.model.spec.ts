@@ -1,5 +1,6 @@
 import {
 	chatAuthFrameSchema,
+	chatBodySchema,
 	chatHistoryQuerySchema,
 	chatSendFrameSchema,
 } from './chat.model';
@@ -65,6 +66,15 @@ describe('chatSendFrameSchema', () => {
 				body: 'x'.repeat(1000),
 			}).success,
 		).toBe(true);
+	});
+});
+
+describe('chatBodySchema', () => {
+	it('accepts text between 1 and 1000 characters', () => {
+		expect(chatBodySchema.safeParse('hola').success).toBe(true);
+		expect(chatBodySchema.safeParse('x'.repeat(1000)).success).toBe(true);
+		expect(chatBodySchema.safeParse('').success).toBe(false);
+		expect(chatBodySchema.safeParse('x'.repeat(1001)).success).toBe(false);
 	});
 });
 

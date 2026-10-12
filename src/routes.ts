@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { authRouter } from './auth/auth.routes';
 import { chatRouter } from './chat/chat.routes';
 import { friendsRouter } from './friends/friends.routes';
+import { usersRouter } from './users/users.routes';
 
 /**
  * Router de la API. Todo lo nuevo cuelga de aquí con su prefijo
@@ -13,3 +14,4 @@ export const apiRouter = Router();
 apiRouter.use('/auth', authRouter);
 apiRouter.use('/friends', friendsRouter);
 apiRouter.use('/chat', chatRouter);
+apiRouter.use('/users', usersRouter);

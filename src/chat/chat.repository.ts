@@ -38,6 +38,11 @@ export async function saveMessage(
  * Historial de la conversación entre dos usuarios, en ascendente para
  * pintarlo directo. Con `before` devuelve los anteriores a ese
  * instante (paginación); sin él, los últimos `limit`.
+ *
+ * Siempre se lee en descendente y se invierte al salir: con ascendente
+ * + limit, el corte caería sobre los más antiguos en vez de sobre los
+ * últimos (y también fallaría la página `before` cuando hay más de
+ * `limit` mensajes por detrás del cursor).
  */
 export async function listMessages(
 	client: SupabaseClient,
@@ -58,11 +63,24 @@ export async function listMessages(
 				`and(sender_id.eq.${high},recipient_id.eq.${low})`,
 		)
 		.lt('created_at', query.before ?? new Date().toISOString())
-		.order('created_at', { ascending: true })
+		.order('created_at', { ascending: false })
 		.limit(query.limit);
 
 	if (error) throw mapChatError(error, 'read');
-	return ((data ?? []) as MessageRow[]).map(toChatMessage);
+	return ((data ?? []) as MessageRow[]).map(toChatMessage).reverse();
+}
+
+/**
+ * Último mensaje de la conversación, o null si el hilo está vacío.
+ * Reutiliza el historial con `limit: 1`: misma query, mismo orden.
+ */
+export async function latestMessage(
+	client: SupabaseClient,
+	firstId: string,
+	secondId: string,
+): Promise<ChatMessage | null> {
+	const messages = await listMessages(client, firstId, secondId, { limit: 1 });
+	return messages.length > 0 ? messages[0] : null;
 }
 
 export function toChatMessage(row: MessageRow): ChatMessage {

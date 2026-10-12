@@ -7,10 +7,25 @@ import {
 	chatHistoryQuerySchema,
 	friendIdParamSchema,
 	type ChatHistoryResponse,
+	type ConversationsResponse,
 } from '../models';
-import { getHistory } from './chat.service';
+import { getConversations, getHistory } from './chat.service';
 
 export const chatRouter = Router();
+
+/**
+ * `GET /api/chat/conversations` — un resumen por amigo aceptado con su
+ * último mensaje (null si el hilo está vacío). Ordenado por recencia,
+ * vacíos al final. Se declara antes de `/:userId/messages` para que la
+ * ruta literal gane a la parametrizada.
+ */
+chatRouter.get(
+	'/conversations',
+	asyncHandler(async (req, res) => {
+		const token = parseBearerToken(req);
+		sendOk<ConversationsResponse>(res, await getConversations(token));
+	}),
+);
 
 /**
  * `GET /api/chat/:userId/messages` — historial de la conversación,

@@ -199,6 +199,12 @@ const older = await fetch(
 - **Deduplica por `id`** al mezclar historial con mensajes en vivo:
   un mensaje enviado justo al recargar puede venir por las dos vías.
 - Ordena por `at`; el `id` (UUID aleatorio) no ordena.
+- Por dentro se lee siempre en descendente (así `limit` corta por el
+  final, donde están los últimos) y se invierte al responder; el
+  contrato ascendente no cambia.
+- Para la lista de chats no hace falta un historial por amigo:
+  `GET /api/chat/conversations` devuelve cada amigo con su último
+  mensaje en una sola llamada (ver [API.md](API.md) §20).
 
 ---
 

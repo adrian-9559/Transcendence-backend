@@ -5,6 +5,7 @@ import {
 	type ProfilesTableStub,
 } from '../testing/supabase.fixtures';
 import {
+	latestMessage,
 	listMessages,
 	mapChatError,
 	saveMessage,
@@ -84,9 +85,16 @@ describe('chat.repository', () => {
 	});
 
 	describe('listMessages', () => {
-		it('queries the ordered pair with cursor and limit', async () => {
+		it('reads descending and returns ascending, so limit cuts the latest', async () => {
 			const { stub, client } = withTable();
-			stub.limit.mockResolvedValue({ data: [messageRowFixture], error: null });
+			const newer = {
+				...messageRowFixture,
+				created_at: '2024-01-02T00:00:00.000Z',
+			};
+			stub.limit.mockResolvedValue({
+				data: [newer, messageRowFixture],
+				error: null,
+			});
 
 			const messages = await listMessages(client, THEM, ME, { limit: 20 });
 
@@ -97,17 +105,12 @@ describe('chat.repository', () => {
 			);
 			expect(stub.lt).toHaveBeenCalledWith('created_at', expect.any(String));
 			expect(stub.order).toHaveBeenCalledWith('created_at', {
-				ascending: true,
+				ascending: false,
 			});
 			expect(stub.limit).toHaveBeenCalledWith(20);
-			expect(messages).toEqual([
-				{
-					id: messageRowFixture.id,
-					from: ME,
-					to: THEM,
-					body: 'hola',
-					at: '2024-01-01T00:00:00.000Z',
-				},
+			expect(messages.map((message) => message.at)).toEqual([
+				'2024-01-01T00:00:00.000Z',
+				'2024-01-02T00:00:00.000Z',
 			]);
 		});
 
@@ -130,6 +133,25 @@ describe('chat.repository', () => {
 			await expect(
 				listMessages(client, ME, THEM, { limit: 50 }),
 			).rejects.toMatchObject({ status: 503 });
+		});
+	});
+
+	describe('latestMessage', () => {
+		it('returns the single latest message', async () => {
+			const { stub, client } = withTable();
+			stub.limit.mockResolvedValue({ data: [messageRowFixture], error: null });
+
+			const message = await latestMessage(client, ME, THEM);
+
+			expect(stub.limit).toHaveBeenCalledWith(1);
+			expect(message).toMatchObject({ id: messageRowFixture.id });
+		});
+
+		it('returns null on an empty thread', async () => {
+			const { stub, client } = withTable();
+			stub.limit.mockResolvedValue({ data: [], error: null });
+
+			await expect(latestMessage(client, ME, THEM)).resolves.toBeNull();
 		});
 	});
 

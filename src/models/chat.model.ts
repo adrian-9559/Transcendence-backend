@@ -67,3 +67,16 @@ export type ChatHistoryQuery = z.infer<typeof chatHistoryQuerySchema>;
 export interface ChatHistoryResponse {
 	messages: ChatMessage[];
 }
+
+/**
+ * Una fila de `GET /api/chat/conversations`: el amigo y su último
+ * mensaje, o null si el hilo está vacío (la fila nunca se omite).
+ */
+export interface Conversation {
+	peer: import('./user.model').User;
+	lastMessage: ChatMessage | null;
+}
+
+export interface ConversationsResponse {
+	conversations: Conversation[];
+}

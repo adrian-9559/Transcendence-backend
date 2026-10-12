@@ -1,4 +1,10 @@
-export { userSchema, type User } from './user.model';
+export {
+	userSchema,
+	userSearchQuerySchema,
+	type User,
+	type UserSearchQuery,
+	type UserSearchResponse,
+} from './user.model';
 export {
 	chatAuthFrameSchema,
 	chatBodySchema,
@@ -11,6 +17,8 @@ export {
 	type ChatMessageFrame,
 	type ChatSendFrame,
 	type ChatSentFrame,
+	type Conversation,
+	type ConversationsResponse,
 } from './chat.model';
 export {
 	addFriendSchema,
