@@ -897,10 +897,10 @@ amigo. Se excluye siempre al propio usuario.
 
 **Admite — query:**
 
-| Parámetro | Tipo        | Defecto | Reglas                                       |
-| --------- | ----------- | ------- | -------------------------------------------- |
-| `search`  | string      | —       | Obligatorio; se recorta, mínimo 2 caracteres |
-| `limit`   | entero 1–50 | 20      | Tope de resultados                           |
+| Parámetro | Tipo        | Defecto | Reglas                                        |
+| --------- | ----------- | ------- | --------------------------------------------- |
+| `search`  | string      | —       | Obligatorio; se recorta, de 2 a 40 caracteres |
+| `limit`   | entero 1–50 | 20      | Tope de resultados                            |
 
 ```bash
 curl "http://localhost:3000/api/users?search=grace&limit=10" \

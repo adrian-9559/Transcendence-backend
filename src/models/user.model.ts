@@ -37,7 +37,8 @@ export const userSearchQuerySchema = z.object({
 	search: z
 		.string()
 		.trim()
-		.min(2, 'Search text must be at least 2 characters long'),
+		.min(2, 'Search text must be at least 2 characters long')
+		.max(40, 'Search text must be at most 40 characters long'),
 	limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 
