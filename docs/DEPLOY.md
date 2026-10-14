@@ -38,7 +38,7 @@ Detalle de cada variable en [USO.md](USO.md) §5 y política de keys en
 | --------------------------- | ------------------------------------------------------------------------ |
 | `SUPABASE_URL`              | URL del proyecto Supabase                                                |
 | `SUPABASE_ANON_KEY`         | Anon key del Dashboard                                                   |
-| `SUPABASE_SERVICE_ROLE_KEY` | Service role del Dashboard (obligatoria para `DELETE /api/auth/account`) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Service role del Dashboard (obligatoria: sin ella responden 500 el borrado de cuenta, la búsqueda de usuarios y todo lo que enriquezca perfiles —amigos, conversaciones) |
 | `CORS_ORIGIN`               | Dominio del frontend en prod                                             |
 
 **No poner:**

@@ -94,6 +94,9 @@ describe('supabase.client', () => {
 				getSupabaseAdminClient();
 			} catch (err) {
 				expect((err as ApiError).status).toBe(500);
+				// Neutro a propósito: no dice qué falta ni para qué, para
+				// no orientar sobre la configuración interna.
+				expect((err as ApiError).message).toBe('Service configuration error');
 			}
 		});
 	});
