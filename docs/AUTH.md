@@ -271,7 +271,7 @@ Correspondencia con el frontend (`src/data/themes.ts`, `src/data/eye.ts`):
 
 | API            | Frontend                    | Valores                                                                                                      |
 | -------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `theme`        | `ThemeId` (`ll.theme`)      | `cyan`, `magenta`, `lime`, `amber`, `crimson`, `violet`, `acid`                                              |
+| `theme`        | `ThemeId` (`ll.theme`)      | `cyan`, `magenta`, `lime`, `amber`, `crimson`, `violet`, `acid`, `mono`                                      |
 | `avatar.shape` | `EyeShape` (`ll.eye.shape`) | `Circle`, `Cube`, `Pill`, `Hexagon`, `Hex flat`, `Star`, `Heart`, `Flower`, `Sun`, `Diamond`, `Egg`, `Ghost` |
 | `avatar.eyes`  | `EyeLook` (`ll.eye.look`)   | `Slant`, `Dots`, `Squares`, `Almonds`, `Rings`, `Hearts`, `Sparkles`, `Stars`, `Diamonds`                    |
 

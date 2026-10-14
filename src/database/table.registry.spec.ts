@@ -52,6 +52,10 @@ describe('TABLES registry', () => {
 			expect(profiles?.ddl).toMatch(/CHECK \(avatar_shape IS NULL OR/i);
 			expect(profiles?.ddl).toMatch(/CHECK \(avatar_eyes IS NULL OR/i);
 		});
+
+		it('allows the mono theme in the CHECK list', () => {
+			expect(profiles?.ddl).toContain(`'mono'`);
+		});
 	});
 
 	describe('friendships table', () => {

@@ -22,7 +22,7 @@ export const TABLES: TableDefinition[] = [
 		name: 'profiles',
 		ddl: `CREATE TABLE IF NOT EXISTS profiles (
 			user_id uuid PRIMARY KEY REFERENCES auth.users (id) ON DELETE CASCADE,
-			theme text CHECK (theme IS NULL OR theme IN ('cyan', 'magenta', 'lime', 'amber', 'crimson', 'violet', 'acid')),
+			theme text CHECK (theme IS NULL OR theme IN ('cyan', 'magenta', 'lime', 'amber', 'crimson', 'violet', 'acid', 'mono')),
 			avatar_shape text CHECK (avatar_shape IS NULL OR avatar_shape IN ('Circle', 'Cube', 'Pill', 'Hexagon', 'Hex flat', 'Star', 'Heart', 'Flower', 'Sun', 'Diamond', 'Egg', 'Ghost')),
 			avatar_eyes text CHECK (avatar_eyes IS NULL OR avatar_eyes IN ('Slant', 'Dots', 'Squares', 'Almonds', 'Rings', 'Hearts', 'Sparkles', 'Stars', 'Diamonds')),
 			created_at timestamptz NOT NULL DEFAULT now(),
