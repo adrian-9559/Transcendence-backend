@@ -12,6 +12,13 @@ async function bootstrap(): Promise<void> {
 	logger.log(
 		`Schema sync: ${report.checked} checked, ${report.created.length} created`,
 	);
+	if (env.SUPABASE_SERVICE_ROLE_KEY) {
+		logger.log('Admin API enabled (account deletion, user search, enrichment)');
+	} else {
+		logger.warn(
+			'SUPABASE_SERVICE_ROLE_KEY missing: account deletion, user search and profile enrichment will respond 500',
+		);
+	}
 
 	const app = createApp();
 	const server = app.listen(env.PORT, () => {
