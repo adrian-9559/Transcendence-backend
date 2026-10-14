@@ -20,6 +20,7 @@ export const themeSchema = z.enum([
 	'crimson',
 	'violet',
 	'acid',
+	'mono',
 ]);
 
 export type Theme = z.infer<typeof themeSchema>;

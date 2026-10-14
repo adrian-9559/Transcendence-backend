@@ -106,6 +106,7 @@ describe('settings identifiers', () => {
 			'crimson',
 			'violet',
 			'acid',
+			'mono',
 		]);
 		// frontend/src/data/eye.ts → EYE_SHAPES (ojo: "Hex flat" con espacio)
 		expect(avatarShapeSchema.options).toEqual([

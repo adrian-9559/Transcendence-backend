@@ -558,10 +558,10 @@ operación: nadie puede tocar ajustes ajenos.
 
 **Admite — body (JSON), al menos un campo, objeto estricto:**
 
-| Campo    | Tipo                                                                   | Obligatorio    |
-| -------- | ---------------------------------------------------------------------- | -------------- |
-| `theme`  | Uno de `cyan`, `magenta`, `lime`, `amber`, `crimson`, `violet`, `acid` | Uno de los dos |
-| `avatar` | Objeto completo `{ shape, eyes }` (ver valores abajo)                  | Uno de los dos |
+| Campo    | Tipo                                                                           | Obligatorio    |
+| -------- | ------------------------------------------------------------------------------ | -------------- |
+| `theme`  | Uno de `cyan`, `magenta`, `lime`, `amber`, `crimson`, `violet`, `acid`, `mono` | Uno de los dos |
+| `avatar` | Objeto completo `{ shape, eyes }` (ver valores abajo)                          | Uno de los dos |
 
 Valores de `avatar.shape`: `Circle`, `Cube`, `Pill`, `Hexagon`,
 `Hex flat` (con espacio), `Star`, `Heart`, `Flower`, `Sun`, `Diamond`,
