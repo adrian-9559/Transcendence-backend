@@ -159,8 +159,9 @@ function otherParty(row: FriendshipRow, meId: string): string {
 /**
  * Comprueba que el destinatario existe antes de crear la fila, para
  * responder 404 en vez de dejar que la FK falle con un 500.
+ * Se reutiliza desde groups (invitaciones).
  */
-async function ensureUserExists(userId: string): Promise<void> {
+export async function ensureUserExists(userId: string): Promise<void> {
 	const admin = getSupabaseAdminClient();
 	const { data, error } = await admin.auth.admin.getUserById(userId);
 	if (error || !data.user) {

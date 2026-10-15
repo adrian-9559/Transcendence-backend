@@ -1,7 +1,6 @@
 import type { Server as HttpServer } from 'node:http';
-import { WebSocket, WebSocketServer } from 'ws';
+import { WebSocket, WebSocketServer, type RawData } from 'ws';
 import { fetchAuthUser } from '../auth/auth.service';
-import { logger } from '../common/logger';
 import { getUserScopedClient } from '../supabase/supabase.client';
 import {
 	chatAuthFrameSchema,
@@ -12,7 +11,8 @@ import {
 	type ChatSentFrame,
 } from '../models';
 import { findBetween } from '../friends/friendships.repository';
-import { saveMessage } from './chat.repository';
+import { isGroupMember, listMembers } from '../groups/groups.repository';
+import { saveGroupMessage, saveMessage } from './chat.repository';
 
 /** Cierre cuando el cliente no se autentica en plazo o el token no vale. */
 export const CLOSE_AUTH_REQUIRED = 4401;
@@ -122,7 +122,7 @@ export function attachChatGateway(
 		authTimer.unref();
 
 		socket.on('message', (raw) => {
-			void handleMessage(socket, raw.toString(), authTimer, registry);
+			void handleMessage(socket, rawDataToString(raw), authTimer, registry);
 		});
 		socket.on('close', () => {
 			clearTimeout(authTimer);
@@ -149,6 +149,14 @@ export function attachChatGateway(
 			wss.close();
 		},
 	};
+}
+
+/** Frames de `ws` llegan como `RawData`: normaliza a texto. */
+function rawDataToString(raw: RawData): string {
+	if (typeof raw === 'string') return raw;
+	if (Buffer.isBuffer(raw)) return raw.toString('utf-8');
+	if (Array.isArray(raw)) return Buffer.concat(raw).toString('utf-8');
+	return Buffer.from(raw).toString('utf-8');
 }
 
 async function handleMessage(
@@ -214,6 +222,11 @@ async function handleSendFrame(
 
 	try {
 		const scoped = getUserScopedClient(token);
+		if (await isGroupMember(scoped, to, userId)) {
+			await handleGroupSend(socket, registry, scoped, userId, to, body);
+			return;
+		}
+
 		const relation = await findBetween(scoped, userId, to);
 		if (!relation || relation.status !== 'accepted') {
 			sendError(socket, 'NOT_FRIENDS');
@@ -225,6 +238,7 @@ async function handleSendFrame(
 			type: 'message',
 			id: saved.id,
 			from: userId,
+			to,
 			body: saved.body,
 			at: saved.at,
 		};
@@ -236,6 +250,56 @@ async function handleSendFrame(
 		const confirmation: ChatSentFrame = {
 			type: 'sent',
 			to,
+			id: saved.id,
+			at: saved.at,
+		};
+		socket.send(JSON.stringify(confirmation));
+	} catch {
+		sendError(socket, 'INTERNAL_ERROR');
+	}
+}
+
+/**
+ * Mensaje a un grupo: persiste con destino = grupo y lo entrega a los
+ * sockets abiertos de todos los miembros menos el propio (que recibe
+ * la confirmación, como en 1:1).
+ */
+async function handleGroupSend(
+	socket: ChatSocket,
+	registry: ConnectionRegistry,
+	scoped: ReturnType<typeof getUserScopedClient>,
+	senderId: string,
+	groupId: string,
+	body: string,
+): Promise<void> {
+	try {
+		const saved: ChatMessage = await saveGroupMessage(
+			scoped,
+			senderId,
+			groupId,
+			body,
+		);
+		const members = await listMembers(scoped, groupId);
+		for (const memberId of members) {
+			if (memberId === senderId) continue;
+			for (const peer of registry.get(memberId)) {
+				if (peer.readyState === WebSocket.OPEN) {
+					peer.send(
+						JSON.stringify({
+							type: 'message',
+							id: saved.id,
+							from: senderId,
+							to: groupId,
+							body: saved.body,
+							at: saved.at,
+						} satisfies ChatMessageFrame),
+					);
+				}
+			}
+		}
+		const confirmation: ChatSentFrame = {
+			type: 'sent',
+			to: groupId,
 			id: saved.id,
 			at: saved.at,
 		};

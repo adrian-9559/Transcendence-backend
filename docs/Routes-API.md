@@ -28,6 +28,10 @@ Base local: `http://localhost:3000` · Producción:
 | 17  | `WS`     | `/api/chat`                   | Bearer | Chat 1:1 en tiempo real              |
 | 18  | `GET`    | `/api/chat/conversations`     | Bearer | Resumen por amigo con último mensaje |
 | 19  | `GET`    | `/api/users`                  | Bearer | Buscar usuarios por nombre o email   |
+| 20  | `POST`   | `/api/groups`                 | Bearer | Crear grupo con invitados            |
+| 21  | `GET`    | `/api/groups`                 | Bearer | Mis grupos con sus miembros          |
+| 22  | `POST`   | `/api/groups/:groupId/members` | Bearer | Añadir un miembro                   |
+| 23  | `DELETE` | `/api/groups/:groupId/members/:userId` | Bearer | Sacar a un miembro (o salir) |
 
 ---
 
@@ -199,10 +203,12 @@ URL: el primer frame debe ser `{ "type": "auth", "token": "…" }`
 (sin él en 5 s, cierre `4401`).
 
 → Cliente: `{ type: "send", to: "<uuid>", body: "1–1000 chars" }`
+(`to`: UUID de amigo aceptado o de grupo donde se es miembro)
 → Servidor: `{ type: "sent", … }` (confirmación), `{ type: "message", … }`
-(entrante), `{ type: "error", code }` (`BAD_FRAME`, `UNAUTHORIZED`,
+(entrante; en grupo el `to` es el UUID del grupo), `{ type: "error", code }` (`BAD_FRAME`, `UNAUTHORIZED`,
 `NOT_FRIENDS`, `INTERNAL_ERROR`; sin cierre salvo auth fallido).
-→ Solo a amigos aceptados; offline queda guardado para el historial.
+→ Solo a amigos aceptados o a miembros del grupo; offline queda
+guardado para el historial.
 
 ## 18. `GET /api/chat/conversations`
 
@@ -220,6 +226,45 @@ defecto 20). Se excluye al propio usuario.
 → `200 { success, data: { users: [User] }, error: null }` (vacía sin
 resultados, nunca 404)
 → `400` (menos de 2 caracteres o `limit` fuera de rango) · `401` · `503`
+
+## 20. `POST /api/groups`
+
+Crea un grupo (`{ name: "1–50 chars", memberIds: [<uuid>, …] }`, al
+menos otro invitado además del creador, que queda incluido siempre).
+Cada invitado debe existir.
+
+→ `201 { success, data: { id, name, members: [User], createdAt }, error: null }`
+→ `400` (nombre o `memberIds` inválidos, o sin otro miembro) · `401` · `404` (invitado inexistente) · `503`
+
+## 21. `GET /api/groups`
+
+Mis grupos con sus miembros enriquecidos (`User[]`). Vacío →
+`200 { groups: [] }`.
+
+→ `200 { success, data: { groups }, error: null }` · `401` · `503`
+
+## 22. `POST /api/groups/:groupId/members`
+
+Añade un miembro (`{ userId }`; solo un miembro puede invitar, si no
+404 sin revelar si el grupo existe). Idempotente: si ya lo era, 200
+igualmente.
+
+→ `200 { success, data: { id, name, members, createdAt }, error: null }`
+→ `400` (UUID inválido) · `401` · `404` (no miembro, grupo o destino inexistente) · `503`
+
+## 23. `DELETE /api/groups/:groupId/members/:userId`
+
+Saca a un miembro (cualquiera puede sacar a cualquiera; con tu propio
+UUID sales del grupo). Idempotente → 200 aunque no fuera miembro. Si
+el grupo se queda vacío, se borra solo.
+
+→ `200 { success, data: { removed: true }, error: null }`
+→ `400` · `401` · `404` (no miembro o grupo inexistente) · `503`
+
+Sin historial REST de grupo todavía: los mensajes de grupo solo
+llegan en directo por el mismo WS (`§17`); `send` acepta `to` con
+UUID de amigo o de grupo, y el `message` entrante de grupo lleva
+`to` con el UUID del grupo.
 
 ---
 

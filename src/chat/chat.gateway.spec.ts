@@ -4,7 +4,8 @@ import { WebSocket } from 'ws';
 import { fetchAuthUser } from '../auth/auth.service';
 import { findBetween } from '../friends/friendships.repository';
 import { getUserScopedClient } from '../supabase/supabase.client';
-import { saveMessage } from './chat.repository';
+import { isGroupMember, listMembers } from '../groups/groups.repository';
+import { saveGroupMessage, saveMessage } from './chat.repository';
 import {
 	attachChatGateway,
 	createConnectionRegistry,
@@ -31,9 +32,15 @@ jest.mock('../supabase/supabase.client', () => ({
 }));
 jest.mock('./chat.repository', () => ({
 	saveMessage: jest.fn(),
+	saveGroupMessage: jest.fn(),
 	listMessages: jest.fn(),
+	latestMessage: jest.fn(),
 	mapChatError: jest.fn(),
 	toChatMessage: jest.fn(),
+}));
+jest.mock('../groups/groups.repository', () => ({
+	isGroupMember: jest.fn(),
+	listMembers: jest.fn(),
 }));
 
 jest.mock('../common/logger', () => ({
@@ -60,7 +67,12 @@ function connect(port: number): Promise<WebSocket> {
 
 function nextMessage(ws: WebSocket): Promise<unknown> {
 	return new Promise((resolve) => {
-		ws.once('message', (data) => resolve(JSON.parse(data.toString())));
+		ws.once('message', (data) => {
+			const text = Buffer.isBuffer(data)
+				? data.toString('utf-8')
+				: Buffer.from(data as ArrayBuffer).toString('utf-8');
+			resolve(JSON.parse(text));
+		});
 	});
 }
 
@@ -203,6 +215,7 @@ describe('attachChatGateway', () => {
 			at: '2024-01-01T00:00:00.000Z',
 		});
 		jest.mocked(getUserScopedClient).mockReturnValue({} as never);
+		jest.mocked(isGroupMember).mockResolvedValue(false);
 		sockets = [];
 	});
 
@@ -247,6 +260,7 @@ describe('attachChatGateway', () => {
 			type: 'message',
 			id: 'm1',
 			from: ME,
+			to: THEM,
 			body: 'hola',
 			at: '2024-01-01T00:00:00.000Z',
 		});
@@ -309,6 +323,58 @@ describe('attachChatGateway', () => {
 		ws.send(JSON.stringify({ type: 'send', to: THEM, body: 'hola' }));
 
 		expect(await error).toEqual({ type: 'error', code: 'NOT_FRIENDS' });
+		expect(saveMessage).not.toHaveBeenCalled();
+	});
+
+	it('delivers group messages to member sockets with the group id', async () => {
+		const GROUP = '44444444-4444-4444-8444-444444444444';
+		await boot();
+		jest.mocked(isGroupMember).mockResolvedValue(true);
+		jest.mocked(listMembers).mockResolvedValue([ME, THEM]);
+		jest.mocked(saveGroupMessage).mockResolvedValue({
+			id: 'm2',
+			from: ME,
+			to: GROUP,
+			body: 'hola a todos',
+			at: '2024-01-02T00:00:00.000Z',
+		});
+		const receiver = await authedSocket('token-them');
+		const sender = await authedSocket('token-me');
+		const incoming = nextMessage(receiver);
+		const confirmation = nextMessage(sender);
+
+		sender.send(
+			JSON.stringify({ type: 'send', to: GROUP, body: 'hola a todos' }),
+		);
+
+		expect(await incoming).toEqual({
+			type: 'message',
+			id: 'm2',
+			from: ME,
+			to: GROUP,
+			body: 'hola a todos',
+			at: '2024-01-02T00:00:00.000Z',
+		});
+		expect(await confirmation).toEqual({
+			type: 'sent',
+			to: GROUP,
+			id: 'm2',
+			at: '2024-01-02T00:00:00.000Z',
+		});
+		expect(findBetween).not.toHaveBeenCalled();
+	});
+
+	it('rejects group sends from non-members without persisting', async () => {
+		const GROUP = '44444444-4444-4444-8444-444444444444';
+		await boot();
+		jest.mocked(findBetween).mockResolvedValue(null);
+		const ws = await authedSocket();
+		const error = nextMessage(ws);
+
+		ws.send(JSON.stringify({ type: 'send', to: GROUP, body: 'hola' }));
+
+		expect(await error).toEqual({ type: 'error', code: 'NOT_FRIENDS' });
+		expect(saveGroupMessage).not.toHaveBeenCalled();
 		expect(saveMessage).not.toHaveBeenCalled();
 	});
 

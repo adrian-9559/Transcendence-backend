@@ -66,7 +66,8 @@ Supabase es Postgres gestionado con Auth incorporada (proyecto
 `trascendence`, región `eu-west-1`). Detalle en [SUPABASE.md](SUPABASE.md).
 
 - **Tablas propias** (`public.profiles`, `public.friendships`,
-  `public.messages`): definidas como DDL idempotente en
+  `public.messages`, `public.groups`, `public.group_members`):
+  definidas como DDL idempotente en
   `src/database/table.registry.ts` y creadas/verificadas al arrancar
   por `schema-sync` (ver §6).
 - **Auth**: registro, login, sesiones y borrado van contra Supabase
@@ -122,19 +123,22 @@ server, path: '/api/chat' })` atiende solo upgrades a esa ruta
   inválido → frame `{ type: "error", code: "UNAUTHORIZED" }` y cierre
   `4401`.
 - **Frames de la app** (validados con Zod, objeto estricto):
-  el cliente envía `{ type: "send", to: "<uuid>", body: "1–1000" }`;
+  el cliente envía `{ type: "send", to: "<uuid>", body: "1–1000" }`
+  donde `to` es un amigo aceptado o un grupo del que se es miembro;
   el servidor responde `{ type: "sent", … }` al emisor y
-  `{ type: "message", id, from, body, at }` al destinatario si está
-  conectado. Cualquier error es `{ type: "error", code }`
+  `{ type: "message", id, from, to, body, at }` al destinatario si está
+  conectado (en grupo, `to` es el UUID del grupo). Cualquier error es `{ type: "error", code }`
   (`BAD_FRAME`, `NOT_FRIENDS`, `INTERNAL_ERROR`) **sin tumbar** la
   conexión: solo el auth fallido la cierra.
-- **Solo entre amigos aceptados**: cada `send` comprueba la fila en
-  `friendships` antes de guardar. Sin amistad → error y nada se
+- **Solo entre amigos aceptados o miembros del grupo**: cada `send`
+  comprueba la fila en `friendships` o la membresía en
+  `group_members` antes de guardar. Sin relación → error y nada se
   persiste.
 - **Entrega en memoria** (`ConnectionRegistry`: `Map<userId,
 Set<socket>>`). Vale con una sola instancia (nuestro caso en
   Render); si algún día hay varias, ese registro se sustituye por
-  Redis pub/sub sin tocar el protocolo.
+  Redis pub/sub sin tocar el protocolo. En grupo se emite a cada
+  miembro conectado excepto al emisor.
 - **Heartbeat cada 30 s** (ping/pong): Render corta conexiones
   ociosas, y los sockets muertos se terminan. El frontend debe
   reconectar con backoff (ver [CHAT.md](CHAT.md)).

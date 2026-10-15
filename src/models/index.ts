@@ -6,6 +6,16 @@ export {
 	type UserSearchResponse,
 } from './user.model';
 export {
+	addMemberSchema,
+	createGroupSchema,
+	groupIdParamSchema,
+	type AddMemberRequest,
+	type ChatGroup,
+	type CreateGroupRequest,
+	type GroupListResponse,
+	type RemoveMemberResponse,
+} from './group.model';
+export {
 	chatAuthFrameSchema,
 	chatBodySchema,
 	chatHistoryQuerySchema,

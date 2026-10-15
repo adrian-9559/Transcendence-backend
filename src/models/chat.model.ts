@@ -43,12 +43,15 @@ export interface ChatMessageFrame {
 	type: 'message';
 	id: string;
 	from: string;
+	to: string;
 	body: string;
 	at: string;
 }
 
 export interface ChatErrorFrame {
 	type: 'error';
+	// NOT_FRIENDS cubre "no puedes escribir aquí": sin amistad en 1:1
+	// o sin pertenencia en grupo. El cliente sabe qué hilo abrió.
 	code: 'BAD_FRAME' | 'UNAUTHORIZED' | 'NOT_FRIENDS' | 'INTERNAL_ERROR';
 }
 
