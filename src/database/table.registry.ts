@@ -68,7 +68,7 @@ export const TABLES: TableDefinition[] = [
 		);
 		ALTER TABLE groups ENABLE ROW LEVEL SECURITY;
 		DROP POLICY IF EXISTS "groups_select_member" ON groups;
-		CREATE POLICY "groups_select_member" ON groups FOR SELECT USING (EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = groups.id AND m.user_id = auth.uid()));
+		CREATE POLICY "groups_select_member" ON groups FOR SELECT USING (auth.uid() = created_by OR EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = groups.id AND m.user_id = auth.uid()));
 		DROP POLICY IF EXISTS "groups_insert_creator" ON groups;
 		CREATE POLICY "groups_insert_creator" ON groups FOR INSERT WITH CHECK (auth.uid() = created_by);`,
 	},
@@ -82,7 +82,7 @@ export const TABLES: TableDefinition[] = [
 		);
 		ALTER TABLE group_members ENABLE ROW LEVEL SECURITY;
 		DROP POLICY IF EXISTS "group_members_select_member" ON group_members;
-		CREATE POLICY "group_members_select_member" ON group_members FOR SELECT USING (EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = group_members.group_id AND m.user_id = auth.uid()));`,
+		CREATE POLICY "group_members_select_member" ON group_members FOR SELECT USING (auth.uid() = user_id);`,
 	},
 	{
 		name: 'messages',

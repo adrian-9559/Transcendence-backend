@@ -119,9 +119,12 @@ propio usuario, sin service_role.
 arrastra sus membresías; borrar un grupo arrastra sus mensajes.
 
 RLS activada en ambas, con visibilidad "solo miembros": `SELECT` en
-`groups` exige pertenecer al grupo, e `INSERT` exige
-`auth.uid() = created_by`; `group_members` solo se lee si se es
-miembro del grupo. No hay `INSERT`/`UPDATE`/`DELETE` directos para el
+`groups` exige ser miembro o creador (el creador debe ver el grupo
+recién creado antes de que existan membresías), `INSERT` exige
+`auth.uid() = created_by`, y `SELECT` en
+`group_members` solo devuelve las filas propias (`auth.uid() =
+user_id`, sin subconsultas: una que se mire a sí misma provoca
+recursión infinita). No hay `INSERT`/`UPDATE`/`DELETE` directos para el
 rol autenticado: altas, invitaciones y salidas pasan por las rutas,
 que operan con service_role tras comprobar la membresía con el token
 del usuario. Sin roles de administrador: cualquier miembro invita y

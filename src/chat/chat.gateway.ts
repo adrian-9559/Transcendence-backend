@@ -1,7 +1,10 @@
 import type { Server as HttpServer } from 'node:http';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
 import { fetchAuthUser } from '../auth/auth.service';
-import { getUserScopedClient } from '../supabase/supabase.client';
+import {
+	getSupabaseAdminClient,
+	getUserScopedClient,
+} from '../supabase/supabase.client';
 import {
 	chatAuthFrameSchema,
 	chatSendFrameSchema,
@@ -279,7 +282,10 @@ async function handleGroupSend(
 			groupId,
 			body,
 		);
-		const members = await listMembers(scoped, groupId);
+		// Con admin: la RLS de group_members solo deja ver la fila propia
+		// y el abanico necesita todos los miembros. La membresía del
+		// emisor ya se comprobó antes con su token.
+		const members = await listMembers(getSupabaseAdminClient(), groupId);
 		for (const memberId of members) {
 			if (memberId === senderId) continue;
 			for (const peer of registry.get(memberId)) {

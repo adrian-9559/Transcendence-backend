@@ -165,10 +165,13 @@ describe('TABLES registry', () => {
 			expect(groups?.ddl).toMatch(/ON DELETE SET NULL/i);
 		});
 
-		it('enables RLS with member-only read and creator-only insert', () => {
+		it('enables RLS with member-or-creator read and creator-only insert', () => {
 			expect(groups?.ddl).toMatch(/ENABLE ROW LEVEL SECURITY/i);
+			// El creador debe ver el grupo recién creado antes de que
+			// existan filas en group_members (si no, el RETURNING del
+			// INSERT falla con 42501 aunque el INSERT pase el WITH CHECK).
 			expect(groups?.ddl).toMatch(
-				/FOR SELECT USING[\s\S]*group_members[\s\S]*auth\.uid\(\)/i,
+				/FOR SELECT USING[\s\S]*auth\.uid\(\)\s*=\s*created_by[\s\S]*group_members[\s\S]*auth\.uid\(\)/i,
 			);
 			expect(groups?.ddl).toMatch(
 				/FOR INSERT WITH CHECK\s*\(\s*auth\.uid\(\)\s*=\s*created_by\s*\)/i,
@@ -195,10 +198,12 @@ describe('TABLES registry', () => {
 			expect((members?.ddl.match(/ON DELETE CASCADE/gi) ?? []).length).toBe(2);
 		});
 
-		it('enables RLS with member-only read and no anon writes', () => {
+		it('enables RLS with own-rows read and no anon writes', () => {
 			expect(members?.ddl).toMatch(/ENABLE ROW LEVEL SECURITY/i);
+			// Fila propia, sin subconsulta: la versión con EXISTS sobre la
+			// misma tabla provocaba recursión infinita (42P17) en vivo.
 			expect(members?.ddl).toMatch(
-				/FOR SELECT USING[\s\S]*group_members[\s\S]*auth\.uid\(\)/i,
+				/FOR SELECT USING\s*\(\s*auth\.uid\(\)\s*=\s*user_id\s*\)/i,
 			);
 			expect(members?.ddl).not.toMatch(/FOR INSERT/i);
 			expect(members?.ddl).not.toMatch(/FOR UPDATE/i);
