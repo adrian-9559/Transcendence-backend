@@ -341,7 +341,68 @@ await fetch(`${API}/api/friends/${friendId}`, {
 
 ---
 
-## 10. Chat con un amigo
+## 10. Grupos
+
+Los grupos son conversaciones de varios: se crean con un nombre y una
+lista de invitados, sin solicitud previa. Cualquiera puede crear uno
+(`POST /api/groups`) y cualquier miembro puede añadir a otros
+(`POST /api/groups/:groupId/members`); no hay administradores.
+
+```ts
+// Crear un grupo con dos invitados (201; el creador ya queda dentro;
+// hace falta al menos otro miembro además de uno mismo)
+const created = await fetch(`${API}/api/groups`, {
+	method: 'POST',
+	headers: {
+		Authorization: `Bearer ${accessToken}`,
+		'Content-Type': 'application/json',
+	},
+	body: JSON.stringify({ name: 'Equipo frontend', memberIds: [idA, idB] }),
+});
+const { id: groupId } = (await created.json()).data;
+
+// Mis grupos con sus miembros (perfiles User completos)
+const mine = await fetch(`${API}/api/groups`, {
+	headers: { Authorization: `Bearer ${accessToken}` },
+});
+const { groups } = (await mine.json()).data; // ChatGroup[]
+
+// Invitar a alguien más (200 con el grupo actualizado;
+// idempotente si ya era miembro)
+await fetch(`${API}/api/groups/${groupId}/members`, {
+	method: 'POST',
+	headers: {
+		Authorization: `Bearer ${accessToken}`,
+		'Content-Type': 'application/json',
+	},
+	body: JSON.stringify({ userId: idC }),
+});
+
+// Salir del grupo (tu propio UUID; 200 { removed: true },
+// también idempotente; si se queda vacío, el grupo se borra solo)
+await fetch(`${API}/api/groups/${groupId}/members/${myId}`, {
+	method: 'DELETE',
+	headers: { Authorization: `Bearer ${accessToken}` },
+});
+```
+
+| Situación                    | Respuesta              | Qué hacer en la UI                  |
+| ---------------------------- | ---------------------- | ----------------------------------- |
+| Grupo creado                 | 201                    | Abrir el grupo recién creado        |
+| Invitado que ya era miembro  | 200                    | Tratarlo como éxito, sin error      |
+| Sacar a quien no era miembro | 200 `{ removed: true }`| Tratarlo como éxito, sin error      |
+| No eres miembro del grupo    | 404                    | Ocultar el grupo / pedir invitación |
+| Invitado inexistente         | 404                    | Error genérico                      |
+| Nombre o UUID inválido       | 400                    | Validar antes de enviar             |
+
+Escribir en el grupo usa el mismo WebSocket del chat: el frame `send`
+acepta `to` con el UUID del grupo y el `message` entrante lleva `to`
+con ese UUID. Aún no hay historial REST de grupo: los mensajes de
+grupo solo llegan en directo (detalle en [CHAT.md](CHAT.md)).
+
+---
+
+## 11. Chat con un amigo
 
 > Guía completa (arquitectura, protocolo, reconexión, historial y
 > límites de producción) en [CHAT.md](CHAT.md). Aquí el resumen.
@@ -359,7 +420,7 @@ ws.send(JSON.stringify({ type: 'send', to: friendId, body: 'hola' }));
 
 ws.onmessage = (event) => {
 	const frame = JSON.parse(event.data);
-	if (frame.type === 'message') paintMessage(frame); // { id, from, body, at }
+	if (frame.type === 'message') paintMessage(frame); // { id, from, to, body, at }
 	if (frame.type === 'sent') markAsDelivered(frame); // { to, id, at }
 	if (frame.type === 'error') handleChatError(frame.code); // BAD_FRAME, UNAUTHORIZED, NOT_FRIENDS, INTERNAL_ERROR
 };
@@ -380,7 +441,7 @@ ws.onmessage = (event) => {
 
 ---
 
-## 11. Caducidad y refresco
+## 12. Caducidad y refresco
 
 `session.expiresIn` dice en segundos cuánto vive el `accessToken`
 (hoy 3600) y `expiresAt` el instante Unix de caducidad.
@@ -391,7 +452,7 @@ ws.onmessage = (event) => {
 
 ---
 
-## 12. Dónde guardar los tokens
+## 13. Dónde guardar los tokens
 
 - **Nunca** en código, logs ni URLs.
 - Mínimo aceptable: `localStorage` (persiste entre visitas; vulnerable a
@@ -403,7 +464,7 @@ ws.onmessage = (event) => {
 
 ---
 
-## 13. Desarrollo local
+## 14. Desarrollo local
 
 1. Levanta el backend: `npm run start:dev` en `backend/` (puerto 3000).
 2. Tu frontend (p. ej. `http://localhost:5173`) ya está permitido: el
@@ -419,7 +480,7 @@ sin llegar a la API.
 
 ---
 
-## 14. Notas de Supabase (para que nada sorprenda)
+## 15. Notas de Supabase (para que nada sorprenda)
 
 - La autenticación la provee Supabase Auth; este backend es un proxy con
   validación, modelos propios y mensajes unificados. El frontend **nunca**

@@ -48,6 +48,7 @@ export interface ProfilesTableStub {
 	order: jest.Mock;
 	limit: jest.Mock;
 	setOrResult: (result: { data: unknown; error: unknown }) => void;
+	setEqResult: (result: { data: unknown; error: unknown }) => void;
 }
 
 /**
@@ -71,7 +72,17 @@ export function stubProfilesTable(): ProfilesTableStub {
 		single,
 		in: inFilter,
 	}));
-	const eq: jest.Mock = jest.fn(() => ({ eq, select, maybeSingle, single }));
+	let eqResult: { data: unknown; error: unknown } = {
+		data: null,
+		error: null,
+	};
+	const eq: jest.Mock = jest.fn(() => ({
+		eq,
+		select,
+		maybeSingle,
+		single,
+		then: (resolve: (value: unknown) => void) => resolve(eqResult),
+	}));
 	let orResult: { data: unknown; error: unknown } = {
 		data: null,
 		error: null,
@@ -80,13 +91,14 @@ export function stubProfilesTable(): ProfilesTableStub {
 	const order: jest.Mock = jest.fn(() => ({ limit }));
 	const lt: jest.Mock = jest.fn(() => ({ order }));
 	const or = jest.fn(() => ({
+		eq,
 		maybeSingle,
 		lt,
 		then: (resolve: (value: unknown) => void) => resolve(orResult),
 	}));
 	const insert = jest.fn(() => ({ select }));
 	const update = jest.fn(() => ({ eq }));
-	const remove = jest.fn(() => ({ or }));
+	const remove = jest.fn(() => ({ or, eq }));
 	const upsert = jest.fn(() => ({ select }));
 	const from = jest.fn(() => ({
 		select,
@@ -98,6 +110,9 @@ export function stubProfilesTable(): ProfilesTableStub {
 	}));
 	const setOrResult = (result: { data: unknown; error: unknown }) => {
 		orResult = result;
+	};
+	const setEqResult = (result: { data: unknown; error: unknown }) => {
+		eqResult = result;
 	};
 	return {
 		client: { from },
@@ -116,6 +131,7 @@ export function stubProfilesTable(): ProfilesTableStub {
 		order,
 		limit,
 		setOrResult,
+		setEqResult,
 	};
 }
 

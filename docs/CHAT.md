@@ -29,8 +29,8 @@ navegador ──HTTP upgrade /api/chat──▶ Express + ws (mismo :3000)
                                               │
                         ┌─────────────────────┼─────────────────────┐
                         ▼                     ▼                     ▼
-                  validar token          comprobar amistad     guardar + entregar
-                  (Supabase Auth)        (tabla friendships)  (tabla messages)
+                  validar token     comprobar amigo o grupo    guardar + entregar
+                  (Supabase Auth)   (friendships/group_members) (tabla messages)
 ```
 
 **Ciclo de una conexión:**
@@ -41,23 +41,24 @@ navegador ──HTTP upgrade /api/chat──▶ Express + ws (mismo :3000)
 3. Token válido → se registra el socket y se cancela el temporizador.
    Token inválido o silencio → error + cierre `4401`.
 4. Cada frame `send` se valida (zod), se comprueba amistad
-   **aceptada**, se persiste y se entrega a los sockets del
-   destinatario si está conectado; el emisor siempre recibe
-   confirmación.
+   **aceptada** o membresía del grupo, se persiste y se entrega a los
+   sockets del destinatario (o de cada miembro conectado salvo el
+   emisor, en grupo); el emisor siempre recibe confirmación.
 5. Al cerrar (o caer) un socket se elimina del registro. En apagado
    (`SIGTERM`/`SIGINT`) se cierran los sockets con código `1001`
    antes de parar el HTTP.
 
 **Dónde vive cada cosa:**
 
-| Pieza                           | Fichero                                       |
-| ------------------------------- | --------------------------------------------- |
-| Protocolo (frames y esquemas)   | `src/models/chat.model.ts`                    |
-| Conexiones y dispatch           | `src/chat/chat.gateway.ts`                    |
-| Persistencia e historial        | `src/chat/chat.repository.ts`                 |
-| Regla "solo amigos" (historial) | `src/chat/chat.service.ts`                    |
-| Ruta `GET /:userId/messages`    | `src/chat/chat.routes.ts`                     |
-| Tabla + RLS                     | `src/database/table.registry.ts` (`messages`) |
+| Pieza                              | Fichero                                       |
+| ---------------------------------- | --------------------------------------------- |
+| Protocolo (frames y esquemas)      | `src/models/chat.model.ts`                    |
+| Conexiones y dispatch (1:1+grupos) | `src/chat/chat.gateway.ts`                    |
+| Persistencia e historial 1:1       | `src/chat/chat.repository.ts`                 |
+| Regla "solo amigos" (historial)    | `src/chat/chat.service.ts`                    |
+| Ruta `GET /:userId/messages`       | `src/chat/chat.routes.ts`                     |
+| Grupos (rutas+regla "solo miembro")| `src/groups/groups.routes.ts`, `src/groups/groups.service.ts` |
+| Tablas + RLS                       | `src/database/table.registry.ts` (`messages`, `groups`, `group_members`) |
 
 **Decisiones que condicionan al frontend:**
 
@@ -101,18 +102,20 @@ ws.onopen = () => {
 ## 3. Enviar y recibir
 
 ```ts
-// Enviar (solo a amigos aceptados; body de 1 a 1000 caracteres)
-ws.send(JSON.stringify({ type: 'send', to: friendId, body: 'hola' }));
+// Enviar (a un amigo aceptado o a un grupo donde se es miembro; body de 1 a 1000)
+ws.send(JSON.stringify({ type: 'send', to: friendOrGroupId, body: 'hola' }));
 
 ws.onmessage = (event) => {
 	const frame = JSON.parse(event.data);
 
 	if (frame.type === 'sent') {
 		// { to, id, at } — guardado y (si estaba online) entregado.
+		// En grupo, `to` llega como array de miembros.
 		markAsDelivered(frame.to, frame.id);
 	}
 	if (frame.type === 'message') {
-		// { id, from, body, at } — entrante de un amigo.
+		// { id, from, to, body, at } — entrante de un amigo.
+		// En grupo, `to` es el UUID del grupo.
 		paintMessage(frame);
 	}
 	if (frame.type === 'error') {
@@ -124,12 +127,12 @@ ws.onmessage = (event) => {
 **Errores (`{ type: "error", code }`): la conexión sigue abierta**
 (solo el `auth` fallido la cierra):
 
-| `code`           | Cuándo llega                          | Qué hacer en la UI                                 |
-| ---------------- | ------------------------------------- | -------------------------------------------------- |
-| `BAD_FRAME`      | JSON roto o forma inválida            | Bug del cliente: no reintentar, loguear            |
-| `UNAUTHORIZED`   | Token malo (fuera del `auth` inicial) | Borrar sesión e ir al login                        |
-| `NOT_FRIENDS`    | Sin amistad aceptada con `to`         | No ofrecer el chat con ese usuario; nada se guardó |
-| `INTERNAL_ERROR` | Fallo al guardar                      | Reintentar el envío más tarde                      |
+| `code`           | Cuándo llega                                          | Qué hacer en la UI                                             |
+| ---------------- | ----------------------------------------------------- | -------------------------------------------------------------- |
+| `BAD_FRAME`      | JSON roto o forma inválida                            | Bug del cliente: no reintentar, loguear                        |
+| `UNAUTHORIZED`   | Token malo (fuera del `auth` inicial)                 | Borrar sesión e ir al login                                    |
+| `NOT_FRIENDS`    | Sin amistad aceptada con `to` (ni membresía de grupo) | No ofrecer el chat con ese destino; nada se guardó             |
+| `INTERNAL_ERROR` | Fallo al guardar                                      | Reintentar el envío más tarde                                  |
 
 ---
 
@@ -205,6 +208,8 @@ const older = await fetch(
 - Para la lista de chats no hace falta un historial por amigo:
   `GET /api/chat/conversations` devuelve cada amigo con su último
   mensaje en una sola llamada (ver [API.md](API.md) §20).
+- Los mensajes de grupo aún no tienen historial REST: solo llegan en
+  directo por el socket (al recargar se pierden los anteriores).
 
 ---
 
