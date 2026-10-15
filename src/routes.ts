@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { authRouter } from './auth/auth.routes';
 import { chatRouter } from './chat/chat.routes';
 import { friendsRouter } from './friends/friends.routes';
+import { groupsRouter } from './groups/groups.routes';
 import { usersRouter } from './users/users.routes';
 
 /**
@@ -15,3 +16,4 @@ apiRouter.use('/auth', authRouter);
 apiRouter.use('/friends', friendsRouter);
 apiRouter.use('/chat', chatRouter);
 apiRouter.use('/users', usersRouter);
+apiRouter.use('/groups', groupsRouter);

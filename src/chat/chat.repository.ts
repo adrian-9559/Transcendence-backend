@@ -6,7 +6,8 @@ import type { ChatHistoryQuery, ChatMessage } from '../models';
 export interface MessageRow {
 	id: string;
 	sender_id: string;
-	recipient_id: string;
+	recipient_id: string | null;
+	group_id: string | null;
 	body: string;
 	created_at: string;
 }
@@ -26,7 +27,7 @@ export async function saveMessage(
 	const { data, error } = await client
 		.from('messages')
 		.insert({ sender_id: senderId, recipient_id: recipientId, body })
-		.select('id, sender_id, recipient_id, body, created_at')
+		.select('id, sender_id, recipient_id, group_id, body, created_at')
 		.single();
 
 	if (error) throw mapChatError(error, 'write');
@@ -83,11 +84,33 @@ export async function latestMessage(
 	return messages.length > 0 ? messages[0] : null;
 }
 
+/**
+ * Guarda un mensaje de grupo (destino = grupo, sin recipient). La RLS
+ * exige que el emisor sea miembro; si no, el insert falla.
+ */
+export async function saveGroupMessage(
+	client: SupabaseClient,
+	senderId: string,
+	groupId: string,
+	body: string,
+): Promise<ChatMessage> {
+	const { data, error } = await client
+		.from('messages')
+		.insert({ sender_id: senderId, group_id: groupId, body })
+		.select('id, sender_id, recipient_id, group_id, body, created_at')
+		.single();
+
+	if (error) throw mapChatError(error, 'write');
+	if (!data) throw ApiError.internal('Supabase returned an empty message row');
+	return toChatMessage(data);
+}
+
 export function toChatMessage(row: MessageRow): ChatMessage {
 	return {
 		id: row.id,
 		from: row.sender_id,
-		to: row.recipient_id,
+		// El CHECK de la tabla garantiza que hay exactamente un destino.
+		to: (row.recipient_id ?? row.group_id) as string,
 		body: row.body,
 		at: row.created_at,
 	};

@@ -93,19 +93,44 @@ service_role para enriquecer con perfiles públicos.
 
 ## 6. Tabla `messages` y RLS
 
-`public.messages` guarda el historial del chat (`sender_id` y
-`recipient_id` FK a `auth.users(id)` con `ON DELETE CASCADE`, `body`
-de 1 a 1000 caracteres, `created_at`). Un `CHECK` impide
-auto-mensajes y un índice cubre la conversación por par ordenado
-(`least`/`greatest` + `created_at DESC`).
+`public.messages` guarda el historial del chat 1:1 y de grupo: `sender_id`
+FK a `auth.users(id)` con `ON DELETE CASCADE`, `recipient_id` anulable
+(grupo) y `group_id` anulable FK a `groups(id)`, `body` de 1 a 1000
+caracteres, `created_at`. Un `CHECK` obliga a que exactamente uno de
+`recipient_id`/`group_id` esté presente (el destino es o un amigo o un
+grupo, nunca ambos ni ninguno), otro impide auto-mensajes; un índice
+cubre la conversación por par ordenado (`least`/`greatest` +
+`created_at DESC`) y otro el historial por grupo (`group_id` +
+`created_at DESC`).
 
 RLS activada con dos políticas (en el DDL del registro): leer donde
-se participa (`SELECT`) y escribir solo como emisor (`INSERT` con
-`auth.uid() = sender_id`). Sin `UPDATE` ni `DELETE`: los mensajes son
-inmutables. El WebSocket y el historial operan con el token del
+se participa —emisor, receptor o miembro del grupo— (`SELECT`) y
+escribir solo como emisor (y como miembro si es de grupo) (`INSERT`
+con `auth.uid() = sender_id`). Sin `UPDATE` ni `DELETE`: los mensajes
+son inmutables. El WebSocket y el historial operan con el token del
 propio usuario, sin service_role.
 
-## 7. Troubleshooting
+## 7. Tablas `groups` y `group_members` con RLS
+
+`public.groups` (`id`, `name` de 1 a 50 caracteres, `created_by` FK a
+`auth.users(id)`, `created_at`) más `public.group_members`
+(`group_id` + `user_id` como PK compuesta, ambas FK con
+`ON DELETE CASCADE`, `joined_at`). Borrar un usuario o un grupo
+arrastra sus membresías; borrar un grupo arrastra sus mensajes.
+
+RLS activada en ambas, con visibilidad "solo miembros": `SELECT` en
+`groups` exige ser miembro o creador (el creador debe ver el grupo
+recién creado antes de que existan membresías), `INSERT` exige
+`auth.uid() = created_by`, y `SELECT` en
+`group_members` solo devuelve las filas propias (`auth.uid() =
+user_id`, sin subconsultas: una que se mire a sí misma provoca
+recursión infinita). No hay `INSERT`/`UPDATE`/`DELETE` directos para el
+rol autenticado: altas, invitaciones y salidas pasan por las rutas,
+que operan con service_role tras comprobar la membresía con el token
+del usuario. Sin roles de administrador: cualquier miembro invita y
+saca.
+
+## 8. Troubleshooting
 
 | Síntoma                                            | Causa                                                | Solución                                                     |
 | -------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------ |
@@ -114,7 +139,7 @@ propio usuario, sin service_role.
 | `POST /api/auth/login` → 401 siempre               | Usuario inexistente o contraseña mala (correcto)     | Crea el usuario en Supabase Dashboard → Authentication       |
 | `GET /rest/v1/` → 401 "Only service_role"          | La raíz PostgREST exige service_role                 | Normal: el health usa `/auth/v1/health`, válido con anon key |
 
-## 8. Schema-sync (verificación de tablas al arrancar)
+## 9. Schema-sync (verificación de tablas al arrancar)
 
 Ver **[SCHEMA-SYNC.md](SCHEMA-SYNC.md)**: flujo de verificación/creación,
 por qué conexión SQL directa, archivos, cómo añadir una tabla (3 pasos),
