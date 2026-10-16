@@ -54,8 +54,8 @@ export interface ProfilesTableStub {
 /**
  * Doble de la cadena PostgREST (`from().select().eq().maybeSingle()`,
  * `from().upsert().select().single()`, `select().or()`,
- * `insert()/update()/delete()` encadenados y `select().in()`). Sin fila
- * por defecto (`data: null`).
+ * `select().eq().lt().order().limit()`, `insert()/update()/delete()`
+ * encadenados y `select().in()`). Sin fila por defecto (`data: null`).
  *
  * `or()` es terminal en unas consultas y encadenable en otras, así que
  * devuelve un thenable con `maybeSingle`: `await or()` resuelve lo
@@ -81,6 +81,7 @@ export function stubProfilesTable(): ProfilesTableStub {
 		select,
 		maybeSingle,
 		single,
+		lt,
 		then: (resolve: (value: unknown) => void) => resolve(eqResult),
 	}));
 	let orResult: { data: unknown; error: unknown } = {

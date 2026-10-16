@@ -35,6 +35,7 @@ Formato de todo el tráfico: **JSON UTF-8**.
 | 21  | `GET`    | `/api/groups`                 | Bearer | Mis grupos con sus miembros                 |
 | 22  | `POST`   | `/api/groups/:groupId/members` | Bearer | Añadir un miembro                          |
 | 23  | `DELETE` | `/api/groups/:groupId/members/:userId` | Bearer | Sacar a un miembro (o salir)         |
+| 24  | `GET`    | `/api/groups/:groupId/messages` | Bearer | Historial del grupo                       |
 | 17  | `GET`    | `/api/chat/:userId/messages`  | Bearer | Historial de la conversación                |
 
 Lo que cuelgue de `/api` es el contrato versionado del producto. `/` y
@@ -1006,15 +1007,33 @@ Si el usuario no era miembro, responde 200 igualmente (idempotente).
 **Errores:** 400 (UUID inválido), 401, 404 (no eres miembro o el
 grupo no existe) y 503.
 
-> No hay endpoint de historial de grupo todavía: los mensajes de
-> grupo solo llegan en directo por el WebSocket (§16). El tiempo
-> real usa el mismo socket: el frame `send` acepta `to` con el UUID
-> del grupo además del UUID de amigo, y el frame `message` entrante
-> lleva `to` con el UUID del grupo.
+## 26. `GET /api/groups/:groupId/messages`
+
+Historial del grupo en orden cronológico (los más antiguos primero),
+con la misma forma que el historial 1:1 pero cada mensaje lleva `to`
+con el UUID del grupo.
+
+**Admite — query:**
+
+| Parámetro | Tipo         | Defecto | Reglas             |
+| --------- | ------------ | ------- | ------------------ |
+| `before`  | ISO datetime | —       | Pagina hacia atrás |
+| `limit`   | entero 1–100 | 50      | Tope de mensajes   |
+
+Sin `before` devuelve los últimos `limit`; por dentro se lee en
+descendente y se invierte, así el corte cae sobre el final del hilo.
+
+**Devuelve** (200) `{ messages: ChatMessage[] }`.
+
+**Errores:** 400 (`before` no es fecha o `limit` fuera de rango),
+401, 404 (no eres miembro o el grupo no existe) y 503.
+
+El tiempo real llega por el mismo WebSocket (§16): el frame `send`
+acepta `to` con el UUID del grupo además del UUID de amigo.
 
 ---
 
-## 26. Comportamiento transversal
+## 27. Comportamiento transversal
 
 ### 404
 
@@ -1064,7 +1083,7 @@ permite despliegues sin cortes.
 
 ---
 
-## 27. Modelos
+## 28. Modelos
 
 Viven en `src/models/` y son la fuente de verdad del contrato. Cada uno
 es un esquema Zod que valida y genera su tipo a la vez (`z.infer`), así
@@ -1088,7 +1107,7 @@ Para añadir un campo al perfil se toca el modelo, no la ruta.
 
 ---
 
-## 28. Cómo añadir una ruta nueva
+## 29. Cómo añadir una ruta nueva
 
 1. **Modelo** en `src/models/`: esquema Zod + tipo. Si acepta datos de
    entrada, ese esquema es también su validación.

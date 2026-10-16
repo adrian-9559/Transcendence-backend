@@ -61,7 +61,9 @@ export interface ChatErrorFrame {
  * acotado. Sin `before` devuelve los últimos.
  */
 export const chatHistoryQuerySchema = z.object({
-	before: z.iso.datetime().optional(),
+	// Con offset: Postgres devuelve `+00:00` en los `at` y el frontend
+	// pagina reenviándolos tal cual; sin esto, ese cursor daría 400.
+	before: z.iso.datetime({ offset: true }).optional(),
 	limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 

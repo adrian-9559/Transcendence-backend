@@ -5,15 +5,18 @@ import { parseOrThrow } from '../common/http/validate';
 import { parseBearerToken } from '../common/middleware/require-auth';
 import {
 	addMemberSchema,
+	chatHistoryQuerySchema,
 	createGroupSchema,
 	groupIdParamSchema,
 	type ChatGroup,
+	type ChatHistoryResponse,
 	type GroupListResponse,
 	type RemoveMemberResponse,
 } from '../models';
 import {
 	addGroupMember,
 	createGroup,
+	getGroupHistory,
 	listGroups,
 	removeGroupMember,
 } from './groups.service';
@@ -57,6 +60,26 @@ groupsRouter.post(
 		const { groupId } = parseOrThrow(groupIdParamSchema, req.params);
 		const { userId } = parseOrThrow(addMemberSchema, req.body);
 		sendOk<ChatGroup>(res, await addGroupMember(token, groupId, userId));
+	}),
+);
+
+/**
+ * `GET /api/groups/:groupId/messages` — historial del grupo en
+ * ascendente, paginado por cursor (`?before=<iso>&limit=<1-100>`,
+ * defecto 50 últimos). Solo miembros; si no, 404.
+ */
+groupsRouter.get(
+	'/:groupId/messages',
+	asyncHandler(async (req, res) => {
+		const token = parseBearerToken(req);
+		const { groupId } = parseOrThrow(groupIdParamSchema, {
+			groupId: req.params.groupId,
+		});
+		const query = parseOrThrow(chatHistoryQuerySchema, req.query);
+		sendOk<ChatHistoryResponse>(
+			res,
+			await getGroupHistory(token, groupId, query),
+		);
 	}),
 );
 

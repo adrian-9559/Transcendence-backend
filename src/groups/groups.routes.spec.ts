@@ -290,3 +290,76 @@ describe('DELETE /api/groups/:groupId/members/:userId', () => {
 		expect(badId.status).toBe(400);
 	});
 });
+
+describe('GET /api/groups/:groupId/messages', () => {
+	beforeEach(() => {
+		getUser.mockReset();
+		getUserById.mockReset();
+	});
+
+	it('200 con el historial en ascendente', async () => {
+		const { scoped, admin } = wireAll({
+			[ME]: 'ada@example.com',
+			[THEM]: 'grace@example.com',
+		});
+		scoped.maybeSingle.mockResolvedValue({
+			data: groupRow(),
+			error: null,
+		});
+		admin.setEqResult({
+			data: [{ user_id: ME }, { user_id: THEM }],
+			error: null,
+		});
+		scoped.limit.mockResolvedValue({
+			data: [
+				{
+					id: '66666666-6666-4666-8666-666666666666',
+					sender_id: THEM,
+					recipient_id: null,
+					group_id: GROUP,
+					body: 'segundo',
+					created_at: '2024-01-02T00:00:00.000Z',
+				},
+				{
+					id: '55555555-5555-4555-8555-555555555555',
+					sender_id: ME,
+					recipient_id: null,
+					group_id: GROUP,
+					body: 'primero',
+					created_at: '2024-01-01T00:00:00.000Z',
+				},
+			],
+			error: null,
+		});
+
+		const res = await client.get(`/api/groups/${GROUP}/messages`).set(AUTH);
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toEqual({
+			messages: [
+				expect.objectContaining({ body: 'primero', to: GROUP }),
+				expect.objectContaining({ body: 'segundo', to: GROUP }),
+			],
+		});
+	});
+
+	it('404 si no soy miembro, 400 con UUID malo, 401 sin token', async () => {
+		const { scoped } = wireAll();
+		scoped.maybeSingle.mockResolvedValue({
+			data: groupRow(),
+			error: null,
+		});
+
+		const forbidden = await client
+			.get(`/api/groups/${GROUP}/messages`)
+			.set(AUTH);
+		expect(forbidden.status).toBe(404);
+
+		const badId = await client.get('/api/groups/no-uuid/messages').set(AUTH);
+		expect(badId.status).toBe(400);
+
+		wireAll();
+		const noAuth = await client.get(`/api/groups/${GROUP}/messages`);
+		expect(noAuth.status).toBe(401);
+	});
+});

@@ -92,6 +92,17 @@ describe('chatHistoryQuerySchema', () => {
 		).toEqual({ before: '2024-01-01T00:00:00.000Z', limit: 20 });
 	});
 
+	it('accepts numeric offsets as Postgres returns them', () => {
+		expect(
+			chatHistoryQuerySchema.parse({
+				before: '2024-01-02T00:00:00.000000+00:00',
+			}),
+		).toEqual({
+			before: '2024-01-02T00:00:00.000000+00:00',
+			limit: 50,
+		});
+	});
+
 	it('rejects bad dates and out-of-range limits', () => {
 		expect(chatHistoryQuerySchema.safeParse({ before: 'ayer' }).success).toBe(
 			false,
