@@ -32,6 +32,7 @@ Base local: `http://localhost:3000` · Producción:
 | 21  | `GET`    | `/api/groups`                 | Bearer | Mis grupos con sus miembros          |
 | 22  | `POST`   | `/api/groups/:groupId/members` | Bearer | Añadir un miembro                   |
 | 23  | `DELETE` | `/api/groups/:groupId/members/:userId` | Bearer | Sacar a un miembro (o salir) |
+| 24  | `GET`    | `/api/groups/:groupId/messages` | Bearer | Historial del grupo                |
 
 ---
 
@@ -261,10 +262,18 @@ el grupo se queda vacío, se borra solo.
 → `200 { success, data: { removed: true }, error: null }`
 → `400` · `401` · `404` (no miembro o grupo inexistente) · `503`
 
-Sin historial REST de grupo todavía: los mensajes de grupo solo
-llegan en directo por el mismo WS (`§17`); `send` acepta `to` con
-UUID de amigo o de grupo, y el `message` entrante de grupo lleva
-`to` con el UUID del grupo.
+## 24. `GET /api/groups/:groupId/messages`
+
+Historial del grupo en ascendente, paginado igual que el 1:1
+(`?before=<iso>&limit=1–100`, defecto 50 últimos; el corte cae sobre
+el final del hilo). Cada mensaje lleva `to` con el UUID del grupo.
+
+→ `200 { success, data: { messages }, error: null }`
+→ `400` · `401` · `404` (no miembro o grupo inexistente) · `503`
+
+El tiempo real usa el mismo WS (`§17`): `send` acepta `to` con UUID
+de amigo o de grupo, y el `message` entrante de grupo lleva `to` con
+el UUID del grupo.
 
 ---
 

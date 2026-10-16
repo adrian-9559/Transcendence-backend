@@ -11,6 +11,7 @@ import {
 import {
 	addGroupMember,
 	createGroup,
+	getGroupHistory,
 	listGroups,
 	removeGroupMember,
 } from './groups.service';
@@ -227,6 +228,69 @@ describe('groups.service', () => {
 
 			await expect(
 				addGroupMember('token', GROUP, '55555555-5555-5555-8555-555555555555'),
+			).rejects.toMatchObject({ status: 404 });
+		});
+	});
+
+	describe('getGroupHistory', () => {
+		const older = {
+			id: '55555555-5555-4555-8555-555555555555',
+			sender_id: ME,
+			recipient_id: null,
+			group_id: GROUP,
+			body: 'primero',
+			created_at: '2024-01-01T00:00:00.000Z',
+		};
+		const newer = {
+			...older,
+			id: '66666666-6666-4666-8666-666666666666',
+			body: 'segundo',
+			created_at: '2024-01-02T00:00:00.000Z',
+		};
+
+		it('devuelve el historial en ascendente si soy miembro', async () => {
+			scoped.maybeSingle.mockResolvedValue({
+				data: groupRow(),
+				error: null,
+			});
+			admin.setEqResult({
+				data: [{ user_id: ME }, { user_id: THEM }],
+				error: null,
+			});
+			scoped.limit.mockResolvedValue({
+				data: [newer, older],
+				error: null,
+			});
+
+			await expect(
+				getGroupHistory('token', GROUP, { limit: 50 }),
+			).resolves.toEqual({
+				messages: [
+					expect.objectContaining({ body: 'primero', to: GROUP }),
+					expect.objectContaining({ body: 'segundo', to: GROUP }),
+				],
+			});
+			expect(scoped.limit).toHaveBeenCalled();
+		});
+
+		it('404 si quien pide no es miembro, sin leer mensajes', async () => {
+			scoped.maybeSingle.mockResolvedValue({
+				data: groupRow(),
+				error: null,
+			});
+			admin.setEqResult({ data: [{ user_id: OTHER }], error: null });
+
+			await expect(
+				getGroupHistory('token', GROUP, { limit: 50 }),
+			).rejects.toMatchObject({ status: 404 });
+			expect(scoped.limit).not.toHaveBeenCalled();
+		});
+
+		it('404 con grupo inexistente', async () => {
+			scoped.maybeSingle.mockResolvedValue({ data: null, error: null });
+
+			await expect(
+				getGroupHistory('token', GROUP, { limit: 50 }),
 			).rejects.toMatchObject({ status: 404 });
 		});
 	});

@@ -105,6 +105,29 @@ export async function saveGroupMessage(
 	return toChatMessage(data);
 }
 
+/**
+ * Historial de un grupo, en ascendente para pintarlo directo. Igual
+ * que `listMessages` pero filtrando por `group_id` (usa
+ * messages_group_idx): se lee en descendente y se invierte al salir
+ * para que `limit` corte por el final del hilo, no por su comienzo.
+ */
+export async function listGroupMessages(
+	client: SupabaseClient,
+	groupId: string,
+	query: ChatHistoryQuery,
+): Promise<ChatMessage[]> {
+	const { data, error } = await client
+		.from('messages')
+		.select('id, sender_id, recipient_id, group_id, body, created_at')
+		.eq('group_id', groupId)
+		.lt('created_at', query.before ?? new Date().toISOString())
+		.order('created_at', { ascending: false })
+		.limit(query.limit);
+
+	if (error) throw mapChatError(error, 'read');
+	return ((data ?? []) as MessageRow[]).map(toChatMessage).reverse();
+}
+
 export function toChatMessage(row: MessageRow): ChatMessage {
 	return {
 		id: row.id,

@@ -7,6 +7,8 @@ import {
 } from '../supabase/supabase.client';
 import type {
 	ChatGroup,
+	ChatHistoryQuery,
+	ChatHistoryResponse,
 	CreateGroupRequest,
 	GroupListResponse,
 	RemoveMemberResponse,
@@ -22,6 +24,7 @@ import {
 	removeMember,
 	type GroupRow,
 } from './groups.repository';
+import { listGroupMessages } from '../chat/chat.repository';
 
 /**
  * `POST /api/groups` — crea un grupo con nombre e invitados. El creador
@@ -116,6 +119,25 @@ export async function removeGroupMember(
 		await deleteGroup(admin, groupId);
 	}
 	return { removed: true };
+}
+
+/**
+ * `GET /api/groups/:groupId/messages` — historial del grupo en
+ * ascendente, paginado igual que el 1:1 (`?before=<iso>&limit=<1-100>`).
+ * Solo miembros: cualquier otro caso es 404, sin revelar nada (misma
+ * regla que el resto de rutas de grupo).
+ */
+export async function getGroupHistory(
+	accessToken: string,
+	groupId: string,
+	query: ChatHistoryQuery,
+): Promise<ChatHistoryResponse> {
+	const me = await fetchAuthUser(accessToken);
+	const scoped = getUserScopedClient(accessToken);
+	const admin = getSupabaseAdminClient();
+
+	await requireMember(scoped, admin, groupId, me.id);
+	return { messages: await listGroupMessages(scoped, groupId, query) };
 }
 
 /**

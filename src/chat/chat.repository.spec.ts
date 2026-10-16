@@ -6,6 +6,7 @@ import {
 } from '../testing/supabase.fixtures';
 import {
 	latestMessage,
+	listGroupMessages,
 	listMessages,
 	mapChatError,
 	saveMessage,
@@ -14,6 +15,7 @@ import {
 
 const ME = '11111111-1111-4111-8111-111111111111';
 const THEM = '22222222-2222-4222-8222-222222222222';
+const GROUP = '44444444-4444-4444-8444-444444444444';
 
 const messageRowFixture = {
 	id: '33333333-3333-4333-8333-333333333333',
@@ -132,6 +134,80 @@ describe('chat.repository', () => {
 
 			await expect(
 				listMessages(client, ME, THEM, { limit: 50 }),
+			).rejects.toMatchObject({ status: 503 });
+		});
+	});
+
+	describe('listGroupMessages', () => {
+		const groupRowFixture = {
+			id: '55555555-5555-4555-8555-555555555555',
+			sender_id: ME,
+			recipient_id: null,
+			group_id: GROUP,
+			body: 'hola a todos',
+			created_at: '2024-01-01T00:00:00.000Z',
+		};
+
+		it('filters by group and returns ascending, so limit cuts the latest', async () => {
+			const { stub, client } = withTable();
+			const newer = {
+				...groupRowFixture,
+				id: '66666666-6666-4666-8666-666666666666',
+				created_at: '2024-01-02T00:00:00.000Z',
+			};
+			stub.limit.mockResolvedValue({
+				data: [newer, groupRowFixture],
+				error: null,
+			});
+
+			const messages = await listGroupMessages(client, GROUP, {
+				limit: 20,
+			});
+
+			expect(stub.from).toHaveBeenCalledWith('messages');
+			expect(stub.eq).toHaveBeenCalledWith('group_id', GROUP);
+			expect(stub.or).not.toHaveBeenCalled();
+			expect(stub.lt).toHaveBeenCalledWith('created_at', expect.any(String));
+			expect(stub.order).toHaveBeenCalledWith('created_at', {
+				ascending: false,
+			});
+			expect(stub.limit).toHaveBeenCalledWith(20);
+			expect(messages).toEqual([
+				{
+					id: groupRowFixture.id,
+					from: ME,
+					to: GROUP,
+					body: 'hola a todos',
+					at: '2024-01-01T00:00:00.000Z',
+				},
+				{
+					id: newer.id,
+					from: ME,
+					to: GROUP,
+					body: 'hola a todos',
+					at: '2024-01-02T00:00:00.000Z',
+				},
+			]);
+		});
+
+		it('returns an empty list without rows', async () => {
+			const { stub, client } = withTable();
+			stub.limit.mockResolvedValue({ data: null, error: null });
+
+			await expect(
+				listGroupMessages(client, GROUP, { limit: 50 }),
+			).resolves.toEqual([]);
+		});
+
+		it('maps provider errors', async () => {
+			const { stub, client } = withTable();
+			stub.limit.mockResolvedValue({
+				data: null,
+				error: { code: 'unexpected', status: 500 },
+			});
+
+			await expect(
+				listGroupMessages(client, GROUP, { limit: 50 }),
 			).rejects.toMatchObject({ status: 503 });
 		});
 	});
