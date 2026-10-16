@@ -397,8 +397,9 @@ await fetch(`${API}/api/groups/${groupId}/members/${myId}`, {
 
 Escribir en el grupo usa el mismo WebSocket del chat: el frame `send`
 acepta `to` con el UUID del grupo y el `message` entrante lleva `to`
-con ese UUID. Aún no hay historial REST de grupo: los mensajes de
-grupo solo llegan en directo (detalle en [CHAT.md](CHAT.md)).
+con ese UUID. El historial se lee con
+`GET /api/groups/:groupId/messages` (mismo `?before&limit` que el
+1:1). Detalle en [CHAT.md](CHAT.md).
 
 ---
 

@@ -110,7 +110,7 @@ ws.onmessage = (event) => {
 
 	if (frame.type === 'sent') {
 		// { to, id, at } — guardado y (si estaba online) entregado.
-		// En grupo, `to` llega como array de miembros.
+		// En grupo, `to` es el UUID del grupo.
 		markAsDelivered(frame.to, frame.id);
 	}
 	if (frame.type === 'message') {
@@ -208,8 +208,9 @@ const older = await fetch(
 - Para la lista de chats no hace falta un historial por amigo:
   `GET /api/chat/conversations` devuelve cada amigo con su último
   mensaje en una sola llamada (ver [API.md](API.md) §20).
-- Los mensajes de grupo aún no tienen historial REST: solo llegan en
-  directo por el socket (al recargar se pierden los anteriores).
+- El historial de un grupo se lee con
+  `GET /api/groups/:groupId/messages` (mismo `?before&limit`, mismo
+  ascendente; cada mensaje lleva `to` con el UUID del grupo).
 
 ---
 
