@@ -57,8 +57,8 @@ describeIf('Auth (e2e)', () => {
 
 		expect(res.status).toBe(401);
 		expect(apiError(res)).toEqual({
-			code: 'UNAUTHORIZED',
-			message: 'Invalid credentials',
+			code: 'INVALID_CREDENTIALS',
+			message: 'Invalid email or password',
 		});
 	});
 

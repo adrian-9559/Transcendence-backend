@@ -26,6 +26,26 @@ export const loginRequestSchema = z
 export type LoginRequest = z.infer<typeof loginRequestSchema>;
 
 /**
+ * Códigos de error propios del login. Son la parte del contrato que el
+ * frontend consume para decidir qué mensaje mostrar: el `message` puede
+ * cambiar sin romper nada, el `code` no.
+ *
+ * Los genéricos de la API (`BAD_REQUEST`, `TOO_MANY_REQUESTS`,
+ * `SERVICE_UNAVAILABLE`, `INTERNAL_ERROR`) también puede devolverlos
+ * un login; son los de la tabla de API.md §2.
+ */
+export const loginErrorCodes = [
+	/** El email o la contraseña no cuadran (o el email no existe). */
+	'INVALID_CREDENTIALS',
+	/** La cuenta existe pero el email aún no está confirmado. */
+	'EMAIL_NOT_CONFIRMED',
+	/** La cuenta está deshabilitada por un administrador. */
+	'ACCOUNT_DISABLED',
+] as const;
+
+export type LoginErrorCode = (typeof loginErrorCodes)[number];
+
+/**
  * Respuesta 200 de un login correcto: usuario público + sesión.
  */
 export interface LoginResponse {
