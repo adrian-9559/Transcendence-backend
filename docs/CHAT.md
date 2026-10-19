@@ -55,6 +55,7 @@ navegador ──HTTP upgrade /api/chat──▶ Express + ws (mismo :3000)
 | Protocolo (frames y esquemas)      | `src/models/chat.model.ts`                    |
 | Conexiones y dispatch (1:1+grupos) | `src/chat/chat.gateway.ts`                    |
 | Persistencia e historial 1:1       | `src/chat/chat.repository.ts`                 |
+| Avisos de grupo borrado (bus)      | `src/chat/chat.events.ts`                     |
 | Regla "solo amigos" (historial)    | `src/chat/chat.service.ts`                    |
 | Ruta `GET /:userId/messages`       | `src/chat/chat.routes.ts`                     |
 | Grupos (rutas+regla "solo miembro")| `src/groups/groups.routes.ts`, `src/groups/groups.service.ts` |
@@ -118,11 +119,55 @@ ws.onmessage = (event) => {
 		// En grupo, `to` es el UUID del grupo.
 		paintMessage(frame);
 	}
+	if (frame.type === 'group_deleted') {
+		// { groupId, name } — el grupo ya no existe: lo borró su
+		// administrador (o se disolvió al salir él). Ciérralo en la UI.
+		closeGroup(frame.groupId);
+	}
+	if (frame.type === 'member_added') {
+		// { groupId, name, userId, addedBy } — alguien ha entrado. Si
+		// userId es tu id, te han invitado: abre el grupo.
+		if (frame.userId === myId) openGroup(frame.groupId);
+		else refreshMembers(frame.groupId);
+	}
+	if (frame.type === 'member_removed') {
+		// { groupId, name, userId, removedBy } — alguien ha salido o ha
+		// sido expulsado. Si userId es tu id, te han sacó (o te has
+		// salido): cierra el grupo.
+		if (frame.userId === myId) closeGroup(frame.groupId);
+		else refreshMembers(frame.groupId);
+	}
 	if (frame.type === 'error') {
 		handleChatError(frame.code); // ver tabla de abajo
 	}
 };
 ```
+
+**Frames que envía el servidor:**
+
+| `type`           | Cuándo llega                                              | Campos                |
+| ---------------- | --------------------------------------------------------- | --------------------- |
+| `message`        | Llega un mensaje (1:1 o de grupo)                         | `id, from, to, body, at` |
+| `sent`           | Tu mensaje se guardó                                      | `to, id, at`          |
+| `group_deleted`  | El grupo fue eliminado (o se disolvió)                    | `groupId, name`       |
+| `member_added`   | Un miembro ha entrado en el grupo                         | `groupId, name, userId, addedBy` |
+| `member_removed` | Un miembro ha salido o ha sido expulsado                  | `groupId, name, userId, removedBy` |
+| `error`          | Fallo del envío o del `auth`                              | `code`                |
+
+Los frames de grupo solo los reciben los sockets de los miembros del
+grupo:
+
+- `group_deleted` llega a todos sus miembros (incluido el
+  administrador que lo borró).
+- `member_added` llega a los que ya estaban **y al que entra**: así
+  este último abre la conversación sin recargar.
+- `member_removed` llega a los que quedan **y al que se va**: así sabe
+  al instante que ya no forma parte del grupo (si `userId` es su propio
+  id, es él).
+
+Los miembros que estén offline no se enteran: al recargar, el grupo ya
+no aparece en `GET /api/groups` (si se les expulsó) o su lista de
+miembros está actualizada.
 
 **Errores (`{ type: "error", code }`): la conexión sigue abierta**
 (solo el `auth` fallido la cierra):

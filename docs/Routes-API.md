@@ -33,6 +33,7 @@ Base local: `http://localhost:3000` · Producción:
 | 22  | `POST`   | `/api/groups/:groupId/members` | Bearer | Añadir un miembro                   |
 | 23  | `DELETE` | `/api/groups/:groupId/members/:userId` | Bearer | Sacar a un miembro (o salir) |
 | 24  | `GET`    | `/api/groups/:groupId/messages` | Bearer | Historial del grupo                |
+| 25  | `DELETE` | `/api/groups/:groupId`   | Bearer | Eliminar el grupo (solo el admin)  |
 
 ---
 
@@ -232,15 +233,16 @@ resultados, nunca 404)
 
 Crea un grupo (`{ name: "1–50 chars", memberIds: [<uuid>, …] }`, al
 menos otro invitado además del creador, que queda incluido siempre).
-Cada invitado debe existir.
+Cada invitado debe existir. El creador es el **administrador**
+(`adminId`): el único que puede eliminarlo.
 
-→ `201 { success, data: { id, name, members: [User], createdAt }, error: null }`
+→ `201 { success, data: { id, name, members: [User], adminId, createdAt }, error: null }`
 → `400` (nombre o `memberIds` inválidos, o sin otro miembro) · `401` · `404` (invitado inexistente) · `503`
 
 ## 21. `GET /api/groups`
 
-Mis grupos con sus miembros enriquecidos (`User[]`). Vacío →
-`200 { groups: [] }`.
+Mis grupos con sus miembros enriquecidos (`User[]`) y su `adminId`.
+Vacío → `200 { groups: [] }`.
 
 → `200 { success, data: { groups }, error: null }` · `401` · `503`
 
@@ -248,19 +250,23 @@ Mis grupos con sus miembros enriquecidos (`User[]`). Vacío →
 
 Añade un miembro (`{ userId }`; solo un miembro puede invitar, si no
 404 sin revelar si el grupo existe). Idempotente: si ya lo era, 200
-igualmente.
+igualmente. Los conectados reciben el frame `member_added` (solo si
+entraba de verdad).
 
-→ `200 { success, data: { id, name, members, createdAt }, error: null }`
+→ `200 { success, data: { id, name, members, adminId, createdAt }, error: null }`
 → `400` (UUID inválido) · `401` · `404` (no miembro, grupo o destino inexistente) · `503`
 
 ## 23. `DELETE /api/groups/:groupId/members/:userId`
 
 Saca a un miembro (cualquiera puede sacar a cualquiera; con tu propio
-UUID sales del grupo). Idempotente → 200 aunque no fuera miembro. Si
-el grupo se queda vacío, se borra solo.
+UUID sales del grupo). Idempotente → 200 aunque no fuera miembro. Al
+administrador solo se le saca él mismo (403 si lo intentas siendo otro
+miembro) y, si el administrador se va, el grupo se disuelve. Los
+conectados reciben el frame `member_removed` (o `group_deleted` si el
+grupo se disuelve).
 
 → `200 { success, data: { removed: true }, error: null }`
-→ `400` · `401` · `404` (no miembro o grupo inexistente) · `503`
+→ `400` · `401` · `403` (sacar al administrador sin serlo) · `404` (no miembro o grupo inexistente) · `503`
 
 ## 24. `GET /api/groups/:groupId/messages`
 
@@ -274,6 +280,15 @@ el final del hilo). Cada mensaje lleva `to` con el UUID del grupo.
 El tiempo real usa el mismo WS (`§17`): `send` acepta `to` con UUID
 de amigo o de grupo, y el `message` entrante de grupo lleva `to` con
 el UUID del grupo.
+
+## 25. `DELETE /api/groups/:groupId`
+
+Elimina el grupo (mensajes y membresías en cascada). **Solo el
+administrador** (quien lo creó) puede: 403 para el resto de miembros
+y 404 si no eres miembro (no se revela si el grupo existe).
+
+→ `200 { success, data: { deleted: true }, error: null }`
+→ `400` (UUID inválido) · `401` · `403` (no eres el administrador) · `404` (no miembro o grupo inexistente) · `503`
 
 ---
 

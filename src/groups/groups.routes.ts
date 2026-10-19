@@ -10,12 +10,14 @@ import {
 	groupIdParamSchema,
 	type ChatGroup,
 	type ChatHistoryResponse,
+	type DeleteGroupResponse,
 	type GroupListResponse,
 	type RemoveMemberResponse,
 } from '../models';
 import {
 	addGroupMember,
 	createGroup,
+	deleteGroup,
 	getGroupHistory,
 	listGroups,
 	removeGroupMember,
@@ -85,8 +87,9 @@ groupsRouter.get(
 
 /**
  * `DELETE /api/groups/:groupId/members/:userId` — saca a un miembro
- * (o sale uno mismo). Solo un miembro puede hacerlo. Idempotente, y
- * si el grupo se queda vacío se borra solo.
+ * (o sale uno mismo). Solo un miembro puede hacerlo. Idempotente.
+ * Al administrador solo se le saca él mismo, y si se va el grupo se
+ * disuelve.
  */
 groupsRouter.delete(
 	'/:groupId/members/:userId',
@@ -102,5 +105,21 @@ groupsRouter.delete(
 			res,
 			await removeGroupMember(token, groupId, userId),
 		);
+	}),
+);
+
+/**
+ * `DELETE /api/groups/:groupId` — elimina el grupo y sus mensajes.
+ * Solo el administrador (quien lo creó) puede: 403 para el resto de
+ * miembros y 404 si no eres miembro (no se revela si el grupo existe).
+ */
+groupsRouter.delete(
+	'/:groupId',
+	asyncHandler(async (req, res) => {
+		const token = parseBearerToken(req);
+		const { groupId } = parseOrThrow(groupIdParamSchema, {
+			groupId: req.params.groupId,
+		});
+		sendOk<DeleteGroupResponse>(res, await deleteGroup(token, groupId));
 	}),
 );

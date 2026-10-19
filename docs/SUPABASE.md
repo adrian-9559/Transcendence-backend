@@ -118,17 +118,35 @@ propio usuario, sin service_role.
 `ON DELETE CASCADE`, `joined_at`). Borrar un usuario o un grupo
 arrastra sus membresías; borrar un grupo arrastra sus mensajes.
 
+El creador del grupo es su **administrador** (`groups.created_by`): es
+el único que puede eliminarlo y el único al que se le puede sacar.
+`created_by` es anulable (`ON DELETE SET NULL`): si se borra la cuenta
+del administrador, el grupo se queda sin administrador y ya nadie
+puede eliminarlo.
+
 RLS activada en ambas, con visibilidad "solo miembros": `SELECT` en
 `groups` exige ser miembro o creador (el creador debe ver el grupo
 recién creado antes de que existan membresías), `INSERT` exige
-`auth.uid() = created_by`, y `SELECT` en
-`group_members` solo devuelve las filas propias (`auth.uid() =
-user_id`, sin subconsultas: una que se mire a sí misma provoca
-recursión infinita). No hay `INSERT`/`UPDATE`/`DELETE` directos para el
-rol autenticado: altas, invitaciones y salidas pasan por las rutas,
-que operan con service_role tras comprobar la membresía con el token
-del usuario. Sin roles de administrador: cualquier miembro invita y
-saca.
+`auth.uid() = created_by`, `DELETE` exige `auth.uid() = created_by`
+(solo el administrador borra) y `SELECT` en `group_members` solo
+devuelve las filas propias (`auth.uid() = user_id`, sin subconsultas:
+una que se mire a sí misma provoca recursión infinita). No hay
+`INSERT`/`UPDATE` directos para el rol autenticado en `group_members`:
+altas, invitaciones y salidas pasan por las rutas, que operan con
+service_role tras comprobar la membresía con el token del usuario.
+
+> **Migración en la base ya desplegada**: el schema-sync solo crea
+> tablas que faltan, no altera las existentes, así que la política
+> `groups_delete_creator` hay que crearla a mano (Dashboard → SQL
+> editor, una sola vez):
+>
+> ```sql
+> DROP POLICY IF EXISTS "groups_delete_creator" ON groups;
+> CREATE POLICY "groups_delete_creator" ON groups FOR DELETE USING (auth.uid() = created_by);
+> ```
+>
+> Es idempotente: repetirla no rompe nada. En un entorno nuevo no hace
+> falta: `DB_SYNC=true` ya la crea con el resto del DDL del registro.
 
 ## 8. Troubleshooting
 
