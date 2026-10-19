@@ -70,7 +70,9 @@ export const TABLES: TableDefinition[] = [
 		DROP POLICY IF EXISTS "groups_select_member" ON groups;
 		CREATE POLICY "groups_select_member" ON groups FOR SELECT USING (auth.uid() = created_by OR EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = groups.id AND m.user_id = auth.uid()));
 		DROP POLICY IF EXISTS "groups_insert_creator" ON groups;
-		CREATE POLICY "groups_insert_creator" ON groups FOR INSERT WITH CHECK (auth.uid() = created_by);`,
+		CREATE POLICY "groups_insert_creator" ON groups FOR INSERT WITH CHECK (auth.uid() = created_by);
+		DROP POLICY IF EXISTS "groups_delete_creator" ON groups;
+		CREATE POLICY "groups_delete_creator" ON groups FOR DELETE USING (auth.uid() = created_by);`,
 	},
 	{
 		name: 'group_members',

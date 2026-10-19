@@ -8,12 +8,20 @@ import { isGroupMember, listMembers } from '../groups/groups.repository';
 import { saveGroupMessage, saveMessage } from './chat.repository';
 import {
 	attachChatGateway,
+	broadcastGroupDeleted,
+	broadcastMemberAdded,
+	broadcastMemberRemoved,
 	createConnectionRegistry,
 	heartbeatTick,
 	sendError,
 	CLOSE_AUTH_REQUIRED,
 	type ConnectionRegistry,
 } from './chat.gateway';
+import {
+	publishGroupDeleted,
+	publishMemberAdded,
+	publishMemberRemoved,
+} from './chat.events';
 
 jest.mock('../auth/auth.service', () => ({
 	fetchAuthUser: jest.fn(),
@@ -189,6 +197,107 @@ describe('sendError', () => {
 		sendError(socket, 'BAD_FRAME');
 
 		expect(socket.send).not.toHaveBeenCalled();
+	});
+});
+
+describe('broadcastGroupDeleted', () => {
+	it('envía el frame a los sockets abiertos de los miembros', () => {
+		const registry = createConnectionRegistry();
+		const open = {
+			readyState: WebSocket.OPEN,
+			send: jest.fn(),
+		} as unknown as WebSocket;
+		const closed = {
+			readyState: WebSocket.CLOSED,
+			send: jest.fn(),
+		} as unknown as WebSocket;
+		registry.add(ME, open);
+		registry.add(THEM, closed);
+
+		broadcastGroupDeleted(registry, {
+			groupId: '44444444-4444-4444-8444-444444444444',
+			name: 'Equipo',
+			memberIds: [ME, THEM, '33333333-3333-4333-8333-333333333333'],
+		});
+
+		expect(open.send).toHaveBeenCalledWith(
+			JSON.stringify({
+				type: 'group_deleted',
+				groupId: '44444444-4444-4444-8444-444444444444',
+				name: 'Equipo',
+			}),
+		);
+		expect(closed.send).not.toHaveBeenCalled();
+	});
+});
+
+describe('broadcastMemberAdded', () => {
+	it('envía el frame a los sockets abiertos de los miembros', () => {
+		const registry = createConnectionRegistry();
+		const open = {
+			readyState: WebSocket.OPEN,
+			send: jest.fn(),
+		} as unknown as WebSocket;
+		const closed = {
+			readyState: WebSocket.CLOSED,
+			send: jest.fn(),
+		} as unknown as WebSocket;
+		registry.add(ME, open);
+		registry.add(THEM, closed);
+
+		broadcastMemberAdded(registry, {
+			groupId: '44444444-4444-4444-8444-444444444444',
+			name: 'Equipo',
+			userId: THEM,
+			addedBy: ME,
+			memberIds: [ME, THEM],
+		});
+
+		expect(open.send).toHaveBeenCalledWith(
+			JSON.stringify({
+				type: 'member_added',
+				groupId: '44444444-4444-4444-8444-444444444444',
+				name: 'Equipo',
+				userId: THEM,
+				addedBy: ME,
+			}),
+		);
+		expect(closed.send).not.toHaveBeenCalled();
+	});
+});
+
+describe('broadcastMemberRemoved', () => {
+	it('envía el frame a los sockets abiertos de los miembros', () => {
+		const registry = createConnectionRegistry();
+		const open = {
+			readyState: WebSocket.OPEN,
+			send: jest.fn(),
+		} as unknown as WebSocket;
+		const closed = {
+			readyState: WebSocket.CLOSED,
+			send: jest.fn(),
+		} as unknown as WebSocket;
+		registry.add(ME, open);
+		registry.add(THEM, closed);
+
+		broadcastMemberRemoved(registry, {
+			groupId: '44444444-4444-4444-8444-444444444444',
+			name: 'Equipo',
+			userId: THEM,
+			removedBy: ME,
+			memberIds: [ME, THEM],
+		});
+
+		expect(open.send).toHaveBeenCalledWith(
+			JSON.stringify({
+				type: 'member_removed',
+				groupId: '44444444-4444-4444-8444-444444444444',
+				name: 'Equipo',
+				userId: THEM,
+				removedBy: ME,
+			}),
+		);
+		expect(closed.send).not.toHaveBeenCalled();
 	});
 });
 
@@ -418,6 +527,143 @@ describe('attachChatGateway', () => {
 
 		expect(ws.readyState).toBe(WebSocket.OPEN);
 		expect(gateway.registry.count()).toBe(1);
+	});
+
+	it('notifica a los sockets de los miembros cuando se borra el grupo', async () => {
+		const GROUP = '44444444-4444-4444-8444-444444444444';
+		await boot();
+		const member = await authedSocket('token-them');
+		const admin = await authedSocket('token-me');
+		const toMember = nextMessage(member);
+		const toAdmin = nextMessage(admin);
+
+		publishGroupDeleted({
+			groupId: GROUP,
+			name: 'Equipo',
+			memberIds: [ME, THEM],
+		});
+
+		const expected = {
+			type: 'group_deleted',
+			groupId: GROUP,
+			name: 'Equipo',
+		};
+		expect(await toMember).toEqual(expected);
+		expect(await toAdmin).toEqual(expected);
+	});
+
+	it('notifica a los sockets cuando un miembro sale del grupo', async () => {
+		const GROUP = '44444444-4444-4444-8444-444444444444';
+		await boot();
+		// El que se va también está conectado: es quien más lo necesita.
+		const leaving = await authedSocket('token-them');
+		const remaining = await authedSocket('token-me');
+		const toLeaving = nextMessage(leaving);
+		const toRemaining = nextMessage(remaining);
+
+		publishMemberRemoved({
+			groupId: GROUP,
+			name: 'Equipo',
+			userId: THEM,
+			removedBy: ME,
+			memberIds: [ME, THEM],
+		});
+
+		const expected = {
+			type: 'member_removed',
+			groupId: GROUP,
+			name: 'Equipo',
+			userId: THEM,
+			removedBy: ME,
+		};
+		expect(await toLeaving).toEqual(expected);
+		expect(await toRemaining).toEqual(expected);
+	});
+
+	it('notifica a los sockets cuando un miembro entra en el grupo', async () => {
+		const GROUP = '44444444-4444-4444-8444-444444444444';
+		await boot();
+		// El que entra también está conectado: abre la conversación con
+		// este aviso, sin recargar.
+		const newcomer = await authedSocket('token-them');
+		const inviter = await authedSocket('token-me');
+		const toNewcomer = nextMessage(newcomer);
+		const toInviter = nextMessage(inviter);
+
+		publishMemberAdded({
+			groupId: GROUP,
+			name: 'Equipo',
+			userId: THEM,
+			addedBy: ME,
+			memberIds: [ME, THEM],
+		});
+
+		const expected = {
+			type: 'member_added',
+			groupId: GROUP,
+			name: 'Equipo',
+			userId: THEM,
+			addedBy: ME,
+		};
+		expect(await toNewcomer).toEqual(expected);
+		expect(await toInviter).toEqual(expected);
+	});
+
+	it('aguanta que un socket falle al recibir el aviso', async () => {
+		await boot();
+		const broken = {
+			readyState: WebSocket.OPEN,
+			send: jest.fn(() => {
+				throw new Error('socket roto');
+			}),
+		} as unknown as WebSocket;
+		registry.add(THEM, broken);
+
+		expect(() =>
+			publishGroupDeleted({
+				groupId: '44444444-4444-4444-8444-444444444444',
+				name: 'Equipo',
+				memberIds: [THEM],
+			}),
+		).not.toThrow();
+		expect(() =>
+			publishMemberRemoved({
+				groupId: '44444444-4444-4444-8444-444444444444',
+				name: 'Equipo',
+				userId: THEM,
+				removedBy: ME,
+				memberIds: [THEM],
+			}),
+		).not.toThrow();
+		expect(() =>
+			publishMemberAdded({
+				groupId: '44444444-4444-4444-8444-444444444444',
+				name: 'Equipo',
+				userId: THEM,
+				addedBy: ME,
+				memberIds: [THEM],
+			}),
+		).not.toThrow();
+	});
+
+	it('no avisa a quien no es miembro del grupo borrado', async () => {
+		const GROUP = '44444444-4444-4444-8444-444444444444';
+		await boot();
+		const outsider = await authedSocket('token-them');
+		const admin = await authedSocket('token-me');
+		const toAdmin = nextMessage(admin);
+		const receivedByOutsider: unknown[] = [];
+		outsider.on('message', (data) => receivedByOutsider.push(data));
+
+		publishGroupDeleted({
+			groupId: GROUP,
+			name: 'Equipo',
+			memberIds: [ME],
+		});
+
+		expect(await toAdmin).toMatchObject({ type: 'group_deleted' });
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(receivedByOutsider).toHaveLength(0);
 	});
 
 	it('close() shuts everything down', async () => {

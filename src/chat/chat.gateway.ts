@@ -1,6 +1,7 @@
 import type { Server as HttpServer } from 'node:http';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
 import { fetchAuthUser } from '../auth/auth.service';
+import { logger } from '../common/logger';
 import {
 	getSupabaseAdminClient,
 	getUserScopedClient,
@@ -9,12 +10,23 @@ import {
 	chatAuthFrameSchema,
 	chatSendFrameSchema,
 	type ChatErrorFrame,
+	type ChatGroupDeletedFrame,
+	type ChatMemberAddedFrame,
+	type ChatMemberRemovedFrame,
 	type ChatMessage,
 	type ChatMessageFrame,
 	type ChatSentFrame,
 } from '../models';
 import { findBetween } from '../friends/friendships.repository';
 import { isGroupMember, listMembers } from '../groups/groups.repository';
+import {
+	onGroupDeleted,
+	onMemberAdded,
+	onMemberRemoved,
+	type GroupDeletedEvent,
+	type MemberAddedEvent,
+	type MemberRemovedEvent,
+} from './chat.events';
 import { saveGroupMessage, saveMessage } from './chat.repository';
 
 /** Cierre cuando el cliente no se autentica en plazo o el token no vale. */
@@ -142,16 +154,122 @@ export function attachChatGateway(
 	);
 	heartbeat.unref();
 
+	// Los avisos de grupo llegan por REST (borrado, salidas): el bus los
+	// reparte a los sockets de los miembros (ver chat.events.ts). Un
+	// fallo al avisar no puede tumbar lo que ya ocurrió en la BD.
+	const announce = (what: string, send: () => void) => {
+		try {
+			send();
+		} catch (error) {
+			logger.warn(
+				`Could not announce ${what}: ${
+					error instanceof Error ? error.message : 'unknown error'
+				}`,
+			);
+		}
+	};
+	const unsubscribers = [
+		onGroupDeleted((event) =>
+			announce(`the deleted group ${event.groupId}`, () =>
+				broadcastGroupDeleted(registry, event),
+			),
+		),
+		onMemberAdded((event) =>
+			announce(`the member added to ${event.groupId}`, () =>
+				broadcastMemberAdded(registry, event),
+			),
+		),
+		onMemberRemoved((event) =>
+			announce(`the member removed from ${event.groupId}`, () =>
+				broadcastMemberRemoved(registry, event),
+			),
+		),
+	];
+
 	return {
 		registry,
 		close: () => {
 			clearInterval(heartbeat);
+			for (const unsubscribe of unsubscribers) {
+				unsubscribe();
+			}
 			for (const socket of wss.clients) {
 				socket.close(1001, 'Server shutting down');
 			}
 			wss.close();
 		},
 	};
+}
+
+/**
+ * Avisa a los sockets de los miembros de que el grupo ya no existe.
+ * Silencioso con los sockets cerrados: no es un error, simplemente no
+ * hay a quién avisar.
+ */
+export function broadcastGroupDeleted(
+	registry: ConnectionRegistry,
+	event: GroupDeletedEvent,
+): void {
+	const frame: ChatGroupDeletedFrame = {
+		type: 'group_deleted',
+		groupId: event.groupId,
+		name: event.name,
+	};
+	sendToMembers(registry, event.memberIds, frame);
+}
+
+/**
+ * Avisa a los sockets de los miembros de que alguien ha entrado en el
+ * grupo. El que entra también lo recibe: así su cliente puede abrir la
+ * conversación sin recargar.
+ */
+export function broadcastMemberAdded(
+	registry: ConnectionRegistry,
+	event: MemberAddedEvent,
+): void {
+	const frame: ChatMemberAddedFrame = {
+		type: 'member_added',
+		groupId: event.groupId,
+		name: event.name,
+		userId: event.userId,
+		addedBy: event.addedBy,
+	};
+	sendToMembers(registry, event.memberIds, frame);
+}
+
+/**
+ * Avisa a los sockets de los miembros de que alguien ha salido (o ha
+ * sido expulsado) del grupo. El que se va también lo recibe: así sabe
+ * que ya no forma parte de él.
+ */
+export function broadcastMemberRemoved(
+	registry: ConnectionRegistry,
+	event: MemberRemovedEvent,
+): void {
+	const frame: ChatMemberRemovedFrame = {
+		type: 'member_removed',
+		groupId: event.groupId,
+		name: event.name,
+		userId: event.userId,
+		removedBy: event.removedBy,
+	};
+	sendToMembers(registry, event.memberIds, frame);
+}
+
+/** Reparte un frame a los sockets abiertos de una lista de miembros. */
+function sendToMembers(
+	registry: ConnectionRegistry,
+	memberIds: string[],
+	frame: object,
+): void {
+	const payload = JSON.stringify(frame);
+	for (const memberId of memberIds) {
+		for (const peer of registry.get(memberId)) {
+			if (peer.readyState === WebSocket.OPEN) {
+				peer.send(payload);
+			}
+		}
+	}
 }
 
 /** Frames de `ws` llegan como `RawData`: normaliza a texto. */

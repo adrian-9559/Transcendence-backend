@@ -48,6 +48,48 @@ export interface ChatMessageFrame {
 	at: string;
 }
 
+/**
+ * Frame `group_deleted`: el grupo ya no existe (lo eliminó su
+ * administrador, o se disolvió al salir él). Lo reciben los sockets de
+ * sus miembros para cerrar la conversación en la UI.
+ */
+export interface ChatGroupDeletedFrame {
+	type: 'group_deleted';
+	groupId: string;
+	name: string;
+}
+
+/**
+ * Frame `member_added`: un miembro nuevo ha entrado en el grupo. Lo
+ * reciben los sockets de los miembros (incluido el que entra): el
+ * nuevo lo usa para abrir la conversación y el resto para actualizar
+ * su lista de miembros.
+ */
+export interface ChatMemberAddedFrame {
+	type: 'member_added';
+	groupId: string;
+	name: string;
+	/** Miembro que acaba de entrar. */
+	userId: string;
+	/** Quien lo invitó (si se añadió solo, es él mismo). */
+	addedBy: string;
+}
+
+/**
+ * Frame `member_removed`: un miembro ha salido o ha sido expulsado del
+ * grupo. Lo reciben los sockets de los miembros (incluido el que se va):
+ * el expulsado cierra la conversación y el resto actualiza su lista.
+ */
+export interface ChatMemberRemovedFrame {
+	type: 'member_removed';
+	groupId: string;
+	name: string;
+	/** Miembro que se va o es expulsado. */
+	userId: string;
+	/** Quien lo sacó (si se va solo, es él mismo). */
+	removedBy: string;
+}
+
 export interface ChatErrorFrame {
 	type: 'error';
 	// NOT_FRIENDS cubre "no puedes escribir aquí": sin amistad en 1:1

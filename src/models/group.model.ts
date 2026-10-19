@@ -2,15 +2,18 @@ import { z } from 'zod';
 import type { User } from './user.model';
 
 /**
- * Grupos de chat (tabla `groups` + `group_members`). Sin roles: todos
- * los miembros pueden añadir y quitar; el grupo se borra solo cuando
- * se queda vacío. No hace falta ser amigos entre sí para compartir
- * grupo, solo coincidir en él.
+ * Grupos de chat (tabla `groups` + `group_members`). El creador es el
+ * **administrador** del grupo (`created_by`): es el único que puede
+ * eliminarlo y el único al que se le puede sacar. Los demás miembros
+ * pueden invitar y salir. No hace falta ser amigos entre sí para
+ * compartir grupo, solo coincidir en él.
  */
 export interface ChatGroup {
 	id: string;
 	name: string;
 	members: User[];
+	/** UUID del administrador (el creador). `null` si su cuenta se borró. */
+	adminId: string | null;
 	createdAt: string;
 }
 
@@ -51,4 +54,9 @@ export const groupIdParamSchema = z.object({
 
 export interface RemoveMemberResponse {
 	removed: true;
+}
+
+/** Body de `DELETE /api/groups/:groupId` (solo el administrador). */
+export interface DeleteGroupResponse {
+	deleted: true;
 }

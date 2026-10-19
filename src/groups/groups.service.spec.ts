@@ -11,10 +11,16 @@ import {
 import {
 	addGroupMember,
 	createGroup,
+	deleteGroup,
 	getGroupHistory,
 	listGroups,
 	removeGroupMember,
 } from './groups.service';
+import {
+	publishGroupDeleted,
+	publishMemberAdded,
+	publishMemberRemoved,
+} from '../chat/chat.events';
 
 jest.mock('../supabase/supabase.client', () => ({
 	getSupabaseClient: jest.fn(),
@@ -22,6 +28,12 @@ jest.mock('../supabase/supabase.client', () => ({
 	getUserScopedClient: jest.fn(),
 	resetSupabaseClient: jest.fn(),
 	pingSupabase: jest.fn(),
+}));
+
+jest.mock('../chat/chat.events', () => ({
+	publishGroupDeleted: jest.fn(),
+	publishMemberAdded: jest.fn(),
+	publishMemberRemoved: jest.fn(),
 }));
 
 jest.mock('../common/logger', () => ({
@@ -86,6 +98,14 @@ function groupRow() {
 	};
 }
 
+/** Cambia la identidad del portador (resuelve `fetchAuthUser`). */
+function actAs(userId: string) {
+	getUser.mockResolvedValue({
+		data: { user: { ...supabaseUserFixture, id: userId } },
+		error: null,
+	});
+}
+
 /**
  * Sin red: clientes stub con la cadena PostgREST. El proveedor Auth
  * responde detrás de `getUser` (identidad) y `getUserById` (detalle).
@@ -97,6 +117,9 @@ describe('groups.service', () => {
 	beforeEach(() => {
 		getUser.mockReset();
 		getUserById.mockReset();
+		jest.mocked(publishGroupDeleted).mockClear();
+		jest.mocked(publishMemberAdded).mockClear();
+		jest.mocked(publishMemberRemoved).mockClear();
 		({ scoped, admin } = wireAll({
 			[ME]: 'ada@example.com',
 			[THEM]: 'grace@example.com',
@@ -127,6 +150,7 @@ describe('groups.service', () => {
 			expect(group).toMatchObject({
 				id: GROUP,
 				name: 'Equipo',
+				adminId: ME,
 				members: [
 					expect.objectContaining({ email: 'ada@example.com' }),
 					expect.objectContaining({ email: 'grace@example.com' }),
@@ -213,6 +237,40 @@ describe('groups.service', () => {
 			expect(admin.upsert).not.toHaveBeenCalled();
 		});
 
+		it('avisa por el websocket de la entrada, también al que entra', async () => {
+			scoped.maybeSingle.mockResolvedValue({
+				data: groupRow(),
+				error: null,
+			});
+			// Antes de la invitación solo está ME: OTHER es el que entra.
+			admin.setEqResult({ data: [{ user_id: ME }], error: null });
+
+			await addGroupMember('token', GROUP, OTHER);
+
+			expect(publishMemberAdded).toHaveBeenCalledWith({
+				groupId: GROUP,
+				name: 'Equipo',
+				userId: OTHER,
+				addedBy: ME,
+				memberIds: [ME, OTHER],
+			});
+		});
+
+		it('no avisa si el usuario ya era miembro (invitación idempotente)', async () => {
+			scoped.maybeSingle.mockResolvedValue({
+				data: groupRow(),
+				error: null,
+			});
+			admin.setEqResult({
+				data: [{ user_id: ME }, { user_id: OTHER }],
+				error: null,
+			});
+
+			await addGroupMember('token', GROUP, OTHER);
+
+			expect(publishMemberAdded).not.toHaveBeenCalled();
+		});
+
 		it('404 con grupo inexistente o destino inexistente', async () => {
 			scoped.maybeSingle.mockResolvedValue({ data: null, error: null });
 
@@ -296,7 +354,7 @@ describe('groups.service', () => {
 	});
 
 	describe('removeGroupMember', () => {
-		it('saca al miembro y mantiene el grupo con gente dentro', async () => {
+		it('saca al miembro y deja el grupo en pie', async () => {
 			scoped.maybeSingle.mockResolvedValue({
 				data: groupRow(),
 				error: null,
@@ -310,21 +368,104 @@ describe('groups.service', () => {
 			const result = await removeGroupMember('token', GROUP, THEM);
 
 			expect(result).toEqual({ removed: true });
-			expect(admin.remove).toHaveBeenCalled();
+			expect(admin.eq).toHaveBeenCalledWith('user_id', THEM);
+			// Solo el administrador borra el grupo: aquí no se toca.
+			expect(admin.eq).not.toHaveBeenCalledWith('id', GROUP);
 		});
 
-		it('borra el grupo al quedar vacío', async () => {
+		it('el administrador que sale disuelve el grupo', async () => {
 			scoped.maybeSingle.mockResolvedValue({
 				data: groupRow(),
 				error: null,
 			});
-			admin.setEqResult({ data: [{ user_id: ME }], error: null });
+			admin.setEqResult({
+				data: [{ user_id: ME }, { user_id: THEM }],
+				error: null,
+			});
 			admin.setOrResult({ data: null, error: null });
 
 			await expect(removeGroupMember('token', GROUP, ME)).resolves.toEqual({
 				removed: true,
 			});
-			expect(admin.remove).toHaveBeenCalled();
+			expect(admin.eq).toHaveBeenCalledWith('id', GROUP);
+			expect(publishGroupDeleted).toHaveBeenCalledWith({
+				groupId: GROUP,
+				name: 'Equipo',
+				memberIds: [ME, THEM],
+			});
+		});
+
+		it('no avisa de un borrado si el grupo sigue en pie', async () => {
+			scoped.maybeSingle.mockResolvedValue({
+				data: groupRow(),
+				error: null,
+			});
+			admin.setEqResult({
+				data: [{ user_id: ME }, { user_id: THEM }],
+				error: null,
+			});
+			admin.setOrResult({ data: null, error: null });
+
+			await removeGroupMember('token', GROUP, THEM);
+
+			expect(publishGroupDeleted).not.toHaveBeenCalled();
+		});
+
+		it('avisa por el websocket de la salida, también al que se va', async () => {
+			scoped.maybeSingle.mockResolvedValue({
+				data: groupRow(),
+				error: null,
+			});
+			admin.setEqResult({
+				data: [{ user_id: ME }, { user_id: THEM }],
+				error: null,
+			});
+			admin.setOrResult({ data: null, error: null });
+
+			await removeGroupMember('token', GROUP, THEM);
+
+			expect(publishMemberRemoved).toHaveBeenCalledWith({
+				groupId: GROUP,
+				name: 'Equipo',
+				userId: THEM,
+				removedBy: ME,
+				memberIds: [ME, THEM],
+			});
+			expect(publishGroupDeleted).not.toHaveBeenCalled();
+		});
+
+		it('avisa de la disolución, no de una salida, cuando se va el admin', async () => {
+			scoped.maybeSingle.mockResolvedValue({
+				data: groupRow(),
+				error: null,
+			});
+			admin.setEqResult({
+				data: [{ user_id: ME }, { user_id: THEM }],
+				error: null,
+			});
+			admin.setOrResult({ data: null, error: null });
+
+			await removeGroupMember('token', GROUP, ME);
+
+			expect(publishMemberRemoved).not.toHaveBeenCalled();
+			expect(publishGroupDeleted).toHaveBeenCalled();
+		});
+
+		it('403 si un miembro intenta sacar al administrador', async () => {
+			actAs(THEM);
+			scoped.maybeSingle.mockResolvedValue({
+				data: groupRow(),
+				error: null,
+			});
+			admin.setEqResult({
+				data: [{ user_id: ME }, { user_id: THEM }],
+				error: null,
+			});
+
+			await expect(removeGroupMember('token', GROUP, ME)).rejects.toMatchObject(
+				{ status: 403 },
+			);
+			expect(admin.remove).not.toHaveBeenCalled();
 		});
 
 		it('404 si quien pide no es miembro', async () => {
@@ -337,6 +478,85 @@ describe('groups.service', () => {
 			await expect(
 				removeGroupMember('token', GROUP, THEM),
 			).rejects.toMatchObject({ status: 404 });
+		});
+	});
+
+	describe('deleteGroup', () => {
+		it('el administrador borra el grupo', async () => {
+			scoped.maybeSingle.mockResolvedValue({
+				data: groupRow(),
+				error: null,
+			});
+			admin.setEqResult({
+				data: [{ user_id: ME }, { user_id: THEM }],
+				error: null,
+			});
+			admin.setOrResult({ data: null, error: null });
+
+			await expect(deleteGroup('token', GROUP)).resolves.toEqual({
+				deleted: true,
+			});
+			expect(admin.remove).toHaveBeenCalled();
+			expect(admin.eq).toHaveBeenCalledWith('id', GROUP);
+		});
+
+		it('avisa por el websocket a los miembros del grupo borrado', async () => {
+			scoped.maybeSingle.mockResolvedValue({
+				data: groupRow(),
+				error: null,
+			});
+			admin.setEqResult({
+				data: [{ user_id: ME }, { user_id: THEM }],
+				error: null,
+			});
+			admin.setOrResult({ data: null, error: null });
+
+			await deleteGroup('token', GROUP);
+
+			expect(publishGroupDeleted).toHaveBeenCalledWith({
+				groupId: GROUP,
+				name: 'Equipo',
+				memberIds: [ME, THEM],
+			});
+		});
+
+		it('403 si soy miembro pero no el administrador', async () => {
+			actAs(THEM);
+			scoped.maybeSingle.mockResolvedValue({
+				data: groupRow(),
+				error: null,
+			});
+			admin.setEqResult({
+				data: [{ user_id: ME }, { user_id: THEM }],
+				error: null,
+			});
+
+			await expect(deleteGroup('token', GROUP)).rejects.toMatchObject({
+				status: 403,
+			});
+			expect(admin.remove).not.toHaveBeenCalled();
+		});
+
+		it('404 si no soy miembro, sin revelar si el grupo existe', async () => {
+			actAs(OTHER);
+			scoped.maybeSingle.mockResolvedValue({
+				data: groupRow(),
+				error: null,
+			});
+			admin.setEqResult({ data: [{ user_id: ME }], error: null });
+
+			await expect(deleteGroup('token', GROUP)).rejects.toMatchObject({
+				status: 404,
+			});
+			expect(admin.remove).not.toHaveBeenCalled();
+		});
+
+		it('404 si el grupo no existe', async () => {
+			scoped.maybeSingle.mockResolvedValue({ data: null, error: null });
+
+			await expect(deleteGroup('token', GROUP)).rejects.toMatchObject({
+				status: 404,
+			});
 		});
 	});
 });
