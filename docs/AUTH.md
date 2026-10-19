@@ -89,12 +89,13 @@ por hecha.
 
 **Si falla:**
 
-| Status | Qué significa                                              | Qué hacer en la UI                                |
-| ------ | ---------------------------------------------------------- | ------------------------------------------------- |
-| 400    | Datos inválidos (`error.details` dice qué campo y por qué) | Pintar el error junto a cada campo del formulario |
-| 409    | `This email is already registered`                         | Ofrecer "¿ya tienes cuenta? Inicia sesión"        |
-| 429    | Demasiados intentos                                        | Pedir que espere y reintente                      |
-| 503    | Supabase caído                                             | Aviso genérico + reintentar más tarde             |
+| Status | `error.code`         | `error.message`                              | Qué significa                                              | Qué hacer en la UI                                |
+| ------ | -------------------- | -------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------- |
+| 400    | `BAD_REQUEST`        | `Invalid request data` (+ `details` por campo) | El body no valida: falta un campo, el email no tiene formato, la contraseña no cumple la política | Pintar el error junto a cada campo del formulario |
+| 400    | `BAD_REQUEST`        | El del proveedor (p. ej. `Password should be at least 6 characters`) | La contraseña no cumple la política de Supabase | Pintarlo tal cual: ya dice qué falta |
+| 409    | `CONFLICT`           | `This email is already registered`            | Ya hay una cuenta con ese email                            | Ofrecer "¿ya tienes cuenta? Inicia sesión"        |
+| 429    | `TOO_MANY_REQUESTS`  | `Too many attempts. Try again later`           | Rate limit de Supabase                                     | Pedir que espere y reintente                      |
+| 503    | `SERVICE_UNAVAILABLE`| `The authentication service is unavailable`    | Supabase caído                                              | Aviso genérico + reintentar más tarde             |
 
 El 409 **sí** dice que el email existe (no hay otra forma de guiar al
 usuario al login). Es el comportamiento estándar.
@@ -234,6 +235,15 @@ caduca. Si no lo borras, queda un token zombi en el navegador. El 200
 (`{ loggedOut: true, scope }`) confirma la revocación, no sustituye el
 borrado local.
 
+**Si falla:**
+
+| Status | `error.code`         | `error.message`                        | Qué significa                                     | Qué hacer en la UI                   |
+| ------ | -------------------- | -------------------------------------- | ------------------------------------------------- | ------------------------------------ |
+| 401    | `UNAUTHORIZED`       | `Session already closed or token invalid` | La sesión ya estaba cerrada o el token no vale | Borra lo guardado y vuelve al login |
+| 429    | `TOO_MANY_REQUESTS`  | `Too many attempts. Try again later`   | Rate limit                                          | Espera y reintenta                   |
+| 503    | `SERVICE_UNAVAILABLE`| `The authentication service is unavailable` | Supabase no responde                          | Aviso genérico + reintentar          |
+| 400    | `BAD_REQUEST`        | `Logout failed`                        | Respuesta inesperada de Supabase                  | Cierra la sesión local igualmente    |
+
 ---
 
 ## 7. Borrar la cuenta — `DELETE /api/auth/account`
@@ -257,6 +267,15 @@ forgetSession(); // obligatorio, como en el logout
   usuario: muéstralo como error genérico).
 - Pide confirmación explícita en la UI antes de llamar (p. ej. escribir
   el email o doble confirmación): no hay forma de deshacerlo.
+
+**Si falla:**
+
+| Status | `error.code`         | `error.message`                             | Qué significa                                   | Qué hacer en la UI                 |
+| ------ | -------------------- | ------------------------------------------- | ----------------------------------------------- | ----------------------------------- |
+| 401    | `UNAUTHORIZED`       | `Missing Authorization header` / `Invalid or expired token` | Sin cabecera o con un token que no vale | Vuelve al login |
+| 500    | `INTERNAL_ERROR`     | `Account deletion failed`                   | El borrado falló en Supabase                    | Aviso genérico + reintentar         |
+| 500    | `INTERNAL_ERROR`     | `Service configuration error`               | Al servidor le falta `SUPABASE_SERVICE_ROLE_KEY` | Aviso genérico (no es culpa del usuario) |
+| 503    | `SERVICE_UNAVAILABLE`| `The authentication service is unavailable` | Supabase no responde                             | Aviso genérico + reintentar         |
 
 ---
 
@@ -366,6 +385,10 @@ await fetch(`${API}/api/friends/${friendId}`, {
 | Destino inexistente                      | 404       | Error genérico                          |
 | Aceptar sin pendiente entrante           | 404       | No mostrar "aceptar" donde no toca      |
 
+Los mensajes exactos de cada uno (`You are already friends with this
+user`, `No pending friend request from this user`, …) y **por qué**
+ocurren, en [API.md](API.md) §29 (catálogo de errores).
+
 ---
 
 ## 10. Grupos
@@ -444,6 +467,10 @@ acepta `to` con el UUID del grupo y el `message` entrante lleva `to`
 con ese UUID. El historial se lee con
 `GET /api/groups/:groupId/messages` (mismo `?before&limit` que el
 1:1). Detalle en [CHAT.md](CHAT.md).
+
+Los mensajes exactos de cada error de grupo (`Group not found`,
+`Only the group admin can delete the group`, …) y **por qué** ocurren,
+en [API.md](API.md) §29 (catálogo de errores).
 
 ---
 

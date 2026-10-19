@@ -299,6 +299,8 @@ y 404 si no eres miembro (no se revela si el grupo existe).
   `FORBIDDEN`, `EMAIL_NOT_CONFIRMED`, `ACCOUNT_DISABLED`, `NOT_FOUND`,
   `CONFLICT`, `PAYLOAD_TOO_LARGE`, `TOO_MANY_REQUESTS`, `INTERNAL_ERROR`,
   `SERVICE_UNAVAILABLE`); `error.message` es para humanos y puede cambiar.
+- Todos los mensajes literales y **por qué ocurre cada error**: catálogo
+  en [API.md](API.md) §29.
 - Ninguna ruta acepta query params ni parámetros de ruta.
 - Bodies de más de 100 KB → `413 PAYLOAD_TOO_LARGE`.
 - Ruta o método inexistente → `404 NOT_FOUND`.

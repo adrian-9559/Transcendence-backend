@@ -25,13 +25,13 @@ describe('errorHandler', () => {
 	afterEach(() => jest.restoreAllMocks());
 
 	it('renderiza un ApiError con su propio status', () => {
-		const res = call(ApiError.unauthorized());
+		const res = call(ApiError.unauthorized('Invalid or expired token'));
 
 		expect(res.status).toHaveBeenCalledWith(401);
 		expect(res.json).toHaveBeenCalledWith({
 			success: false,
 			data: null,
-			error: { code: 'UNAUTHORIZED', message: 'Invalid credentials' },
+			error: { code: 'UNAUTHORIZED', message: 'Invalid or expired token' },
 		});
 	});
 

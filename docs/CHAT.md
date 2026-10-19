@@ -170,14 +170,20 @@ no aparece en `GET /api/groups` (si se les expulsó) o su lista de
 miembros está actualizada.
 
 **Errores (`{ type: "error", code }`): la conexión sigue abierta**
-(solo el `auth` fallido la cierra):
+(solo el `auth` fallido la cierra). A diferencia de la API HTTP, el
+frame de error **no lleva `message`**: solo el código, y el por qué de
+cada uno:
 
-| `code`           | Cuándo llega                                          | Qué hacer en la UI                                             |
-| ---------------- | ----------------------------------------------------- | -------------------------------------------------------------- |
-| `BAD_FRAME`      | JSON roto o forma inválida                            | Bug del cliente: no reintentar, loguear                        |
-| `UNAUTHORIZED`   | Token malo (fuera del `auth` inicial)                 | Borrar sesión e ir al login                                    |
-| `NOT_FRIENDS`    | Sin amistad aceptada con `to` (ni membresía de grupo) | No ofrecer el chat con ese destino; nada se guardó             |
-| `INTERNAL_ERROR` | Fallo al guardar                                      | Reintentar el envío más tarde                                  |
+| `code`           | Cuándo llega                                          | Por qué ocurre                                                  | Qué hacer en la UI                                             |
+| ---------------- | ----------------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------- |
+| `BAD_FRAME`      | JSON roto o forma inválida                            | El frame no se pudo interpretar (o no es el que toca en este momento) | Bug del cliente: no reintentar, loguear                        |
+| `UNAUTHORIZED`   | Token malo (fuera del `auth` inicial)                 | El token del `auth` no vale: caducado, revocado o falso         | Borrar sesión e ir al login (además se cierra con `4401`)      |
+| `NOT_FRIENDS`    | Sin amistad aceptada con `to` (ni membresía de grupo) | No hay relación que permita escribir a ese destino              | No ofrecer el chat con ese destino; nada se guardó             |
+| `INTERNAL_ERROR` | Fallo al guardar                                      | La BD o el proveedor fallaron al persistir o entregar el mensaje | Reintentar el envío más tarde                                  |
+
+Los errores de la API HTTP (historial, grupos, etc.) van por su cuenta
+con el sobre `{ success, data, error }`: ver [API.md](API.md) §29
+(catálogo de errores).
 
 ---
 

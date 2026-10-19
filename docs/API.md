@@ -84,6 +84,10 @@ Toda respuesta, éxito o error, tiene las mismas tres claves:
 > **no** se traducen: son identificadores de contrato. Cómo reacciona
 > el cliente a cada código, en [AUTH.md](AUTH.md).
 
+> **Todos los mensajes y por qué ocurre cada uno**: §29 (catálogo de
+> errores). Las tablas de cada ruta resumen los suyos; el catálogo los
+> reúne todos.
+
 ### Códigos de error
 
 | `code`                | Status | Cuándo                                           |
@@ -1151,7 +1155,114 @@ permite despliegues sin cortes.
 
 ---
 
-## 29. Modelos
+## 29. Catálogo de errores
+
+Todos los mensajes que puede devolver la API, con **por qué ocurre**
+cada uno. Cada error tiene tres partes:
+
+- `error.code` — estable y programable: es lo que debe consumir el
+  cliente para decidir qué hacer.
+- `error.message` — para humanos, en inglés, y **puede cambiar sin
+  romper nada**. No lo compares en el cliente.
+- `error.details` — solo en validaciones (400): lista
+  `{ field, message }`.
+
+Las tablas de cada ruta (§4–§27) resumen los errores de esa ruta; este
+catálogo es la lista completa y el "por qué" de cada uno.
+
+### Envoltura y middlewares (todas las rutas)
+
+| `code`              | Status | `message`                                  | Por qué ocurre                                                                                     |
+| ------------------- | ------ | ------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `BAD_REQUEST`       | 400    | `Invalid request data`                     | El body no valida contra el esquema de la ruta: falta un campo, el email no tiene formato o hay una clave extra. `details` dice cuál. |
+| `BAD_REQUEST`       | 400    | `Malformed JSON`                           | El body no es JSON parseable.                                                                        |
+| `PAYLOAD_TOO_LARGE` | 413    | `Request body is too large (limit 100kb)`   | El body pasa de 100 KB. Se rechaza antes de llegar a cualquier handler.                            |
+| `NOT_FOUND`         | 404    | `Route not found: GET /no-existe`          | Ruta o método no registrado. El mensaje incluye método y ruta.                                      |
+| `INTERNAL_ERROR`    | 500    | `Internal server error`                    | Error no previsto. Se registra con su stack en el log del servidor y no se filtra nada al cliente.  |
+
+### Autenticación
+
+| `code`                  | Status | `message`                                     | Por qué ocurre                                                                                                                     |
+| ----------------------- | ------ | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `INVALID_CREDENTIALS`   | 401    | `Invalid email or password`                   | El email no existe **o** la contraseña no cuadran. Supabase devuelve el mismo código para los dos casos y aquí sale idéntico: distinguirlos permitiría enumerar cuentas. |
+| `EMAIL_NOT_CONFIRMED`   | 403    | `Confirm your email before signing in`        | La cuenta existe pero el email aún no está confirmado (Supabase: `email_not_confirmed`). Solo aplica si el proyecto activa la confirmación.  |
+| `ACCOUNT_DISABLED`      | 403    | `This account is disabled`                    | Un administrador ha deshabilitado la cuenta (Supabase: `user_banned`). No reintentes: no va a pasar.                              |
+| `TOO_MANY_REQUESTS`     | 429    | `Too many attempts. Try again later`          | Rate limit de Supabase (demasiados intentos o emails). Esperar y reintentar.                                                      |
+| `SERVICE_UNAVAILABLE`   | 503    | `The authentication service is unavailable`   | Supabase Auth no responde o devuelve un 5xx. No es culpa de quien entra: reintentar más tarde.                                      |
+| `INTERNAL_ERROR`        | 500    | `Supabase returned an incomplete login response` | Auth respondió sin usuario ni sesión. Es un fallo interno del proveedor.                                                      |
+| `UNAUTHORIZED`          | 401    | `Missing Authorization header`                | Ruta protegida sin cabecera `Authorization`.                                                                                        |
+| `UNAUTHORIZED`          | 401    | `Expected format is "Bearer <token>"`         | La cabecera existe pero no con el esquema `Bearer <token>`.                                                                       |
+| `UNAUTHORIZED`          | 401    | `Invalid or expired token`                   | El token no vale: caducado, revocado o falso. Vuelve a hacer login.                                                               |
+| `UNAUTHORIZED`          | 401    | `User not authenticated`                     | La cabecera era válida pero la petición no llegó a autenticarse. Fallo interno: reintenta.                                       |
+| `UNAUTHORIZED`          | 401    | `Session already closed or token invalid`     | Logout de una sesión que ya no existe (idempotente, pero se avisa).                                                                |
+| `BAD_REQUEST`           | 400    | `Invalid request data`                       | Body de login o registro que no valida (ver `details`).                                                                           |
+| `CONFLICT`              | 409    | `This email is already registered`            | Ya hay una cuenta con ese email. **Sí** lo dice: es la única forma de guiar a quien va a registrarse hacia el login.                 |
+| `BAD_REQUEST`           | 400    | *(el del proveedor, p. ej. `Password should be at least 6 characters`)* | El proveedor rechaza el registro: contraseña débil, registro cerrado, etc. Se pasa su mensaje tal cual porque es útil y no sensible. |
+| `BAD_REQUEST`           | 400    | `Registration failed`                        | El registro falló sin un código ni un mensaje utilizable.                                                                         |
+| `INTERNAL_ERROR`        | 500    | `Supabase returned an incomplete register response` | Auth respondió sin usuario tras el registro.                                                                                |
+| `INTERNAL_ERROR`        | 500    | `Account deletion failed`                    | El borrado de la cuenta falló en Supabase (cualquier error que no sea 404 ni rate limit).                                          |
+| `BAD_REQUEST`           | 400    | `Logout failed`                              | El endpoint de logout de Supabase devolvió un estado inesperado.                                                                  |
+| `INTERNAL_ERROR`        | 500    | `Service configuration error`                | Falta `SUPABASE_SERVICE_ROLE_KEY` en el servidor. **No es culpa del cliente** y no se dice qué falta.                                |
+
+### Amigos
+
+| `code`            | Status | `message`                                     | Por qué ocurre                                                                                              |
+| ----------------- | ------ | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `BAD_REQUEST`     | 400    | `You cannot send a friend request to yourself` | `friendId` es tu propio id.                                                                                 |
+| `CONFLICT`        | 409    | `You are already friends with this user`      | Ya sois amigos: no hay nada que solicitar.                                                                  |
+| `CONFLICT`        | 409    | `Friend request already sent`                 | Ya enviaste una solicitud pendiente a ese usuario y aún no la ha aceptado.                                  |
+| `NOT_FOUND`       | 404    | `No friendship with this user`                | No existe ninguna relación con esa persona (ni siquiera una solicitud pendiente).                          |
+| `NOT_FOUND`       | 404    | `No pending friend request from this user`    | Intentas aceptar una solicitud que no existe o que no va hacia ti.                                          |
+| `NOT_FOUND`       | 404    | `User not found`                              | El usuario destino no existe en Supabase Auth. Se usa también al invitar a alguien a un grupo.               |
+| `INTERNAL_ERROR`  | 500    | `Could not resolve friend profile`            | No se pudo leer el perfil de un usuario que sí existe: fallo del proveedor.                                 |
+| `INTERNAL_ERROR`  | 500    | `Friends are unavailable`                     | Fallo de PostgREST al leer o escribir la tabla de amistades.                                               |
+| `INTERNAL_ERROR`  | 500    | `Supabase returned an empty friendship row`   | La escritura de la amistad no devolvió fila.                                                                |
+| `SERVICE_UNAVAILABLE` | 503 | `The authentication service is unavailable`   | Supabase no responde.                                                                                        |
+
+### Grupos
+
+| `code`           | Status | `message`                                    | Por qué ocurre                                                                                                  |
+| ---------------- | ------ | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `BAD_REQUEST`    | 400    | `Invite at least one other member`           | Un grupo se crea con al menos otra persona: el creador solo no es un grupo.                                    |
+| `NOT_FOUND`      | 404    | `Group not found`                            | El grupo no existe **o** no eres miembro. Es el mismo 404 en ambos casos a propósito: no se revela si el grupo existe. |
+| `FORBIDDEN`      | 403    | `Only the group admin can delete the group`  | No eres el creador del grupo (su administrador). Es el único que puede eliminarlo.                             |
+| `FORBIDDEN`      | 403    | `Only the group admin can remove the admin`  | Intentas sacar al administrador del grupo sin serlo él. Si se pudiera, el grupo se disolvería sin su consentimiento. |
+| `INTERNAL_ERROR` | 500    | `Groups are unavailable`                     | Fallo de PostgREST al leer o escribir la tabla de grupos.                                                      |
+| `INTERNAL_ERROR` | 500    | `Supabase returned an empty group row`       | La escritura del grupo no devolvió fila.                                                                      |
+
+### Chat (historial 1:1)
+
+| `code`            | Status | `message`                            | Por qué ocurre                                                                                    |
+| ----------------- | ------ | ------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| `NOT_FOUND`       | 404    | `No friendship with this user`       | El historial 1:1 solo existe entre amigos aceptados. Sin amistad, tampoco se revela si el otro existe. |
+| `INTERNAL_ERROR`  | 500    | `Chat is unavailable`                 | Fallo de PostgREST al leer o escribir mensajes.                                                     |
+| `INTERNAL_ERROR`  | 500    | `Supabase returned an empty message row` | El INSERT del mensaje no devolvió fila.                                                           |
+| `SERVICE_UNAVAILABLE` | 503 | `The authentication service is unavailable` | Supabase no responde.                                                                            |
+
+### Usuarios, ajustes y salud
+
+| `code`                | Status | `message`                                   | Por qué ocurre                                                                          |
+| --------------------- | ------ | ------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `SERVICE_UNAVAILABLE` | 503    | `The authentication service is unavailable`  | El listado de usuarios de Supabase falló (búsqueda de amigos).                           |
+| `SERVICE_UNAVAILABLE` | 503    | `Supabase is unreachable`                    | El health check no pudo comprobar Supabase: `GET /health/ready` responde 503.             |
+| `INTERNAL_ERROR`      | 500    | `User settings are unavailable`              | Fallo de PostgREST al leer o guardar los ajustes del usuario.                             |
+| `INTERNAL_ERROR`      | 500    | `Supabase returned an empty settings row`    | El guardado de ajustes no devolvió fila.                                                 |
+
+### Errores del WebSocket
+
+El chat por socket **no** usa el sobre HTTP: manda frames
+`{ type: "error", code }` sin mensaje (el por qué está en [CHAT.md](CHAT.md) §3).
+
+| `code`           | Por qué ocurre                                                                  |
+| ---------------- | ------------------------------------------------------------------------------- |
+| `BAD_FRAME`      | El frame no es JSON válido o no tiene la forma esperada. La conexión **sigue abierta**. |
+| `UNAUTHORIZED`   | El token del frame `auth` no vale; además se cierra el socket con `4401`.        |
+| `NOT_FRIENDS`    | No hay amistad aceptada con el destino (ni pertenencia en un grupo). No se guardó nada. |
+| `INTERNAL_ERROR` | Falló el guardado del mensaje o la entrega. Se puede reintentar.                  |
+
+---
+
+## 30. Modelos
 
 Viven en `src/models/` y son la fuente de verdad del contrato. Cada uno
 es un esquema Zod que valida y genera su tipo a la vez (`z.infer`), así
@@ -1175,7 +1286,7 @@ Para añadir un campo al perfil se toca el modelo, no la ruta.
 
 ---
 
-## 30. Cómo añadir una ruta nueva
+## 31. Cómo añadir una ruta nueva
 
 1. **Modelo** en `src/models/`: esquema Zod + tipo. Si acepta datos de
    entrada, ese esquema es también su validación.
