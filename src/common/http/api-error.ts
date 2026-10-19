@@ -47,7 +47,13 @@ export class ApiError extends Error {
 		return new ApiError(400, 'BAD_REQUEST', message, details);
 	}
 
-	static unauthorized(message = 'Invalid credentials'): ApiError {
+	/**
+	 * El mensaje es obligatorio a propósito: obliga a que cada error
+	 * diga algo concreto (y a que ese texto quede en el catálogo de
+	 * API.md §29). Un "Invalid credentials" genérico ya no vale: el
+	 * login distingue causas con su propio código.
+	 */
+	static unauthorized(message: string): ApiError {
 		return new ApiError(401, 'UNAUTHORIZED', message);
 	}
 
@@ -63,11 +69,11 @@ export class ApiError extends Error {
 		return new ApiError(409, 'CONFLICT', message);
 	}
 
-	static payloadTooLarge(message = 'Request body is too large'): ApiError {
+	static payloadTooLarge(message: string): ApiError {
 		return new ApiError(413, 'PAYLOAD_TOO_LARGE', message);
 	}
 
-	static tooManyRequests(message = 'Too many attempts'): ApiError {
+	static tooManyRequests(message: string): ApiError {
 		return new ApiError(429, 'TOO_MANY_REQUESTS', message);
 	}
 

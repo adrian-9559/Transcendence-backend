@@ -16,14 +16,15 @@ import {
 	getSettings,
 	login,
 	logout,
-	mapAuthError,
 	mapDeleteError,
+	mapLoginError,
 	mapRegisterError,
 	register,
 	toPublicUser,
 	toSession,
 	updateSettings,
 } from './auth.service';
+import { loginErrorCodes } from '../models';
 
 jest.mock('../supabase/supabase.client', () => ({
 	getSupabaseClient: jest.fn(),
@@ -577,33 +578,79 @@ describe('auth.service', () => {
 		});
 	});
 
-	describe('mapAuthError', () => {
+	describe('mapLoginError', () => {
 		beforeEach(() =>
 			jest.spyOn(logger, 'warn').mockImplementation(() => undefined),
 		);
 		afterEach(() => jest.restoreAllMocks());
 
 		it.each([
-			[{ code: 'invalid_credentials' }, 401],
-			[{ code: 'user_not_found' }, 401],
-			[{ code: 'email_exists' }, 401],
-			[{ code: 'email_not_confirmed' }, 403],
-			[{ code: 'too_many_requests' }, 429],
-			[{ status: 429 }, 429],
-			[{ status: 503 }, 503],
-			[{}, 401],
-		])('maps %p to %i', (error, status) => {
-			expect(mapAuthError(error).status).toBe(status);
+			[{ code: 'invalid_credentials' }, 401, 'INVALID_CREDENTIALS'],
+			[{ code: 'user_not_found' }, 401, 'INVALID_CREDENTIALS'],
+			[{ code: 'email_exists' }, 401, 'INVALID_CREDENTIALS'],
+			[{ code: 'email_not_confirmed' }, 403, 'EMAIL_NOT_CONFIRMED'],
+			[{ code: 'user_banned' }, 403, 'ACCOUNT_DISABLED'],
+			[{ code: 'too_many_requests' }, 429, 'TOO_MANY_REQUESTS'],
+			[{ code: 'over_request_rate_limit' }, 429, 'TOO_MANY_REQUESTS'],
+			[{ code: 'email_provider_disabled' }, 503, 'SERVICE_UNAVAILABLE'],
+			[{ status: 429 }, 429, 'TOO_MANY_REQUESTS'],
+			[{ status: 503 }, 503, 'SERVICE_UNAVAILABLE'],
+			[{}, 401, 'INVALID_CREDENTIALS'],
+		])('maps %p to %i %s', (error, status, code) => {
+			const mapped = mapLoginError(error);
+			expect(mapped.status).toBe(status);
+			expect(mapped.code).toBe(code);
 		});
 
 		it('never reveals that an email exists', () => {
-			expect(mapAuthError({ code: 'email_exists' }).message).toBe(
-				mapAuthError({ code: 'invalid_credentials' }).message,
+			expect(mapLoginError({ code: 'email_exists' }).message).toBe(
+				mapLoginError({ code: 'invalid_credentials' }).message,
+			);
+			expect(mapLoginError({ code: 'user_not_found' }).code).toBe(
+				mapLoginError({ code: 'invalid_credentials' }).code,
 			);
 		});
 
+		it('falls back to the provider message when there is no code', () => {
+			expect(mapLoginError({ message: 'Email not confirmed' }).code).toBe(
+				'EMAIL_NOT_CONFIRMED',
+			);
+			expect(mapLoginError({ message: 'User is banned' }).code).toBe(
+				'ACCOUNT_DISABLED',
+			);
+		});
+
+		it('pasa el mensaje del proveedor si el email no es válido', () => {
+			const mapped = mapLoginError({
+				code: 'validation_failed',
+				status: 400,
+				message: 'Email address is invalid',
+			});
+			expect(mapped.status).toBe(400);
+			expect(mapped.code).toBe('BAD_REQUEST');
+			expect(mapped.message).toBe('Email address is invalid');
+			expect(mapLoginError({ code: 'validation_failed' }).message).toBe(
+				'Invalid email or password',
+			);
+		});
+
+		it('has a message for every login error code', () => {
+			for (const code of loginErrorCodes) {
+				const mapped = mapLoginError({
+					code:
+						code === 'INVALID_CREDENTIALS'
+							? 'invalid_credentials'
+							: code === 'EMAIL_NOT_CONFIRMED'
+								? 'email_not_confirmed'
+								: 'user_banned',
+				});
+				expect(mapped.code).toBe(code);
+				expect(mapped.message).toBeTruthy();
+			}
+		});
+
 		it('logs the real supabase code', () => {
-			mapAuthError({ code: 'email_not_confirmed' });
+			mapLoginError({ code: 'email_not_confirmed' });
 			expect(logger.warn).toHaveBeenCalledWith(
 				expect.stringContaining('email_not_confirmed'),
 			);

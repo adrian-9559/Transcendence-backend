@@ -51,8 +51,8 @@ it('401 genérico sin filtrar si el email existe', async () => {
 
 	expect(res.status).toBe(401);
 	expect(apiError(res)).toEqual({
-		code: 'UNAUTHORIZED',
-		message: 'Invalid credentials',
+		code: 'INVALID_CREDENTIALS',
+		message: 'Invalid email or password',
 	});
 });
 ```

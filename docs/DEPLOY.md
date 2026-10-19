@@ -63,7 +63,7 @@ BASE=https://transcendence-backend.onrender.com
 curl $BASE/health                                        # 200
 curl $BASE/health/ready                                  # 200, supabase: connected
 curl -X POST $BASE/api/auth/login \
-  -d '{"email":"fake@example.com","password":"x"}'       # 401 Invalid credentials
+  -d '{"email":"fake@example.com","password":"x"}'       # 401 INVALID_CREDENTIALS
 ```
 
 En los logs debe aparecer `API listening on ...` y ningún

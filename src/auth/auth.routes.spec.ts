@@ -109,21 +109,39 @@ describe('POST /api/auth/login', () => {
 
 		expect(res.status).toBe(401);
 		expect(apiError(res)).toEqual({
-			code: 'UNAUTHORIZED',
-			message: 'Invalid credentials',
+			code: 'INVALID_CREDENTIALS',
+			message: 'Invalid email or password',
 		});
 	});
 
 	it('403 si el email no está confirmado', async () => {
 		signInWithPassword.mockResolvedValue({
 			data: { user: null, session: null },
-			error: { code: 'email_not_confirmed', status: 403 },
+			error: { code: 'email_not_confirmed', status: 400 },
 		});
 
 		const res = await client.post('/api/auth/login').send(VALID_BODY);
 
 		expect(res.status).toBe(403);
-		expect(apiError(res).code).toBe('FORBIDDEN');
+		expect(apiError(res)).toEqual({
+			code: 'EMAIL_NOT_CONFIRMED',
+			message: 'Confirm your email before signing in',
+		});
+	});
+
+	it('403 si la cuenta está deshabilitada', async () => {
+		signInWithPassword.mockResolvedValue({
+			data: { user: null, session: null },
+			error: { code: 'user_banned', status: 400 },
+		});
+
+		const res = await client.post('/api/auth/login').send(VALID_BODY);
+
+		expect(res.status).toBe(403);
+		expect(apiError(res)).toEqual({
+			code: 'ACCOUNT_DISABLED',
+			message: 'This account is disabled',
+		});
 	});
 
 	it('429 con demasiados intentos', async () => {
