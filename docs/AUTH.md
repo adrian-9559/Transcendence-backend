@@ -539,9 +539,12 @@ ws.onmessage = (event) => {
 ## 14. Desarrollo local
 
 1. Levanta el backend: `npm run start:dev` en `backend/` (puerto 3000).
-2. Tu frontend (p. ej. `http://localhost:5173`) ya está permitido: el
-   `.env` local incluye `http://localhost:3000, :5173 y :8080` en
-   `CORS_ORIGIN`. Si usas otro puerto, dilo y se añade.
+2. Tu frontend ya está permitido: el `.env` local incluye
+   `http://localhost:3000`, `:3001`, `:5173` y `:8080` en `CORS_ORIGIN`.
+   El **3001** es el puerto del frontend de este proyecto
+   (`next dev -p 3001`, ver el `docs/USO.md` del repo del frontend): sin
+   él en la lista, el navegador bloquea lo que el frontend le pida al
+   backend desde el cliente. Si usas otro puerto, dilo y se añade.
 3. Para probar contra producción, apunta `API` a la URL de Render.
 
 ⚠️ **Coordinación CORS**: en producción solo responde a los orígenes de
