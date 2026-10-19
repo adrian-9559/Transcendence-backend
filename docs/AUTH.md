@@ -123,12 +123,39 @@ registro (sin `emailConfirmationRequired`).
 
 **Si falla:**
 
-| Status    | Qué significa               | Qué hacer en la UI                                                                                                          |
-| --------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| 400       | Body mal formado            | Error de formulario                                                                                                         |
-| 401       | `Invalid credentials`       | "Email o contraseña incorrectos". **Nunca distingas** si el email existe: el mensaje es idéntico en ambos casos a propósito |
-| 403       | Email sin confirmar         | Solo si se activa la confirmación en el futuro                                                                              |
-| 429 / 503 | Rate limit / Supabase caído | Como en el registro                                                                                                         |
+Cada causa tiene su propio `code` en `error.code`. **Decide el mensaje
+por el código, no por el texto**: el texto puede cambiar, el código no.
+Todos los textos salen en inglés; si la UI los traduce, tradúcelos en
+el frontend.
+
+| Status | `error.code`         | Qué significa                | Qué hacer en la UI                                                                                                            |
+| ------ | -------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 400    | `BAD_REQUEST`        | Body mal formado             | Error de formulario; `error.details` trae el detalle por campo (`{ field, message }`)                                            |
+| 401    | `INVALID_CREDENTIALS`| Email o contraseña no cuadran | "Email o contraseña incorrectos". **Nunca distingas** si el email existe: es el mismo código y el mismo mensaje en ambos casos a propósito |
+| 403    | `EMAIL_NOT_CONFIRMED`| La cuenta existe, falta confirmar el email | "Confirma tu email y vuelve a entrar" (ofrece reenviar la confirmación si lo hay)                                |
+| 403    | `ACCOUNT_DISABLED`   | La cuenta está deshabilitada | "Esta cuenta está deshabilitada" (no reintentes: no va a pasar)                                                                 |
+| 429    | `TOO_MANY_REQUESTS`  | Rate limit                   | "Demasiados intentos, espera un momento"                                                                                        |
+| 500    | `INTERNAL_ERROR`     | Fallo del servidor            | "Algo ha ido mal, inténtalo más tarde"                                                                                          |
+| 503    | `SERVICE_UNAVAILABLE` | Supabase Auth caído          | "El servicio no está disponible, inténtalo más tarde"                                                                          |
+
+```ts
+// El sobre de error: el código es lo que decide el mensaje.
+const body = await res.json();
+if (!body.success) {
+  switch (body.error.code) {
+    case 'INVALID_CREDENTIALS':
+      return 'Email o contraseña incorrectos';
+    case 'EMAIL_NOT_CONFIRMED':
+      return 'Confirma tu email para entrar';
+    case 'ACCOUNT_DISABLED':
+      return 'Esta cuenta está deshabilitada';
+    case 'TOO_MANY_REQUESTS':
+      return 'Demasiados intentos, espera un momento';
+    default:
+      return 'No hemos podido iniciar sesión, inténtalo más tarde';
+  }
+}
+```
 
 ---
 
@@ -511,3 +538,11 @@ sin llegar a la API.
 - Los mensajes de error (`error.message`) van en inglés y pueden
   cambiar; el `error.code` es lo estable. No compares mensajes en el
   cliente.
+- El login traduje los códigos de Supabase a los del contrato
+  (`INVALID_CREDENTIALS`, `EMAIL_NOT_CONFIRMED`, `ACCOUNT_DISABLED`,
+  …). Los códigos del proveedor se han comprobado contra este proyecto
+  y, si alguna vez GoTrue cambia, el texto del proveedor se usa como
+  red de seguridad (ver `mapLoginError` en `src/auth/auth.service.ts`).
+- Un email inexistente y una contraseña mal puesta devuelven **el mismo
+  código y el mismo mensaje** a propósito: distinguirlos permitiría
+  enumerar las cuentas registradas.

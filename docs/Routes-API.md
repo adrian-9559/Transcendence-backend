@@ -86,7 +86,7 @@ contraseña: una anterior debe seguir entrando).
 ```
 
 → `200 { success, data: { user, session }, error: null }`
-→ `400 BAD_REQUEST` · `401 UNAUTHORIZED` (genérico, no revela si el email existe) · `403` (email sin confirmar) · `429` · `503`
+→ `400 BAD_REQUEST` · `401 INVALID_CREDENTIALS` (genérico, no revela si el email existe) · `403 EMAIL_NOT_CONFIRMED` (email sin confirmar) · `403 ACCOUNT_DISABLED` (cuenta deshabilitada) · `429` · `500` · `503`
 
 ## 6. `GET /api/auth/me`
 
@@ -295,10 +295,10 @@ y 404 si no eres miembro (no se revela si el grupo existe).
 ## Notas comunes
 
 - Toda respuesta usa la envoltura `{ success, data, error }`.
-- `error.code` es estable (`BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`,
-  `NOT_FOUND`, `CONFLICT`, `PAYLOAD_TOO_LARGE`, `TOO_MANY_REQUESTS`,
-  `INTERNAL_ERROR`, `SERVICE_UNAVAILABLE`); `error.message` es para
-  humanos y puede cambiar.
+- `error.code` es estable (`BAD_REQUEST`, `UNAUTHORIZED`, `INVALID_CREDENTIALS`,
+  `FORBIDDEN`, `EMAIL_NOT_CONFIRMED`, `ACCOUNT_DISABLED`, `NOT_FOUND`,
+  `CONFLICT`, `PAYLOAD_TOO_LARGE`, `TOO_MANY_REQUESTS`, `INTERNAL_ERROR`,
+  `SERVICE_UNAVAILABLE`); `error.message` es para humanos y puede cambiar.
 - Ninguna ruta acepta query params ni parámetros de ruta.
 - Bodies de más de 100 KB → `413 PAYLOAD_TOO_LARGE`.
 - Ruta o método inexistente → `404 NOT_FOUND`.

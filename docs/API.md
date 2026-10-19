@@ -70,7 +70,7 @@ Toda respuesta, éxito o error, tiene las mismas tres claves:
 {
   "success": false,
   "data": null,
-  "error": { "code": "UNAUTHORIZED", "message": "Invalid credentials" }
+  "error": { "code": "UNAUTHORIZED", "message": "Invalid or expired token" }
 }
 ```
 
@@ -89,8 +89,11 @@ Toda respuesta, éxito o error, tiene las mismas tres claves:
 | `code`                | Status | Cuándo                                           |
 | --------------------- | ------ | ------------------------------------------------ |
 | `BAD_REQUEST`         | 400    | Body inválido, campo que falta o JSON malformado |
-| `UNAUTHORIZED`        | 401    | Credenciales o token inválidos/vencidos          |
+| `UNAUTHORIZED`        | 401    | Token inválido o vencido (peticiones autenticadas) |
+| `INVALID_CREDENTIALS` | 401    | Login: email o contraseña incorrectos            |
 | `FORBIDDEN`           | 403    | Identidad válida pero sin permiso                |
+| `EMAIL_NOT_CONFIRMED` | 403    | Login: la cuenta existe sin email confirmado     |
+| `ACCOUNT_DISABLED`    | 403    | Login: la cuenta está deshabilitada              |
 | `NOT_FOUND`           | 404    | Ruta o método inexistente                        |
 | `CONFLICT`            | 409    | El recurso ya existe (email registrado)          |
 | `PAYLOAD_TOO_LARGE`   | 413    | Body por encima del límite de 100 KB             |
@@ -349,13 +352,30 @@ login.
 
 **Errores:**
 
+Cada fallo de login tiene su propio `code`, para que el frontend pueda
+enseñar un mensaje distinto según lo que pasó (sin traducir el texto:
+el texto puede cambiar, el código no).
+
 | Status | `code`                | Causa                                          |
 | ------ | --------------------- | ---------------------------------------------- |
 | 400    | `BAD_REQUEST`         | Falta un campo, email mal formado, clave extra |
-| 401    | `UNAUTHORIZED`        | Credenciales incorrectas o email inexistente   |
-| 403    | `FORBIDDEN`           | Email registrado pero sin confirmar            |
+| 401    | `INVALID_CREDENTIALS` | Email o contraseña incorrectos                 |
+| 403    | `EMAIL_NOT_CONFIRMED` | Email registrado pero sin confirmar            |
+| 403    | `ACCOUNT_DISABLED`    | Cuenta deshabilitada por un administrador      |
 | 429    | `TOO_MANY_REQUESTS`   | Rate limit de Supabase; reintentar más tarde   |
+| 500    | `INTERNAL_ERROR`      | Respuesta incompleta de Supabase o BD caída    |
 | 503    | `SERVICE_UNAVAILABLE` | Supabase Auth caído                            |
+
+```json
+{
+	"success": false,
+	"data": null,
+	"error": {
+		"code": "EMAIL_NOT_CONFIRMED",
+		"message": "Confirm your email before signing in"
+	}
+}
+```
 
 > **El 401 es siempre idéntico** exista o no el email. Responder distinto
 > según el caso permitiría enumerar cuentas registradas. El código real

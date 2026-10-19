@@ -10,6 +10,7 @@ import {
 	sessionSchema,
 	userSchema,
 	type DeleteAccountResponse,
+	type LoginErrorCode,
 	type LoginRequest,
 	type LoginResponse,
 	type LogoutResponse,
@@ -43,7 +44,7 @@ export async function login(credentials: LoginRequest): Promise<LoginResponse> {
 		password: credentials.password,
 	});
 
-	if (error) throw mapAuthError(error);
+	if (error) throw mapLoginError(error);
 	if (!data.user || !data.session) {
 		throw ApiError.internal('Supabase returned an incomplete login response');
 	}
@@ -346,38 +347,88 @@ export function mapRegisterError(error: {
 }
 
 /**
- * Traduce los errores de Supabase Auth a nuestro formato. Todo lo que no
- * distinguimos de forma segura colapsa en 401 genérico.
+ * Traduce los errores de login de Supabase Auth a nuestro formato, con
+ * un código estable por causa para que el frontend pueda elegir el
+ * mensaje que enseña.
+ *
+ * Los códigos del proveedor se han comprobado contra este proyecto
+ * (`invalid_credentials`, `email_not_confirmed` y `user_banned`; los
+ * tres llegan con status 400). Como las versiones de GoTrue cambian
+ * los códigos, el mensaje del proveedor se usa como red de seguridad.
+ *
+ * Regla de seguridad: **nunca se revela si un email existe**. Un email
+ * inexistente y una contraseña mala traen el mismo código de
+ * Supabase (`invalid_credentials`) y aquí salen idénticos.
  */
-export function mapAuthError(error: {
+export function mapLoginError(error: {
 	code?: string;
 	status?: number;
+	message?: string;
 }): ApiError {
-	const { code, status } = error;
+	const { code, status, message } = error;
 	logger.warn(
 		`Login rejected by Supabase (code=${code ?? 'unknown'}, status=${status ?? '-'})`,
 	);
 
 	switch (code) {
 		case 'invalid_credentials':
-			return ApiError.unauthorized('Invalid credentials');
-		case 'email_not_confirmed':
-			return ApiError.forbidden('Confirm your email before signing in');
 		case 'user_not_found':
 		case 'email_exists':
-			// Mismo 401 que una contraseña mala: no revelamos qué emails existen.
-			return ApiError.unauthorized('Invalid credentials');
+			// Mismo 401 y mismo código para los dos: no revelamos qué
+			// emails existen.
+			return loginError(401, 'INVALID_CREDENTIALS');
+		case 'email_not_confirmed':
+		case 'provider_email_needs_verification':
+			return loginError(403, 'EMAIL_NOT_CONFIRMED');
+		case 'user_banned':
+			return loginError(403, 'ACCOUNT_DISABLED');
 		case 'too_many_requests':
+		case 'over_request_rate_limit':
+		case 'over_email_send_rate_limit':
 			return ApiError.tooManyRequests('Too many attempts. Try again later');
-		default:
-			if (status === 429) {
-				return ApiError.tooManyRequests('Too many attempts. Try again later');
-			}
-			if (status && status >= 500) {
-				return ApiError.serviceUnavailable(
-					'The authentication service is unavailable',
-				);
-			}
-			return ApiError.unauthorized('Invalid credentials');
+		case 'email_provider_disabled':
+		case 'phone_provider_disabled':
+		case 'provider_disabled':
+		case 'signup_disabled':
+			// Configuración del proyecto, no culpa de quien entra: se
+			// responde como servicio caído para que la UI lo reintente.
+			return ApiError.serviceUnavailable(
+				'The authentication service is unavailable',
+			);
+		case 'validation_failed':
+			return ApiError.badRequest(message || 'Invalid email or password');
 	}
+
+	// Sin código reconocible: se decide por el status y, si no, por el
+	// texto del proveedor.
+	if (status === 429) {
+		return ApiError.tooManyRequests('Too many attempts. Try again later');
+	}
+	if (status && status >= 500) {
+		return ApiError.serviceUnavailable(
+			'The authentication service is unavailable',
+		);
+	}
+	if (message && /not\s+confirmed/i.test(message)) {
+		return loginError(403, 'EMAIL_NOT_CONFIRMED');
+	}
+	if (message && /banned|disabled/i.test(message)) {
+		return loginError(403, 'ACCOUNT_DISABLED');
+	}
+	return loginError(401, 'INVALID_CREDENTIALS');
 }
+
+/**
+ * Error de login con su código estable. El mensaje es el que ve la
+ * persona si el frontend lo muestra tal cual; el frontend que quiere
+ * traducirlo decide por el código.
+ */
+function loginError(status: number, code: LoginErrorCode): ApiError {
+	return new ApiError(status, code, LOGIN_ERROR_MESSAGES[code]);
+}
+
+const LOGIN_ERROR_MESSAGES: Record<LoginErrorCode, string> = {
+	INVALID_CREDENTIALS: 'Invalid email or password',
+	EMAIL_NOT_CONFIRMED: 'Confirm your email before signing in',
+	ACCOUNT_DISABLED: 'This account is disabled',
+};
