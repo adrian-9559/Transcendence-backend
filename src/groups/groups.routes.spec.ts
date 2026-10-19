@@ -45,6 +45,14 @@ function groupRow() {
 	};
 }
 
+/** Cambia la identidad del portador (resuelve `fetchAuthUser`). */
+function actAs(userId: string) {
+	getUser.mockResolvedValue({
+		data: { user: { ...supabaseUserFixture, id: userId } },
+		error: null,
+	});
+}
+
 /** Identidad válida + clientes stub (grupo y admin con detalle). */
 function wireAll(
 	users: Record<string, string> = {
@@ -360,6 +368,74 @@ describe('GET /api/groups/:groupId/messages', () => {
 
 		wireAll();
 		const noAuth = await client.get(`/api/groups/${GROUP}/messages`);
+		expect(noAuth.status).toBe(401);
+	});
+});
+
+describe('DELETE /api/groups/:groupId', () => {
+	beforeEach(() => {
+		getUser.mockReset();
+		getUserById.mockReset();
+	});
+
+	it('200 al borrar el grupo siendo el administrador', async () => {
+		const { scoped, admin } = wireAll({
+			[ME]: 'ada@example.com',
+			[THEM]: 'grace@example.com',
+		});
+		scoped.maybeSingle.mockResolvedValue({
+			data: groupRow(),
+			error: null,
+		});
+		admin.setEqResult({
+			data: [{ user_id: ME }, { user_id: THEM }],
+			error: null,
+		});
+
+		const res = await client.delete(`/api/groups/${GROUP}`).set(AUTH);
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toEqual({ deleted: true });
+	});
+
+	it('403 si soy miembro pero no el administrador', async () => {
+		const { scoped, admin } = wireAll({
+			[ME]: 'ada@example.com',
+			[THEM]: 'grace@example.com',
+		});
+		actAs(THEM);
+		scoped.maybeSingle.mockResolvedValue({
+			data: groupRow(),
+			error: null,
+		});
+		admin.setEqResult({
+			data: [{ user_id: ME }, { user_id: THEM }],
+			error: null,
+		});
+
+		const res = await client.delete(`/api/groups/${GROUP}`).set(AUTH);
+
+		expect(res.status).toBe(403);
+		expect(apiError(res).code).toBe('FORBIDDEN');
+	});
+
+	it('404 si no soy miembro, 400 con UUID malo, 401 sin token', async () => {
+		const { scoped, admin } = wireAll();
+		actAs(THEM);
+		scoped.maybeSingle.mockResolvedValue({
+			data: groupRow(),
+			error: null,
+		});
+		admin.setEqResult({ data: [{ user_id: ME }], error: null });
+
+		const forbidden = await client.delete(`/api/groups/${GROUP}`).set(AUTH);
+		expect(forbidden.status).toBe(404);
+
+		const badId = await client.delete('/api/groups/no-uuid').set(AUTH);
+		expect(badId.status).toBe(400);
+
+		wireAll();
+		const noAuth = await client.delete(`/api/groups/${GROUP}`);
 		expect(noAuth.status).toBe(401);
 	});
 });

@@ -178,9 +178,13 @@ describe('TABLES registry', () => {
 			);
 		});
 
-		it('has no update or delete policy', () => {
+		it('has no update policy and a creator-only delete policy', () => {
 			expect(groups?.ddl).not.toMatch(/FOR UPDATE/i);
-			expect(groups?.ddl).not.toMatch(/FOR DELETE/i);
+			// Solo el creador (administrador) puede borrar el grupo,
+			// también desde la propia base de datos.
+			expect(groups?.ddl).toMatch(
+				/FOR DELETE USING\s*\(\s*auth\.uid\(\)\s*=\s*created_by\s*\)/i,
+			);
 		});
 	});
 

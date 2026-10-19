@@ -346,7 +346,11 @@ await fetch(`${API}/api/friends/${friendId}`, {
 Los grupos son conversaciones de varios: se crean con un nombre y una
 lista de invitados, sin solicitud previa. Cualquiera puede crear uno
 (`POST /api/groups`) y cualquier miembro puede añadir a otros
-(`POST /api/groups/:groupId/members`); no hay administradores.
+(`POST /api/groups/:groupId/members`).
+
+**Quien crea el grupo es su administrador** (`adminId` en el grupo): es
+el único que puede eliminarlo (`DELETE /api/groups/:groupId`) y el
+único que puede salir de él sin disolver el grupo.
 
 ```ts
 // Crear un grupo con dos invitados (201; el creador ya queda dentro;
@@ -359,9 +363,9 @@ const created = await fetch(`${API}/api/groups`, {
 	},
 	body: JSON.stringify({ name: 'Equipo frontend', memberIds: [idA, idB] }),
 });
-const { id: groupId } = (await created.json()).data;
+const { id: groupId, adminId } = (await created.json()).data;
 
-// Mis grupos con sus miembros (perfiles User completos)
+// Mis grupos con sus miembros (perfiles User completos) y su adminId
 const mine = await fetch(`${API}/api/groups`, {
 	headers: { Authorization: `Bearer ${accessToken}` },
 });
@@ -369,6 +373,7 @@ const { groups } = (await mine.json()).data; // ChatGroup[]
 
 // Invitar a alguien más (200 con el grupo actualizado;
 // idempotente si ya era miembro)
+// Los conectados reciben { type: 'member_added', groupId, name, userId, addedBy }
 await fetch(`${API}/api/groups/${groupId}/members`, {
 	method: 'POST',
 	headers: {
@@ -379,11 +384,21 @@ await fetch(`${API}/api/groups/${groupId}/members`, {
 });
 
 // Salir del grupo (tu propio UUID; 200 { removed: true },
-// también idempotente; si se queda vacío, el grupo se borra solo)
+// también idempotente; si es el administrador, el grupo se disuelve)
+// Los conectados reciben { type: 'member_removed', groupId, name, userId, removedBy }
 await fetch(`${API}/api/groups/${groupId}/members/${myId}`, {
 	method: 'DELETE',
 	headers: { Authorization: `Bearer ${accessToken}` },
 });
+
+// Eliminar el grupo (solo el administrador; 200 { deleted: true })
+// Los miembros conectados por WS reciben { type: 'group_deleted', groupId, name }
+if (adminId === myId) {
+	await fetch(`${API}/api/groups/${groupId}`, {
+		method: 'DELETE',
+		headers: { Authorization: `Bearer ${accessToken}` },
+	});
+}
 ```
 
 | Situación                    | Respuesta              | Qué hacer en la UI                  |
@@ -394,6 +409,8 @@ await fetch(`${API}/api/groups/${groupId}/members/${myId}`, {
 | No eres miembro del grupo    | 404                    | Ocultar el grupo / pedir invitación |
 | Invitado inexistente         | 404                    | Error genérico                      |
 | Nombre o UUID inválido       | 400                    | Validar antes de enviar             |
+| Quieres borrar el grupo y no eres su administrador | 403 | Ocultar el botón de borrar |
+| Quieres borrar el grupo y no eres miembro | 404   | Tratarlo como grupo inexistente     |
 
 Escribir en el grupo usa el mismo WebSocket del chat: el frame `send`
 acepta `to` con el UUID del grupo y el `message` entrante lleva `to`

@@ -36,6 +36,7 @@ Formato de todo el tráfico: **JSON UTF-8**.
 | 22  | `POST`   | `/api/groups/:groupId/members` | Bearer | Añadir un miembro                          |
 | 23  | `DELETE` | `/api/groups/:groupId/members/:userId` | Bearer | Sacar a un miembro (o salir)         |
 | 24  | `GET`    | `/api/groups/:groupId/messages` | Bearer | Historial del grupo                       |
+| 25  | `DELETE` | `/api/groups/:groupId`   | Bearer | Eliminar el grupo (solo el administrador) |
 | 17  | `GET`    | `/api/chat/:userId/messages`  | Bearer | Historial de la conversación                |
 
 Lo que cuelgue de `/api` es el contrato versionado del producto. `/` y
@@ -930,7 +931,8 @@ que el resto de la API. **Sin resultados responde 200 con `users:
 ## 22. `POST /api/groups`
 
 Crea un grupo con un nombre y al menos otro invitado. El creador
-queda incluido siempre; los invitados entran como miembros de una
+queda incluido siempre y es el **administrador** del grupo: es el único
+que puede eliminarlo. Los invitados entran como miembros de una
 vez, sin solicitud previa. A diferencia de la amistad, crear un grupo
 no exige ninguna relación previa.
 
@@ -946,13 +948,14 @@ falta al menos **otro** miembro, si no 400). Cada invitado debe
 existir (si no, 404 y no se crea nada).
 
 **Devuelve** (201) el grupo con sus miembros enriquecidos (perfiles
-`User` completos):
+`User` completos) y el `adminId` de quien lo creó:
 
 ```json
 {
   "id": "<uuid>",
   "name": "Equipo frontend",
   "members": [{ "id": "<uuid>", "email": "…", "name": "…", "theme": "…", "avatar": null }],
+  "adminId": "<uuid del creador>",
   "createdAt": "2026-10-15T14:20:00.000Z"
 }
 ```
@@ -973,8 +976,8 @@ pertenece a ninguno responde 200 con `groups: []`.
 
 ## 24. `POST /api/groups/:groupId/members`
 
-Añade un miembro al grupo. Solo un miembro puede invitar; no hay
-roles de administrador en esta versión. Si el usuario no es miembro
+Añade un miembro al grupo. Solo un miembro puede invitar; no hace
+falta ser administrador para hacerlo. Si el usuario no es miembro
 (o el grupo no existe), responde 404 sin revelar cuál de las dos
 cosas falla.
 
@@ -987,6 +990,12 @@ cosas falla.
 Si el usuario ya es miembro, la operación es idempotente y devuelve
 200 igualmente (no hay 409: volver a invitar no es un error).
 
+Los conectados se enteran por el WebSocket: los miembros del grupo
+reciben `{ type: "member_added", groupId, name, userId, addedBy }`
+(incluido el que entra, para que abra la conversación sin recargar).
+Con una invitación repetida no se manda ningún aviso (ver
+[CHAT.md](CHAT.md) §3).
+
 **Devuelve** (200) el grupo completo actualizado (`ChatGroup`).
 
 **Errores:** 400 (UUID inválido en `:groupId` o en `userId`), 401,
@@ -997,15 +1006,27 @@ Si el usuario ya es miembro, la operación es idempotente y devuelve
 
 Saca a un miembro del grupo. Cualquier miembro puede sacar a
 cualquiera, incluido uno mismo: **salir del grupo es esta misma ruta
-con tu propio UUID**. Si el grupo se queda vacío, **se borra solo**
-(sus mensajes caen en cascada).
+con tu propio UUID**. Si el usuario no era miembro, responde 200
+igualmente (idempotente).
 
-Si el usuario no era miembro, responde 200 igualmente (idempotente).
+Dos reglas sobre el administrador (quien creó el grupo):
+
+- **Solo el administrador se puede sacar a sí mismo**: si otro miembro
+  intenta sacarlo, responde 403 `FORBIDDEN`. Si no, el grupo se
+  disolvería sin que su administrador lo hubiera decidido.
+- **Si el administrador se va, el grupo se disuelve** (sus mensajes
+  caen en cascada): no queda nadie con autoridad para eliminarlo.
+
+Los conectados se enteran por el WebSocket: los miembros del grupo
+reciben `{ type: "member_removed", groupId, name, userId, removedBy }`
+(el que se va también lo recibe) y, si el grupo se disuelve,
+`{ type: "group_deleted", groupId, name }` (ver [CHAT.md](CHAT.md) §3).
 
 **Devuelve** (200) `{ removed: true }`.
 
-**Errores:** 400 (UUID inválido), 401, 404 (no eres miembro o el
-grupo no existe) y 503.
+**Errores:** 400 (UUID inválido), 401, 403 (quieres sacar al
+administrador y no lo eres), 404 (no eres miembro o el grupo no existe)
+y 503.
 
 ## 26. `GET /api/groups/:groupId/messages`
 
@@ -1033,7 +1054,34 @@ acepta `to` con el UUID del grupo además del UUID de amigo.
 
 ---
 
-## 27. Comportamiento transversal
+## 27. `DELETE /api/groups/:groupId`
+
+Elimina el grupo entero: sus mensajes y sus membresías caen en
+cascada. **Solo el administrador —quien lo creó— puede hacerlo**:
+
+| Situación                              | Respuesta                |
+| -------------------------------------- | ------------------------ |
+| Eres el administrador                  | 200 `{ deleted: true }`  |
+| Eres miembro pero no el administrador  | 403 `FORBIDDEN`          |
+| No eres miembro                        | 404 (no se revela nada)  |
+| El grupo no existe                     | 404                      |
+| `:groupId` no es un UUID               | 400 `BAD_REQUEST`        |
+| Sin cabecera `Authorization`           | 401 `UNAUTHORIZED`       |
+
+La UI solo debe mostrar el botón de borrar al `adminId` del grupo
+(`ChatGroup.adminId`).
+
+**Devuelve** (200) `{ deleted: true }`.
+
+Además, los miembros del grupo conectados por WebSocket reciben el
+frame `{ type: "group_deleted", groupId, name }` para que cierren la
+conversación en la UI (ver [CHAT.md](CHAT.md) §3).
+
+**Errores:** 400, 401, 403, 404 y 503.
+
+---
+
+## 28. Comportamiento transversal
 
 ### 404
 
@@ -1083,7 +1131,7 @@ permite despliegues sin cortes.
 
 ---
 
-## 28. Modelos
+## 29. Modelos
 
 Viven en `src/models/` y son la fuente de verdad del contrato. Cada uno
 es un esquema Zod que valida y genera su tipo a la vez (`z.infer`), así
@@ -1096,7 +1144,7 @@ que tipo y validación no pueden desincronizarse.
 | `auth.model.ts`       | login, register y logout: esquemas de entrada, tipos y respuestas                                                              |
 | `friendship.model.ts` | `addFriendSchema`, `friendIdParamSchema`, `friendshipStatusSchema` / `Friendship`, `FriendsListResponse`, `FriendshipResponse` |
 | `chat.model.ts`       | frames `auth`/`send` (`to`: amigo o grupo), `chatHistoryQuerySchema` / `ChatMessage`, `ChatHistoryResponse`, `Conversation`, `ConversationsResponse` |     |
-| `group.model.ts`      | `createGroupSchema` (`name` 1–50, `memberIds` ≥1), `groupIdParamSchema`, `addMemberSchema` / `ChatGroup` (miembros `User[]`), `GroupListResponse`, `CreateGroupRequest`, `AddMemberRequest`, `RemoveMemberResponse` |
+| `group.model.ts`      | `createGroupSchema` (`name` 1–50, `memberIds` ≥1), `groupIdParamSchema`, `addMemberSchema` / `ChatGroup` (miembros `User[]`, `adminId`), `GroupListResponse`, `CreateGroupRequest`, `AddMemberRequest`, `RemoveMemberResponse`, `DeleteGroupResponse` |
 | `settings.model.ts`   | `themeSchema`, `avatarSchema`, `updateSettingsSchema` / `Theme`, `Avatar`, `UserSettings`                                      |
 
 El `User` incluye `name` (string o null, en `user_metadata`) más
@@ -1107,7 +1155,7 @@ Para añadir un campo al perfil se toca el modelo, no la ruta.
 
 ---
 
-## 29. Cómo añadir una ruta nueva
+## 30. Cómo añadir una ruta nueva
 
 1. **Modelo** en `src/models/`: esquema Zod + tipo. Si acepta datos de
    entrada, ese esquema es también su validación.
