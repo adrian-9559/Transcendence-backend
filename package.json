@@ -19,16 +19,21 @@
 		"start:debug": "node --inspect-brk -r ts-node/register src/main.ts",
 		"start:prod": "node dist/main.js",
 		"lint": "eslint \"{src,test}/**/*.ts\" --fix",
-		"test": "jest",
-		"test:watch": "jest --watch",
-		"test:cov": "jest --coverage",
+		"test": "NODE_OPTIONS=--experimental-vm-modules jest",
+		"test:watch": "NODE_OPTIONS=--experimental-vm-modules jest --watch",
+		"test:cov": "NODE_OPTIONS=--experimental-vm-modules jest --coverage",
 		"test:debug": "node --inspect-brk node_modules/.bin/jest --runInBand",
-		"test:e2e": "jest --config ./test/jest-e2e.json"
+		"test:e2e": "NODE_OPTIONS=--experimental-vm-modules jest --config ./test/jest-e2e.json",
+		"db:generate": "drizzle-kit generate",
+		"db:migrate": "drizzle-kit migrate",
+		"db:studio": "drizzle-kit studio",
+		"db:pull": "drizzle-kit pull"
 	},
 	"dependencies": {
 		"@supabase/supabase-js": "^2.117.0",
 		"cors": "^2.8.6",
 		"dotenv": "^18.0.2",
+		"drizzle-orm": "^0.45.4",
 		"express": "^5.2.1",
 		"helmet": "^8.3.0",
 		"postgres": "^3.4.9",
@@ -36,6 +41,8 @@
 		"zod": "^4.6.5"
 	},
 	"devDependencies": {
+		"@electric-sql/pglite": "^0.5.10",
+		"@electric-sql/pglite-socket": "^0.2.13",
 		"@eslint/eslintrc": "^3.2.0",
 		"@eslint/js": "^9.18.0",
 		"@types/cors": "^2.8.19",
@@ -44,12 +51,12 @@
 		"@types/node": "^24.0.0",
 		"@types/supertest": "^7.2.1",
 		"@types/ws": "^8.18.2",
+		"drizzle-kit": "^0.31.11",
 		"eslint": "^9.18.0",
 		"eslint-config-prettier": "^10.0.1",
 		"eslint-plugin-prettier": "^5.2.2",
 		"globals": "^17.0.0",
 		"jest": "^30.0.0",
-		"pg-mem": "^3.0.14",
 		"prettier": "^3.4.2",
 		"source-map-support": "^0.5.21",
 		"supertest": "^7.3.0",
@@ -91,6 +98,7 @@
 		"testEnvironment": "node",
 		"setupFiles": [
 			"dotenv/config"
-		]
+		],
+		"testTimeout": 30000
 	}
 }

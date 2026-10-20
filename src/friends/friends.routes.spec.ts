@@ -3,17 +3,15 @@ import { api, apiError, data } from '../testing/api.client';
 import {
 	getSupabaseAdminClient,
 	getSupabaseClient,
-	getUserScopedClient,
 } from '../supabase/supabase.client';
-import {
-	stubProfilesTable,
-	supabaseUserFixture,
-} from '../testing/supabase.fixtures';
+import { supabaseUserFixture } from '../testing/supabase.fixtures';
+import { createAuthUser, createTestDatabase } from '../testing/pglite';
+import type { TestDatabase } from '../testing/pglite';
+import { closeTestDatabase, useTestDatabase } from '../testing/database';
 
 jest.mock('../supabase/supabase.client', () => ({
 	getSupabaseClient: jest.fn(),
 	getSupabaseAdminClient: jest.fn(),
-	getUserScopedClient: jest.fn(),
 	resetSupabaseClient: jest.fn(),
 	pingSupabase: jest.fn(),
 }));
@@ -35,12 +33,10 @@ function authUser(id: string, email: string) {
 	return { ...supabaseUserFixture, id, email, user_metadata: {} };
 }
 
-/** Identidad válida + clientes stub (amistades y admin con detalle). */
+/** Identidad válida + proveedor Auth con el detalle de cada usuario. */
 function wireAll(
 	users: Record<string, string> = { [THEM]: 'grace@example.com' },
 ) {
-	const scoped = stubProfilesTable();
-	const admin = stubProfilesTable();
 	getUser.mockResolvedValue({
 		data: { user: { ...supabaseUserFixture, id: ME } },
 		error: null,
@@ -61,41 +57,54 @@ function wireAll(
 	jest.mocked(getSupabaseClient).mockReturnValue({
 		auth: { getUser },
 	} as never);
-	jest.mocked(getUserScopedClient).mockReturnValue(scoped.client as never);
 	jest.mocked(getSupabaseAdminClient).mockReturnValue({
-		...admin.client,
 		auth: { admin: { getUserById } },
 	} as never);
-	return { scoped, admin };
 }
 
-function row(requester: string, addressee: string, status = 'pending') {
-	return {
-		requester_id: requester,
-		addressee_id: addressee,
-		status,
-		created_at: '2024-01-01T00:00:00.000Z',
-	};
+/**
+ * Base de datos de test: **PGlite** (Postgres de verdad, con la RLS
+ * de producción). El proveedor Auth es lo único que va doble.
+ */
+let testDb: TestDatabase;
+
+beforeAll(async () => {
+	testDb = await createTestDatabase();
+	await createAuthUser(testDb.sql, ME);
+	await createAuthUser(testDb.sql, THEM);
+	await createAuthUser(testDb.sql, '33333333-3333-4333-8333-333333333333');
+	useTestDatabase(testDb);
+});
+
+afterAll(async () => {
+	await closeTestDatabase();
+	await testDb.close();
+});
+
+async function seedFriendship(
+	requester: string,
+	addressee: string,
+	status = 'pending',
+): Promise<void> {
+	await testDb.sql`insert into friendships
+		(requester_id, addressee_id, status, created_at)
+		values (${requester}, ${addressee}, ${status}, '2024-01-01T00:00:00Z')`;
 }
 
 describe('GET /api/friends', () => {
-	beforeEach(() => {
+	beforeEach(async () => {
 		getUser.mockReset();
 		getUserById.mockReset();
+		await testDb.sql`delete from friendships`;
 	});
 
 	it('200 con los tres grupos y perfiles completos', async () => {
-		const { scoped } = wireAll({
+		wireAll({
 			[THEM]: 'grace@example.com',
 			['33333333-3333-4333-8333-333333333333']: 'alan@example.com',
 		});
-		scoped.setOrResult({
-			data: [
-				row(ME, THEM, 'accepted'),
-				row('33333333-3333-4333-8333-333333333333', ME, 'pending'),
-			],
-			error: null,
-		});
+		await seedFriendship(ME, THEM, 'accepted');
+		await seedFriendship('33333333-3333-4333-8333-333333333333', ME, 'pending');
 
 		const res = await client.get('/api/friends').set(AUTH);
 
@@ -118,17 +127,15 @@ describe('GET /api/friends', () => {
 });
 
 describe('GET /api/friends/:userId', () => {
-	beforeEach(() => {
+	beforeEach(async () => {
 		getUser.mockReset();
 		getUserById.mockReset();
+		await testDb.sql`delete from friendships`;
 	});
 
 	it('200 con la relación y el perfil', async () => {
-		const { scoped } = wireAll();
-		scoped.maybeSingle.mockResolvedValue({
-			data: row(ME, THEM, 'accepted'),
-			error: null,
-		});
+		wireAll();
+		await seedFriendship(ME, THEM, 'accepted');
 
 		const res = await client.get(`/api/friends/${THEM}`).set(AUTH);
 
@@ -149,8 +156,7 @@ describe('GET /api/friends/:userId', () => {
 	});
 
 	it('404 sin relación', async () => {
-		const { scoped } = wireAll();
-		scoped.maybeSingle.mockResolvedValue({ data: null, error: null });
+		wireAll();
 
 		const res = await client.get(`/api/friends/${THEM}`).set(AUTH);
 
@@ -160,18 +166,14 @@ describe('GET /api/friends/:userId', () => {
 });
 
 describe('POST /api/friends', () => {
-	beforeEach(() => {
+	beforeEach(async () => {
 		getUser.mockReset();
 		getUserById.mockReset();
+		await testDb.sql`delete from friendships`;
 	});
 
 	it('201 al crear la solicitud', async () => {
-		const { scoped } = wireAll();
-		scoped.maybeSingle.mockResolvedValue({ data: null, error: null });
-		scoped.single.mockResolvedValue({
-			data: row(ME, THEM, 'pending'),
-			error: null,
-		});
+		wireAll();
 
 		const res = await client
 			.post('/api/friends')
@@ -185,15 +187,8 @@ describe('POST /api/friends', () => {
 	});
 
 	it('200 al aceptar una entrante cruzada', async () => {
-		const { scoped } = wireAll();
-		scoped.maybeSingle.mockResolvedValue({
-			data: row(THEM, ME, 'pending'),
-			error: null,
-		});
-		scoped.single.mockResolvedValue({
-			data: row(THEM, ME, 'accepted'),
-			error: null,
-		});
+		wireAll();
+		await seedFriendship(THEM, ME, 'pending');
 
 		const res = await client
 			.post('/api/friends')
@@ -218,11 +213,8 @@ describe('POST /api/friends', () => {
 	});
 
 	it('409 si ya son amigos o ya se envió', async () => {
-		const { scoped } = wireAll();
-		scoped.maybeSingle.mockResolvedValue({
-			data: row(ME, THEM, 'accepted'),
-			error: null,
-		});
+		wireAll();
+		await seedFriendship(ME, THEM, 'accepted');
 
 		const res = await client
 			.post('/api/friends')
@@ -235,8 +227,7 @@ describe('POST /api/friends', () => {
 
 	it('404 con destino inexistente', async () => {
 		const missing = '55555555-5555-5555-8555-555555555555';
-		const { scoped } = wireAll({});
-		scoped.maybeSingle.mockResolvedValue({ data: null, error: null });
+		wireAll({});
 
 		const res = await client
 			.post('/api/friends')
@@ -259,21 +250,15 @@ describe('POST /api/friends', () => {
 });
 
 describe('POST /api/friends/:userId/accept', () => {
-	beforeEach(() => {
+	beforeEach(async () => {
 		getUser.mockReset();
 		getUserById.mockReset();
+		await testDb.sql`delete from friendships`;
 	});
 
 	it('200 al aceptar una entrante', async () => {
-		const { scoped } = wireAll();
-		scoped.maybeSingle.mockResolvedValue({
-			data: row(THEM, ME, 'pending'),
-			error: null,
-		});
-		scoped.single.mockResolvedValue({
-			data: row(THEM, ME, 'accepted'),
-			error: null,
-		});
+		wireAll();
+		await seedFriendship(THEM, ME, 'pending');
 
 		const res = await client.post(`/api/friends/${THEM}/accept`).set(AUTH);
 
@@ -284,8 +269,7 @@ describe('POST /api/friends/:userId/accept', () => {
 	});
 
 	it('404 sin pendiente entrante', async () => {
-		const { scoped } = wireAll();
-		scoped.maybeSingle.mockResolvedValue({ data: null, error: null });
+		wireAll();
 
 		const res = await client.post(`/api/friends/${THEM}/accept`).set(AUTH);
 
@@ -294,20 +278,22 @@ describe('POST /api/friends/:userId/accept', () => {
 });
 
 describe('DELETE /api/friends/:userId', () => {
-	beforeEach(() => {
+	beforeEach(async () => {
 		getUser.mockReset();
 		getUserById.mockReset();
+		await testDb.sql`delete from friendships`;
 	});
 
 	it('200 siempre, incluso sin fila', async () => {
-		const { scoped } = wireAll();
-		scoped.setOrResult({ data: null, error: null });
+		wireAll();
+		await seedFriendship(ME, THEM, 'accepted');
 
 		const res = await client.delete(`/api/friends/${THEM}`).set(AUTH);
 
 		expect(res.status).toBe(200);
 		expect(data(res)).toEqual({ removed: true });
-		expect(scoped.remove).toHaveBeenCalled();
+		const rows = await testDb.sql`select 1 from friendships`;
+		expect(rows).toHaveLength(0);
 	});
 
 	it('400 con un UUID inválido', async () => {
@@ -319,11 +305,12 @@ describe('DELETE /api/friends/:userId', () => {
 	});
 
 	it('401 sin cabecera Authorization', async () => {
-		const { scoped } = wireAll();
+		wireAll();
 
 		const res = await client.delete(`/api/friends/${THEM}`);
 
 		expect(res.status).toBe(401);
-		expect(scoped.from).not.toHaveBeenCalled();
+		const rows = await testDb.sql`select 1 from friendships`;
+		expect(rows).toHaveLength(0);
 	});
 });

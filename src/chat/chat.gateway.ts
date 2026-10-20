@@ -2,10 +2,7 @@ import type { Server as HttpServer } from 'node:http';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
 import { fetchAuthUser } from '../auth/auth.service';
 import { logger } from '../common/logger';
-import {
-	getSupabaseAdminClient,
-	getUserScopedClient,
-} from '../supabase/supabase.client';
+import { withAdminDb, withUserDb } from '../database/client';
 import {
 	chatAuthFrameSchema,
 	chatSendFrameSchema,
@@ -339,22 +336,25 @@ async function handleSendFrame(
 	registry: ConnectionRegistry,
 ): Promise<void> {
 	const userId = socket.userId as string;
-	const token = socket.token as string;
 
 	try {
-		const scoped = getUserScopedClient(token);
-		if (await isGroupMember(scoped, to, userId)) {
-			await handleGroupSend(socket, registry, scoped, userId, to, body);
+		const isGroup = await withUserDb(userId, (db) =>
+			isGroupMember(db, to, userId),
+		);
+		if (isGroup) {
+			await handleGroupSend(socket, registry, userId, to, body);
 			return;
 		}
 
-		const relation = await findBetween(scoped, userId, to);
-		if (!relation || relation.status !== 'accepted') {
-			sendError(socket, 'NOT_FRIENDS');
-			return;
-		}
-
-		const saved: ChatMessage = await saveMessage(scoped, userId, to, body);
+		const saved = await withUserDb(userId, async (db) => {
+			const relation = await findBetween(db, userId, to);
+			if (!relation || relation.status !== 'accepted') {
+				sendError(socket, 'NOT_FRIENDS');
+				return null;
+			}
+			return saveMessage(db, userId, to, body);
+		});
+		if (!saved) return;
 		const delivered: ChatMessageFrame = {
 			type: 'message',
 			id: saved.id,
@@ -388,22 +388,18 @@ async function handleSendFrame(
 async function handleGroupSend(
 	socket: ChatSocket,
 	registry: ConnectionRegistry,
-	scoped: ReturnType<typeof getUserScopedClient>,
 	senderId: string,
 	groupId: string,
 	body: string,
 ): Promise<void> {
 	try {
-		const saved: ChatMessage = await saveGroupMessage(
-			scoped,
-			senderId,
-			groupId,
-			body,
+		const saved: ChatMessage = await withUserDb(senderId, (db) =>
+			saveGroupMessage(db, senderId, groupId, body),
 		);
 		// Con admin: la RLS de group_members solo deja ver la fila propia
 		// y el abanico necesita todos los miembros. La membresía del
 		// emisor ya se comprobó antes con su token.
-		const members = await listMembers(getSupabaseAdminClient(), groupId);
+		const members = await withAdminDb((db) => listMembers(db, groupId));
 		for (const memberId of members) {
 			if (memberId === senderId) continue;
 			for (const peer of registry.get(memberId)) {

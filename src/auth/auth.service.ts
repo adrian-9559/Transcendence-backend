@@ -23,10 +23,10 @@ import {
 	type UserSettings,
 } from '../models';
 import { findSettings, saveSettings } from '../profiles/profiles.repository';
+import { withUserDb } from '../database/client';
 import {
 	getSupabaseAdminClient,
 	getSupabaseClient,
-	getUserScopedClient,
 } from '../supabase/supabase.client';
 
 /**
@@ -51,9 +51,8 @@ export async function login(credentials: LoginRequest): Promise<LoginResponse> {
 
 	// Los ajustes viajan dentro del User: al loguearse la configuración
 	// queda lista sin peticiones extra.
-	const settings = await findSettings(
-		getUserScopedClient(data.session.access_token),
-		data.user.id,
+	const settings = await withUserDb(data.user.id, (db) =>
+		findSettings(db, data.user.id),
 	);
 	return {
 		user: toPublicUser(data.user, settings),
@@ -222,7 +221,7 @@ export async function updateSettings(
 	input: UpdateSettingsRequest,
 ): Promise<UserSettings> {
 	const user = await fetchAuthUser(accessToken);
-	return saveSettings(getUserScopedClient(accessToken), user.id, input);
+	return withUserDb(user.id, (db) => saveSettings(db, user.id, input));
 }
 
 /**
@@ -234,10 +233,7 @@ export async function updateSettings(
  */
 export async function getCurrentUser(accessToken: string): Promise<User> {
 	const user = await fetchAuthUser(accessToken);
-	const settings = await findSettings(
-		getUserScopedClient(accessToken),
-		user.id,
-	);
+	const settings = await withUserDb(user.id, (db) => findSettings(db, user.id));
 	return toPublicUser(user, settings);
 }
 

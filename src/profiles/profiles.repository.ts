@@ -1,6 +1,8 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
+import { eq, inArray } from 'drizzle-orm';
 import { ApiError } from '../common/http/api-error';
-import { logger } from '../common/logger';
+import { mapDatabaseError } from '../database/errors';
+import { profiles } from '../database/schema';
+import type { Db } from '../database/client';
 import {
 	avatarSchema,
 	themeSchema,
@@ -8,100 +10,150 @@ import {
 	type UserSettings,
 } from '../models';
 
-interface ProfileRow {
+/**
+ * Acceso a la tabla `profiles` (configuración por usuario).
+ *
+ * Todas las operaciones reciben el manejador `db` ya abierto por quien
+ * llama: con el rol `authenticated` (el usuario solo ve y toca su fila,
+ * por RLS) o con `service_role` (para enriquecer el perfil de otros).
+ *
+ * El filtro por `user_id` va **además** de la RLS: si el filtro
+ * fallara, la RLS seguiría挡住 el acceso. Defensa en profundidad.
+ */
+
+/** Fila de `profiles` con los nombres del esquema de TypeScript. */
+export interface SettingsRow {
 	theme: string | null;
-	avatar_shape: string | null;
-	avatar_eyes: string | null;
+	avatarShape: string | null;
+	avatarEyes: string | null;
 }
 
 /**
- * Acceso a la tabla `profiles` (configuración por usuario). Toda
- * operación usa un cliente con el token del propio usuario, así que
- * las políticas RLS (`auth.uid() = user_id`) lo limitan a su fila
- * aunque el filtro falle: defensa en profundidad.
+ * Ajustes del portador del token. Sin fila → nulos: es el caso de las
+ * cuentas anteriores a los ajustes.
  */
 export async function findSettings(
-	client: SupabaseClient,
+	db: Db,
 	userId: string,
 ): Promise<UserSettings> {
-	const { data, error } = await client
-		.from('profiles')
-		.select('theme, avatar_shape, avatar_eyes')
-		.eq('user_id', userId)
-		.maybeSingle();
-
-	if (error) throw mapProfileError(error, 'read');
-	if (!data) return { theme: null, avatar: null };
-	return toUserSettings(data);
+	try {
+		const settings = await readSettings(db, userId);
+		return settings ?? { theme: null, avatar: null };
+	} catch (error) {
+		throw mapProfileError(error, 'read');
+	}
 }
 
 /**
  * Guarda los ajustes (crea la fila si no existe). Lee primero y
  * fusiona: un PATCH parcial no debe borrar lo no enviado, y el upsert
  * sustituiría la fila entera.
+ *
+ * Lectura y escritura van en la misma transacción (la que abre quien
+ * llama): entre medias no puede colarse otra escritura.
  */
 export async function saveSettings(
-	client: SupabaseClient,
+	db: Db,
 	userId: string,
 	input: UpdateSettingsRequest,
 ): Promise<UserSettings> {
-	const current = await findSettings(client, userId);
-	const merged: UserSettings = {
-		theme: input.theme ?? current.theme,
-		avatar: input.avatar ?? current.avatar,
-	};
+	try {
+		const current = await readSettings(db, userId);
+		const merged: UserSettings = {
+			theme: input.theme ?? current?.theme ?? null,
+			avatar: input.avatar ?? current?.avatar ?? null,
+		};
+		const values = {
+			theme: merged.theme,
+			avatarShape: merged.avatar?.shape ?? null,
+			avatarEyes: merged.avatar?.eyes ?? null,
+			updatedAt: new Date(),
+		};
 
-	const { data, error } = await client
-		.from('profiles')
-		.upsert(
-			{
-				user_id: userId,
-				theme: merged.theme,
-				avatar_shape: merged.avatar?.shape ?? null,
-				avatar_eyes: merged.avatar?.eyes ?? null,
-				updated_at: new Date().toISOString(),
-			},
-			{ onConflict: 'user_id' },
-		)
-		.select('theme, avatar_shape, avatar_eyes')
-		.single();
+		const rows = await db
+			.insert(profiles)
+			.values({ userId, ...values })
+			.onConflictDoUpdate({ target: profiles.userId, set: values })
+			.returning({
+				theme: profiles.theme,
+				avatarShape: profiles.avatarShape,
+				avatarEyes: profiles.avatarEyes,
+			});
 
-	if (error) throw mapProfileError(error, 'write');
-	if (!data) throw ApiError.internal('Supabase returned an empty settings row');
-	return toUserSettings(data);
+		const row = rows[0];
+		if (!row)
+			throw ApiError.internal('Database returned an empty settings row');
+		return toUserSettings(row);
+	} catch (error) {
+		if (error instanceof ApiError) throw error;
+		throw mapProfileError(error, 'write');
+	}
 }
 
 /**
- * Lee los ajustes de varios usuarios de una vez (para enriquecer
- * listas como la de amigos). Sin fila → nulos, igual que en lectura
- * individual.
+ * Ajustes de varios usuarios de una vez (para enriquecer listas como
+ * la de amigos). Sin fila → nulos, igual que en lectura individual.
+ *
+ * Se usa con `service_role`: la RLS solo deja leer la fila propia, y
+ * aquí se necesitan los ajustes de otras personas.
  */
 export async function findSettingsMany(
-	client: SupabaseClient,
+	db: Db,
 	userIds: string[],
 ): Promise<Map<string, UserSettings>> {
 	const settings = new Map<string, UserSettings>();
 	if (userIds.length === 0) return settings;
 
-	const { data, error } = await client
-		.from('profiles')
-		.select('user_id, theme, avatar_shape, avatar_eyes')
-		.in('user_id', [...new Set(userIds)]);
+	try {
+		const rows = await db
+			.select({
+				userId: profiles.userId,
+				theme: profiles.theme,
+				avatarShape: profiles.avatarShape,
+				avatarEyes: profiles.avatarEyes,
+			})
+			.from(profiles)
+			.where(inArray(profiles.userId, [...new Set(userIds)]));
 
-	if (error) throw mapProfileError(error, 'read');
-	for (const row of (data ?? []) as (ProfileRow & { user_id: string })[]) {
-		settings.set(row.user_id, toUserSettings(row));
+		for (const row of rows) {
+			settings.set(row.userId, toUserSettings(row));
+		}
+		return settings;
+	} catch (error) {
+		throw mapProfileError(error, 'read');
 	}
-	return settings;
 }
 
-function toUserSettings(row: ProfileRow): UserSettings {
+/** Lectura cruda: los ajustes validados o null si la cuenta aún no tiene. */
+async function readSettings(
+	db: Db,
+	userId: string,
+): Promise<UserSettings | null> {
+	const rows = await db
+		.select({
+			theme: profiles.theme,
+			avatarShape: profiles.avatarShape,
+			avatarEyes: profiles.avatarEyes,
+		})
+		.from(profiles)
+		.where(eq(profiles.userId, userId))
+		.limit(1);
+	const row = rows[0];
+	return row ? toUserSettings(row) : null;
+}
+
+/**
+ * Valida la fila contra los esquemas del contrato. Aunque los CHECK de
+ * la tabla lo garantizan, un valor insertado a mano (o de una versión
+ * anterior del enum) nunca debe romper la API: se cae a null.
+ */
+export function toUserSettings(row: SettingsRow): UserSettings {
 	// Aunque los CHECK de la tabla lo garantizan, se valida contra los
 	// esquemas: un valor insertado a mano nunca debe romper el contrato.
 	const theme = themeSchema.safeParse(row.theme);
 	const avatar = avatarSchema.safeParse(
-		row.avatar_shape !== null && row.avatar_eyes !== null
-			? { shape: row.avatar_shape, eyes: row.avatar_eyes }
+		row.avatarShape !== null && row.avatarEyes !== null
+			? { shape: row.avatarShape, eyes: row.avatarEyes }
 			: null,
 	);
 	return {
@@ -111,27 +163,17 @@ function toUserSettings(row: ProfileRow): UserSettings {
 }
 
 /**
- * Traduce errores PostgREST a nuestro formato. Un 401/403 es token
- * inválido (RLS lo rechaza); el resto no filtra detalles del motor.
+ * Traduce un error de Postgres al formato de la API. Un 401/403 es
+ * token inválido (la RLS lo rechaza); el resto no filtra detalles del
+ * motor.
  */
 export function mapProfileError(
-	error: { code?: string; status?: number; message?: string },
+	error: unknown,
 	operation: 'read' | 'write',
 ): ApiError {
-	logger.warn(
-		`Profiles ${operation} rejected (code=${error.code ?? 'unknown'}, status=${error.status ?? '-'})`,
-	);
-
-	if (error.status === 401 || error.status === 403) {
-		return ApiError.unauthorized('Invalid or expired token');
-	}
-	if (error.status === 429) {
-		return ApiError.tooManyRequests('Too many attempts. Try again later');
-	}
-	if (error.status && error.status >= 500) {
-		return ApiError.serviceUnavailable(
-			'The authentication service is unavailable',
-		);
-	}
-	return ApiError.internal('User settings are unavailable');
+	return mapDatabaseError(error, {
+		label: 'Profiles',
+		operation,
+		message: 'User settings are unavailable',
+	});
 }

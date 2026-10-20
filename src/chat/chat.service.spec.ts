@@ -1,6 +1,6 @@
 import { fetchAuthUser } from '../auth/auth.service';
 import { findBetween } from '../friends/friendships.repository';
-import { getUserScopedClient } from '../supabase/supabase.client';
+import { withUserDb } from '../database/client';
 import { getConversations, getHistory } from './chat.service';
 
 jest.mock('../auth/auth.service', () => ({
@@ -13,12 +13,11 @@ jest.mock('../friends/friendships.repository', () => ({
 jest.mock('../friends/friends.service', () => ({
 	enrichUsers: jest.fn(),
 }));
-jest.mock('../supabase/supabase.client', () => ({
-	getSupabaseClient: jest.fn(),
-	getSupabaseAdminClient: jest.fn(),
-	getUserScopedClient: jest.fn(),
-	resetSupabaseClient: jest.fn(),
-	pingSupabase: jest.fn(),
+jest.mock('../database/client', () => ({
+	withUserDb: jest.fn(
+		(_userId: string, fn: (db: unknown) => Promise<unknown>) => fn({}),
+	),
+	withAdminDb: jest.fn((fn: (db: unknown) => Promise<unknown>) => fn({})),
 }));
 jest.mock('./chat.repository', () => ({
 	latestMessage: jest.fn(),
@@ -40,10 +39,10 @@ describe('chat.service', () => {
 		it('returns the conversation between accepted friends', async () => {
 			const { listMessages } = jest.requireMock('./chat.repository');
 			jest.mocked(findBetween).mockResolvedValue({
-				requester_id: ME,
-				addressee_id: THEM,
+				requesterId: ME,
+				addresseeId: THEM,
 				status: 'accepted',
-				created_at: '2024-01-01T00:00:00.000Z',
+				createdAt: '2024-01-01T00:00:00.000Z',
 			});
 			listMessages.mockResolvedValue([
 				{
@@ -58,7 +57,10 @@ describe('chat.service', () => {
 			const result = await getHistory('token', THEM, { limit: 50 });
 
 			expect(fetchAuthUser).toHaveBeenCalledWith('token');
-			expect(getUserScopedClient).toHaveBeenCalledWith('token');
+			// La conexión va con el id del usuario, no con el token: es
+			// el id ya validado por Supabase Auth el que acaba en los
+			// claims de la RLS.
+			expect(withUserDb).toHaveBeenCalledWith(ME, expect.any(Function));
 			expect(result).toEqual({
 				messages: [
 					{
@@ -74,10 +76,10 @@ describe('chat.service', () => {
 
 		it('throws 404 without an accepted friendship', async () => {
 			jest.mocked(findBetween).mockResolvedValue({
-				requester_id: ME,
-				addressee_id: THEM,
+				requesterId: ME,
+				addresseeId: THEM,
 				status: 'pending',
-				created_at: '2024-01-01T00:00:00.000Z',
+				createdAt: '2024-01-01T00:00:00.000Z',
 			});
 
 			await expect(
@@ -109,12 +111,12 @@ describe('chat.service', () => {
 			};
 		}
 
-		function row(requester_id: string, addressee_id: string, status: string) {
+		function row(requesterId: string, addresseeId: string, status: string) {
 			return {
-				requester_id,
-				addressee_id,
+				requesterId,
+				addresseeId,
 				status,
-				created_at: '2024-01-01T00:00:00.000Z',
+				createdAt: '2024-01-01T00:00:00.000Z',
 			};
 		}
 
@@ -135,7 +137,7 @@ describe('chat.service', () => {
 				row(ME, THEM, 'accepted'),
 				row(ME, THIRD, 'accepted'),
 			]);
-			latestMessage.mockImplementation((_: unknown, a: string, b: string) =>
+			latestMessage.mockImplementation((_db: unknown, a: string, b: string) =>
 				Promise.resolve(
 					b === THEM
 						? message('m2', '2024-01-02T00:00:00.000Z')
@@ -185,7 +187,7 @@ describe('chat.service', () => {
 				Promise.resolve(ids.map((id) => peer(id))),
 			);
 			latestMessage.mockImplementation(
-				(_client: unknown, _me: string, peerId: string) =>
+				(_db: unknown, _me: string, peerId: string) =>
 					Promise.resolve(
 						peerId === EMPTY ? null : message('m9', '2024-05-05T00:00:00.000Z'),
 					),
@@ -222,7 +224,7 @@ describe('chat.service', () => {
 				Promise.resolve(ids.map((id) => peer(id))),
 			);
 			latestMessage.mockImplementation(
-				(_client: unknown, _me: string, peerId: string) =>
+				(_db: unknown, _me: string, peerId: string) =>
 					Promise.resolve(
 						peerId === EMPTY ? null : message('m9', '2024-05-05T00:00:00.000Z'),
 					),

@@ -1,10 +1,7 @@
 import { ApiError } from '../common/http/api-error';
 import { fetchAuthUser } from '../auth/auth.service';
 import { enrichUsers, ensureUserExists } from '../friends/friends.service';
-import {
-	getSupabaseAdminClient,
-	getUserScopedClient,
-} from '../supabase/supabase.client';
+import { withAdminDb, withUserDb } from '../database/client';
 import type {
 	ChatGroup,
 	ChatHistoryQuery,
@@ -51,10 +48,10 @@ export async function createGroup(
 		await ensureUserExists(userId);
 	}
 
-	const scoped = getUserScopedClient(accessToken);
-	const admin = getSupabaseAdminClient();
-	const row = await createGroupRow(scoped, input.name, me.id);
-	await addMembers(admin, row.id, [me.id, ...invited]);
+	const row = await withUserDb(me.id, (db) =>
+		createGroupRow(db, input.name, me.id),
+	);
+	await withAdminDb((db) => addMembers(db, row.id, [me.id, ...invited]));
 	return toChatGroup(row, await enrichUsers([me.id, ...invited]));
 }
 
@@ -66,17 +63,14 @@ export async function listGroups(
 	accessToken: string,
 ): Promise<GroupListResponse> {
 	const me = await fetchAuthUser(accessToken);
-	const scoped = getUserScopedClient(accessToken);
-	const admin = getSupabaseAdminClient();
-
-	const groupIds = await listMyGroupIds(scoped, me.id);
+	const groupIds = await withUserDb(me.id, (db) => listMyGroupIds(db, me.id));
 	const groups = await Promise.all(
 		groupIds.map(async (groupId) => {
-			const row = await getGroupRow(scoped, groupId);
+			const row = await withUserDb(me.id, (db) => getGroupRow(db, groupId));
 			if (!row) return null;
 			return toChatGroup(
 				row,
-				await enrichUsers(await listMembers(admin, groupId)),
+				await enrichUsers(await withAdminDb((db) => listMembers(db, groupId))),
 			);
 		}),
 	);
@@ -96,19 +90,17 @@ export async function addGroupMember(
 	userId: string,
 ): Promise<ChatGroup> {
 	const me = await fetchAuthUser(accessToken);
-	const scoped = getUserScopedClient(accessToken);
-	const admin = getSupabaseAdminClient();
 
-	const { row, members } = await requireMember(scoped, admin, groupId, me.id);
+	const { row, members } = await requireMember(groupId, me.id);
 	await ensureUserExists(userId);
 	const wasMember = members.includes(userId);
-	await addMembers(admin, groupId, [userId]);
+	await withAdminDb((db) => addMembers(db, groupId, [userId]));
 	if (!wasMember) {
 		announceMemberAdded(row, [...members, userId], userId, me.id);
 	}
-	const updated = await listMembers(admin, groupId);
+	const updated = await withAdminDb((db) => listMembers(db, groupId));
 	return toChatGroup(
-		(await getGroupRow(scoped, groupId)) as GroupRow,
+		(await withUserDb(me.id, (db) => getGroupRow(db, groupId))) as GroupRow,
 		await enrichUsers(updated),
 	);
 }
@@ -132,19 +124,17 @@ export async function removeGroupMember(
 	userId: string,
 ): Promise<RemoveMemberResponse> {
 	const me = await fetchAuthUser(accessToken);
-	const scoped = getUserScopedClient(accessToken);
-	const admin = getSupabaseAdminClient();
 
-	const { row, members } = await requireMember(scoped, admin, groupId, me.id);
-	const isAdmin = row.created_by === me.id;
-	const targetIsAdmin = row.created_by === userId;
+	const { row, members } = await requireMember(groupId, me.id);
+	const isAdmin = row.createdBy === me.id;
+	const targetIsAdmin = row.createdBy === userId;
 	if (targetIsAdmin && !isAdmin) {
 		throw ApiError.forbidden('Only the group admin can remove the admin');
 	}
 
-	await removeMember(admin, groupId, userId);
+	await withAdminDb((db) => removeMember(db, groupId, userId));
 	if (targetIsAdmin) {
-		await deleteGroupRow(admin, groupId);
+		await withAdminDb((db) => deleteGroupRow(db, groupId));
 		announceGroupDeleted(row, members);
 	} else {
 		announceMemberRemoved(row, members, userId, me.id);
@@ -163,15 +153,13 @@ export async function deleteGroup(
 	groupId: string,
 ): Promise<DeleteGroupResponse> {
 	const me = await fetchAuthUser(accessToken);
-	const scoped = getUserScopedClient(accessToken);
-	const admin = getSupabaseAdminClient();
 
-	const { row, members } = await requireMember(scoped, admin, groupId, me.id);
-	if (row.created_by !== me.id) {
+	const { row, members } = await requireMember(groupId, me.id);
+	if (row.createdBy !== me.id) {
 		throw ApiError.forbidden('Only the group admin can delete the group');
 	}
 
-	await deleteGroupRow(admin, groupId);
+	await withAdminDb((db) => deleteGroupRow(db, groupId));
 	announceGroupDeleted(row, members);
 	return { deleted: true };
 }
@@ -240,27 +228,32 @@ export async function getGroupHistory(
 	query: ChatHistoryQuery,
 ): Promise<ChatHistoryResponse> {
 	const me = await fetchAuthUser(accessToken);
-	const scoped = getUserScopedClient(accessToken);
-	const admin = getSupabaseAdminClient();
 
-	await requireMember(scoped, admin, groupId, me.id);
-	return { messages: await listGroupMessages(scoped, groupId, query) };
+	await requireMember(groupId, me.id);
+	return {
+		messages: await withUserDb(me.id, (db) =>
+			listGroupMessages(db, groupId, query),
+		),
+	};
 }
 
 /**
  * 404 si el usuario no es miembro (ni revela si el grupo existe).
  * Devuelve la fila del grupo (con su administrador) y la lista de
  * miembros para reutilizarlos sin releer.
+ *
+ * Son dos consultas con dos personas distintas: la fila del grupo se
+ * lee con el rol del usuario (la RLS la limita a sus grupos) y la lista
+ * de miembros con `service_role`, porque la RLS de `group_members` solo
+ * deja ver la fila propia y aquí hacen falta los demás.
  */
 async function requireMember(
-	scoped: ReturnType<typeof getUserScopedClient>,
-	admin: ReturnType<typeof getSupabaseAdminClient>,
 	groupId: string,
 	userId: string,
 ): Promise<{ row: GroupRow; members: string[] }> {
-	const row = await getGroupRow(scoped, groupId);
+	const row = await withUserDb(userId, (db) => getGroupRow(db, groupId));
 	if (!row) throw ApiError.notFound('Group not found');
-	const members = await listMembers(admin, groupId);
+	const members = await withAdminDb((db) => listMembers(db, groupId));
 	if (!members.includes(userId)) {
 		throw ApiError.notFound('Group not found');
 	}
@@ -272,7 +265,7 @@ function toChatGroup(row: GroupRow, members: User[]): ChatGroup {
 		id: row.id,
 		name: row.name,
 		members,
-		adminId: row.created_by,
-		createdAt: row.created_at,
+		adminId: row.createdBy,
+		createdAt: row.createdAt,
 	};
 }

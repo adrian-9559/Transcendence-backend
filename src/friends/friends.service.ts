@@ -1,10 +1,8 @@
 import { ApiError } from '../common/http/api-error';
 import { logger } from '../common/logger';
 import { fetchAuthUser, toPublicUser } from '../auth/auth.service';
-import {
-	getSupabaseAdminClient,
-	getUserScopedClient,
-} from '../supabase/supabase.client';
+import { getSupabaseAdminClient } from '../supabase/supabase.client';
+import { withAdminDb, withUserDb } from '../database/client';
 import type { User, UserSettings } from '../models';
 import { findSettingsMany } from '../profiles/profiles.repository';
 import {
@@ -30,17 +28,16 @@ export async function listFriends(
 	accessToken: string,
 ): Promise<FriendsListResponse> {
 	const me = await fetchAuthUser(accessToken);
-	const scoped = getUserScopedClient(accessToken);
-	const rows = await listForUser(scoped, me.id);
+	const rows = await withUserDb(me.id, (db) => listForUser(db, me.id));
 
 	const friends = rows
 		.filter((row) => row.status === 'accepted')
 		.map((row) => otherParty(row, me.id));
 	const incoming = rows
-		.filter((row) => row.status === 'pending' && row.addressee_id === me.id)
+		.filter((row) => row.status === 'pending' && row.addresseeId === me.id)
 		.map((row) => otherParty(row, me.id));
 	const outgoing = rows
-		.filter((row) => row.status === 'pending' && row.requester_id === me.id)
+		.filter((row) => row.status === 'pending' && row.requesterId === me.id)
 		.map((row) => otherParty(row, me.id));
 
 	const [friendsUsers, incomingUsers, outgoingUsers] = await Promise.all([
@@ -63,8 +60,7 @@ export async function getFriendship(
 	friendId: string,
 ): Promise<FriendshipResponse> {
 	const me = await fetchAuthUser(accessToken);
-	const scoped = getUserScopedClient(accessToken);
-	const row = await findBetween(scoped, me.id, friendId);
+	const row = await withUserDb(me.id, (db) => findBetween(db, me.id, friendId));
 
 	if (!row) throw ApiError.notFound('No friendship with this user');
 	const [friend] = await enrichUsers([otherParty(row, me.id)]);
@@ -85,11 +81,14 @@ export async function addFriend(
 		throw ApiError.badRequest('You cannot send a friend request to yourself');
 	}
 
-	const scoped = getUserScopedClient(accessToken);
-	const existing = await findBetween(scoped, me.id, friendId);
+	const existing = await withUserDb(me.id, (db) =>
+		findBetween(db, me.id, friendId),
+	);
 	if (!existing) {
 		await ensureUserExists(friendId);
-		const row = await createPending(scoped, me.id, friendId);
+		const row = await withUserDb(me.id, (db) =>
+			createPending(db, me.id, friendId),
+		);
 		const [friend] = await enrichUsers([friendId]);
 		return {
 			response: { friendship: toFriendship(row), friend },
@@ -99,11 +98,13 @@ export async function addFriend(
 	if (existing.status === 'accepted') {
 		throw ApiError.conflict('You are already friends with this user');
 	}
-	if (existing.requester_id === me.id) {
+	if (existing.requesterId === me.id) {
 		throw ApiError.conflict('Friend request already sent');
 	}
 
-	const row = await acceptAsAddressee(scoped, friendId, me.id);
+	const row = await withUserDb(me.id, (db) =>
+		acceptAsAddressee(db, friendId, me.id),
+	);
 	const [friend] = await enrichUsers([friendId]);
 	return {
 		response: { friendship: toFriendship(row), friend },
@@ -121,18 +122,21 @@ export async function acceptFriend(
 	friendId: string,
 ): Promise<FriendshipResponse> {
 	const me = await fetchAuthUser(accessToken);
-	const scoped = getUserScopedClient(accessToken);
-	const existing = await findBetween(scoped, me.id, friendId);
+	const existing = await withUserDb(me.id, (db) =>
+		findBetween(db, me.id, friendId),
+	);
 
 	if (
 		!existing ||
 		existing.status !== 'pending' ||
-		existing.requester_id !== friendId
+		existing.requesterId !== friendId
 	) {
 		throw ApiError.notFound('No pending friend request from this user');
 	}
 
-	const row = await acceptAsAddressee(scoped, friendId, me.id);
+	const row = await withUserDb(me.id, (db) =>
+		acceptAsAddressee(db, friendId, me.id),
+	);
 	const [friend] = await enrichUsers([friendId]);
 	return { friendship: toFriendship(row), friend };
 }
@@ -147,13 +151,12 @@ export async function removeFriend(
 	friendId: string,
 ): Promise<RemoveFriendResponse> {
 	const me = await fetchAuthUser(accessToken);
-	const scoped = getUserScopedClient(accessToken);
-	await removeBetween(scoped, me.id, friendId);
+	await withUserDb(me.id, (db) => removeBetween(db, me.id, friendId));
 	return { removed: true };
 }
 
 function otherParty(row: FriendshipRow, meId: string): string {
-	return row.requester_id === meId ? row.addressee_id : row.requester_id;
+	return row.requesterId === meId ? row.addresseeId : row.requesterId;
 }
 
 /**
@@ -179,7 +182,7 @@ export async function ensureUserExists(userId: string): Promise<void> {
 export async function enrichUsers(ids: string[]): Promise<User[]> {
 	if (ids.length === 0) return [];
 	const admin = getSupabaseAdminClient();
-	const settingsById = await findSettingsMany(admin, ids);
+	const settingsById = await withAdminDb((db) => findSettingsMany(db, ids));
 
 	return Promise.all(
 		ids.map(async (id) => {
