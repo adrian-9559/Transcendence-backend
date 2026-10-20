@@ -59,7 +59,7 @@ navegador ──HTTP upgrade /api/chat──▶ Express + ws (mismo :3000)
 | Regla "solo amigos" (historial)    | `src/chat/chat.service.ts`                    |
 | Ruta `GET /:userId/messages`       | `src/chat/chat.routes.ts`                     |
 | Grupos (rutas+regla "solo miembro")| `src/groups/groups.routes.ts`, `src/groups/groups.service.ts` |
-| Tablas + RLS                       | `src/database/table.registry.ts` (`messages`, `groups`, `group_members`) |
+| Tablas + RLS                       | `src/database/schema.ts` (`messages`, `groups`, `group_members`) |
 
 **Decisiones que condicionan al frontend:**
 
