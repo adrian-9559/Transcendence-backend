@@ -3,6 +3,7 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import path from 'node:path';
+import { existsSync } from 'node:fs';
 import { getDb } from './client';
 import { validateEnv } from '../config/env.validation';
 import { logger } from '../common/logger';
@@ -18,12 +19,17 @@ export interface MigrationReport {
 }
 
 /**
- * Carpeta con las migraciones. Se resuelve desde el directorio de
- * trabajo: en local y en Render es la raíz del repositorio, donde
- * `drizzle/` está versionado.
+ * Carpeta con las migraciones.
+ *
+ * Se busca primero desde el directorio de trabajo (en local y en Render
+ * es la raíz del repositorio, donde `drizzle/` está versionado) y, si
+ * no está, desde el propio código compilado (`dist/../drizzle`): así el
+ * servidor no depende de dónde se lance.
  */
 export function migrationsFolder(): string {
-	return path.resolve(process.cwd(), 'drizzle');
+	const fromCwd = path.resolve(process.cwd(), 'drizzle');
+	if (existsSync(fromCwd)) return fromCwd;
+	return path.resolve(__dirname, '..', '..', 'drizzle');
 }
 
 /**
@@ -44,8 +50,12 @@ export async function migrateSchema(
 	folder: string = migrationsFolder(),
 ): Promise<MigrationReport> {
 	const env = validateEnv();
+	if (!existsSync(folder)) {
+		throw new Error(
+			`Migrations folder not found: ${folder}. The 'drizzle/' directory must be deployed with the app.`,
+		);
+	}
 	const files = readMigrationFiles({ migrationsFolder: folder });
-
 	const applied = await countApplied(db);
 	const pending = Math.max(files.length - applied, 0);
 
