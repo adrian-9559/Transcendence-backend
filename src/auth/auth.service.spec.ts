@@ -1,14 +1,14 @@
 import { logger } from '../common/logger';
 import {
-	profileRowFixture,
-	stubProfilesTable,
 	supabaseSessionFixture,
 	supabaseUserFixture,
 } from '../testing/supabase.fixtures';
+import { createAuthUser, createTestDatabase } from '../testing/pglite';
+import type { TestDatabase } from '../testing/pglite';
+import { useTestDatabase } from '../testing/database';
 import {
 	getSupabaseAdminClient,
 	getSupabaseClient,
-	getUserScopedClient,
 } from '../supabase/supabase.client';
 import {
 	deleteAccount,
@@ -29,7 +29,6 @@ import { loginErrorCodes } from '../models';
 jest.mock('../supabase/supabase.client', () => ({
 	getSupabaseClient: jest.fn(),
 	getSupabaseAdminClient: jest.fn(),
-	getUserScopedClient: jest.fn(),
 	resetSupabaseClient: jest.fn(),
 	pingSupabase: jest.fn(),
 }));
@@ -40,13 +39,38 @@ const signUp = jest.fn();
 const deleteUser = jest.fn();
 
 describe('auth.service', () => {
-	beforeEach(() => {
+	let testDb: TestDatabase;
+
+	beforeAll(async () => {
+		testDb = await createTestDatabase();
+		await createAuthUser(testDb.sql, supabaseUserFixture.id);
+		useTestDatabase(testDb);
+	});
+
+	afterAll(async () => {
+		await testDb.close();
+	});
+
+	/** Siembra la fila de ajustes del usuario de prueba. */
+	async function seedProfile(
+		theme: string,
+		avatarShape: string,
+		avatarEyes: string,
+	): Promise<void> {
+		await testDb.sql`insert into profiles
+			(user_id, theme, avatar_shape, avatar_eyes)
+			values (${supabaseUserFixture.id}, ${theme}, ${avatarShape}, ${avatarEyes})
+			on conflict (user_id) do nothing`;
+	}
+
+	beforeEach(async () => {
 		process.env = {
 			...process.env,
 			SUPABASE_URL: 'https://test.supabase.co',
 			SUPABASE_ANON_KEY: 'test-key',
 			SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
 		};
+		await testDb.sql`delete from profiles`;
 		jest.mocked(getSupabaseClient).mockReturnValue({
 			auth: { signInWithPassword, getUser, signUp },
 		} as never);
@@ -60,16 +84,8 @@ describe('auth.service', () => {
 	});
 
 	describe('login', () => {
-		const withEmptyProfile = () => {
-			const profiles = stubProfilesTable();
-			jest
-				.mocked(getUserScopedClient)
-				.mockReturnValue(profiles.client as never);
-			return profiles;
-		};
-
 		beforeEach(() => {
-			withEmptyProfile();
+			// Sin fila en `profiles`: es el caso de una cuenta nueva.
 		});
 
 		it('returns the public user and the session on success', async () => {
@@ -108,14 +124,7 @@ describe('auth.service', () => {
 		});
 
 		it('brings the stored settings inside the user', async () => {
-			const profiles = stubProfilesTable();
-			profiles.maybeSingle.mockResolvedValue({
-				data: profileRowFixture,
-				error: null,
-			});
-			jest
-				.mocked(getUserScopedClient)
-				.mockReturnValue(profiles.client as never);
+			await seedProfile('violet', 'Hex flat', 'Stars');
 			signInWithPassword.mockResolvedValue({
 				data: { user: supabaseUserFixture, session: supabaseSessionFixture },
 				error: null,
@@ -385,36 +394,19 @@ describe('auth.service', () => {
 		});
 
 		it('merges the input with the stored row and upserts it', async () => {
-			const profiles = stubProfilesTable();
-			profiles.maybeSingle.mockResolvedValue({
-				data: profileRowFixture,
-				error: null,
-			});
-			profiles.single.mockResolvedValue({
-				data: {
-					theme: 'magenta',
-					avatar_shape: 'Hex flat',
-					avatar_eyes: 'Stars',
-				},
-				error: null,
-			});
-			jest
-				.mocked(getUserScopedClient)
-				.mockReturnValue(profiles.client as never);
+			await seedProfile('violet', 'Hex flat', 'Stars');
 
 			const result = await updateSettings('access-token-abc', {
 				theme: 'magenta',
 			});
 
-			expect(profiles.upsert).toHaveBeenCalledWith(
-				expect.objectContaining({
-					user_id: supabaseUserFixture.id,
-					theme: 'magenta',
-					avatar_shape: 'Hex flat',
-					avatar_eyes: 'Stars',
-				}),
-				{ onConflict: 'user_id' },
-			);
+			const rows = await testDb.sql<
+				{ theme: string; avatar_shape: string; avatar_eyes: string }[]
+			>`select theme, avatar_shape, avatar_eyes from profiles
+				where user_id = ${supabaseUserFixture.id}`;
+			expect(rows).toEqual([
+				{ theme: 'magenta', avatar_shape: 'Hex flat', avatar_eyes: 'Stars' },
+			]);
 			expect(result).toEqual({
 				theme: 'magenta',
 				avatar: { shape: 'Hex flat', eyes: 'Stars' },
@@ -426,24 +418,18 @@ describe('auth.service', () => {
 				data: { user: null },
 				error: { message: 'invalid' },
 			});
-			const profiles = stubProfilesTable();
-			jest
-				.mocked(getUserScopedClient)
-				.mockReturnValue(profiles.client as never);
 
 			await expect(
 				updateSettings('caducado', { theme: 'cyan' }),
 			).rejects.toMatchObject({ status: 401 });
-			expect(profiles.from).not.toHaveBeenCalled();
+			const rows = await testDb.sql`select 1 from profiles`;
+			expect(rows).toHaveLength(0);
 		});
 	});
 
 	describe('getCurrentUser', () => {
-		beforeEach(() => {
-			const profiles = stubProfilesTable();
-			jest
-				.mocked(getUserScopedClient)
-				.mockReturnValue(profiles.client as never);
+		beforeEach(async () => {
+			await testDb.sql`delete from profiles`;
 		});
 
 		it('resolves the user behind a valid token', async () => {

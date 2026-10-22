@@ -2,6 +2,7 @@ import { ApiError } from '../common/http/api-error';
 import { logger } from '../common/logger';
 import { fetchAuthUser, toPublicUser } from '../auth/auth.service';
 import { getSupabaseAdminClient } from '../supabase/supabase.client';
+import { withAdminDb } from '../database/client';
 import { findSettingsMany } from '../profiles/profiles.repository';
 import type {
 	User,
@@ -48,9 +49,11 @@ export async function searchUsers(
 	});
 
 	const page = matches.slice(0, query.limit);
-	const settingsById = await findSettingsMany(
-		admin,
-		page.map((user) => user.id),
+	const settingsById = await withAdminDb((db) =>
+		findSettingsMany(
+			db,
+			page.map((user) => user.id),
+		),
 	);
 	const users: User[] = page.map((user) => {
 		const settings: UserSettings = settingsById.get(user.id) ?? {

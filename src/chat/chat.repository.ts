@@ -1,38 +1,52 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
+import { and, desc, eq, lt, or } from 'drizzle-orm';
 import { ApiError } from '../common/http/api-error';
-import { logger } from '../common/logger';
+import { mapDatabaseError } from '../database/errors';
+import { messages } from '../database/schema';
+import type { Db } from '../database/client';
 import type { ChatHistoryQuery, ChatMessage } from '../models';
 
+/**
+ * Acceso a la tabla `messages`. Con el rol `authenticated` las
+ * políticas RLS lo limitan a las conversaciones donde participa quien
+ * pregunta, aunque el filtro falle: defensa en profundidad.
+ */
+
+/** Fila de `messages` con los nombres del esquema de TypeScript. */
 export interface MessageRow {
 	id: string;
-	sender_id: string;
-	recipient_id: string | null;
-	group_id: string | null;
+	senderId: string;
+	recipientId: string | null;
+	groupId: string | null;
 	body: string;
-	created_at: string;
+	createdAt: string;
 }
 
-/**
- * Acceso a la tabla `messages`. Toda operación usa un cliente con el
- * token del propio usuario, así que las políticas RLS lo limitan a
- * conversaciones donde participa aunque el filtro falle: defensa en
- * profundidad, igual que en friendships.
- */
+/** Guarda un mensaje 1:1. */
 export async function saveMessage(
-	client: SupabaseClient,
+	db: Db,
 	senderId: string,
 	recipientId: string,
 	body: string,
 ): Promise<ChatMessage> {
-	const { data, error } = await client
-		.from('messages')
-		.insert({ sender_id: senderId, recipient_id: recipientId, body })
-		.select('id, sender_id, recipient_id, group_id, body, created_at')
-		.single();
-
-	if (error) throw mapChatError(error, 'write');
-	if (!data) throw ApiError.internal('Supabase returned an empty message row');
-	return toChatMessage(data);
+	try {
+		const rows = await db
+			.insert(messages)
+			.values({ senderId, recipientId, body })
+			.returning({
+				id: messages.id,
+				senderId: messages.senderId,
+				recipientId: messages.recipientId,
+				groupId: messages.groupId,
+				body: messages.body,
+				createdAt: messages.createdAt,
+			});
+		const row = rows[0];
+		if (!row) throw ApiError.internal('Database returned an empty message row');
+		return toChatMessage(toMessageRow(row));
+	} catch (error) {
+		if (error instanceof ApiError) throw error;
+		throw mapChatError(error, 'write');
+	}
 }
 
 /**
@@ -46,7 +60,7 @@ export async function saveMessage(
  * `limit` mensajes por detrás del cursor).
  */
 export async function listMessages(
-	client: SupabaseClient,
+	db: Db,
 	firstId: string,
 	secondId: string,
 	query: ChatHistoryQuery,
@@ -56,19 +70,33 @@ export async function listMessages(
 	// resuelvan sin escanear.
 	const [low, high] =
 		firstId < secondId ? [firstId, secondId] : [secondId, firstId];
-	const { data, error } = await client
-		.from('messages')
-		.select('id, sender_id, recipient_id, body, created_at')
-		.or(
-			`and(sender_id.eq.${low},recipient_id.eq.${high}),` +
-				`and(sender_id.eq.${high},recipient_id.eq.${low})`,
-		)
-		.lt('created_at', query.before ?? new Date().toISOString())
-		.order('created_at', { ascending: false })
-		.limit(query.limit);
+	try {
+		const rows = await db
+			.select({
+				id: messages.id,
+				senderId: messages.senderId,
+				recipientId: messages.recipientId,
+				groupId: messages.groupId,
+				body: messages.body,
+				createdAt: messages.createdAt,
+			})
+			.from(messages)
+			.where(
+				and(
+					or(
+						and(eq(messages.senderId, low), eq(messages.recipientId, high)),
+						and(eq(messages.senderId, high), eq(messages.recipientId, low)),
+					),
+					lt(messages.createdAt, beforeDate(query)),
+				),
+			)
+			.orderBy(desc(messages.createdAt))
+			.limit(query.limit);
 
-	if (error) throw mapChatError(error, 'read');
-	return ((data ?? []) as MessageRow[]).map(toChatMessage).reverse();
+		return rows.map(toMessageRow).map(toChatMessage).reverse();
+	} catch (error) {
+		throw mapChatError(error, 'read');
+	}
 }
 
 /**
@@ -76,12 +104,12 @@ export async function listMessages(
  * Reutiliza el historial con `limit: 1`: misma query, mismo orden.
  */
 export async function latestMessage(
-	client: SupabaseClient,
+	db: Db,
 	firstId: string,
 	secondId: string,
 ): Promise<ChatMessage | null> {
-	const messages = await listMessages(client, firstId, secondId, { limit: 1 });
-	return messages.length > 0 ? messages[0] : null;
+	const history = await listMessages(db, firstId, secondId, { limit: 1 });
+	return history.length > 0 ? history[0] : null;
 }
 
 /**
@@ -89,20 +117,30 @@ export async function latestMessage(
  * exige que el emisor sea miembro; si no, el insert falla.
  */
 export async function saveGroupMessage(
-	client: SupabaseClient,
+	db: Db,
 	senderId: string,
 	groupId: string,
 	body: string,
 ): Promise<ChatMessage> {
-	const { data, error } = await client
-		.from('messages')
-		.insert({ sender_id: senderId, group_id: groupId, body })
-		.select('id, sender_id, recipient_id, group_id, body, created_at')
-		.single();
-
-	if (error) throw mapChatError(error, 'write');
-	if (!data) throw ApiError.internal('Supabase returned an empty message row');
-	return toChatMessage(data);
+	try {
+		const rows = await db
+			.insert(messages)
+			.values({ senderId, groupId, body })
+			.returning({
+				id: messages.id,
+				senderId: messages.senderId,
+				recipientId: messages.recipientId,
+				groupId: messages.groupId,
+				body: messages.body,
+				createdAt: messages.createdAt,
+			});
+		const row = rows[0];
+		if (!row) throw ApiError.internal('Database returned an empty message row');
+		return toChatMessage(toMessageRow(row));
+	} catch (error) {
+		if (error instanceof ApiError) throw error;
+		throw mapChatError(error, 'write');
+	}
 }
 
 /**
@@ -112,55 +150,86 @@ export async function saveGroupMessage(
  * para que `limit` corte por el final del hilo, no por su comienzo.
  */
 export async function listGroupMessages(
-	client: SupabaseClient,
+	db: Db,
 	groupId: string,
 	query: ChatHistoryQuery,
 ): Promise<ChatMessage[]> {
-	const { data, error } = await client
-		.from('messages')
-		.select('id, sender_id, recipient_id, group_id, body, created_at')
-		.eq('group_id', groupId)
-		.lt('created_at', query.before ?? new Date().toISOString())
-		.order('created_at', { ascending: false })
-		.limit(query.limit);
+	try {
+		const rows = await db
+			.select({
+				id: messages.id,
+				senderId: messages.senderId,
+				recipientId: messages.recipientId,
+				groupId: messages.groupId,
+				body: messages.body,
+				createdAt: messages.createdAt,
+			})
+			.from(messages)
+			.where(
+				and(
+					eq(messages.groupId, groupId),
+					lt(messages.createdAt, beforeDate(query)),
+				),
+			)
+			.orderBy(desc(messages.createdAt))
+			.limit(query.limit);
 
-	if (error) throw mapChatError(error, 'read');
-	return ((data ?? []) as MessageRow[]).map(toChatMessage).reverse();
+		return rows.map(toMessageRow).map(toChatMessage).reverse();
+	} catch (error) {
+		throw mapChatError(error, 'read');
+	}
+}
+
+/**
+ * El cursor `before` es una fecha ISO; la columna es `timestamptz`.
+ * Se convierte a `Date` para que el driver la mande con su tipo y no
+ * como texto.
+ */
+function beforeDate(query: ChatHistoryQuery): Date {
+	return query.before ? new Date(query.before) : new Date();
+}
+
+/** La fecha de la tabla es un `Date`; el modelo público, una cadena ISO. */
+function toMessageRow(row: {
+	id: string;
+	senderId: string;
+	recipientId: string | null;
+	groupId: string | null;
+	body: string;
+	createdAt: Date;
+}): MessageRow {
+	return {
+		id: row.id,
+		senderId: row.senderId,
+		recipientId: row.recipientId,
+		groupId: row.groupId,
+		body: row.body,
+		createdAt: row.createdAt.toISOString(),
+	};
 }
 
 export function toChatMessage(row: MessageRow): ChatMessage {
 	return {
 		id: row.id,
-		from: row.sender_id,
+		from: row.senderId,
 		// El CHECK de la tabla garantiza que hay exactamente un destino.
-		to: (row.recipient_id ?? row.group_id) as string,
+		to: (row.recipientId ?? row.groupId) as string,
 		body: row.body,
-		at: row.created_at,
+		at: row.createdAt,
 	};
 }
 
 /**
- * Traduce errores PostgREST a nuestro formato, sin filtrar detalles
- * del motor. Un 401/403 es token inválido (RLS lo rechaza).
+ * Traduce errores de Postgres a nuestro formato, sin filtrar detalles
+ * del motor. Un 401/403 es token inválido (la RLS lo rechaza).
  */
 export function mapChatError(
-	error: { code?: string; status?: number; message?: string },
+	error: unknown,
 	operation: 'read' | 'write',
 ): ApiError {
-	logger.warn(
-		`Chat ${operation} rejected (code=${error.code ?? 'unknown'}, status=${error.status ?? '-'})`,
-	);
-
-	if (error.status === 401 || error.status === 403) {
-		return ApiError.unauthorized('Invalid or expired token');
-	}
-	if (error.status === 429) {
-		return ApiError.tooManyRequests('Too many attempts. Try again later');
-	}
-	if (error.status && error.status >= 500) {
-		return ApiError.serviceUnavailable(
-			'The authentication service is unavailable',
-		);
-	}
-	return ApiError.internal('Chat is unavailable');
+	return mapDatabaseError(error, {
+		label: 'Chat',
+		operation,
+		message: 'Chat is unavailable',
+	});
 }

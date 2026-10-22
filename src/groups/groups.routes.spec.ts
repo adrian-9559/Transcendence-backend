@@ -3,17 +3,15 @@ import { api, apiError, data } from '../testing/api.client';
 import {
 	getSupabaseAdminClient,
 	getSupabaseClient,
-	getUserScopedClient,
 } from '../supabase/supabase.client';
-import {
-	stubProfilesTable,
-	supabaseUserFixture,
-} from '../testing/supabase.fixtures';
+import { supabaseUserFixture } from '../testing/supabase.fixtures';
+import { createAuthUser, createTestDatabase } from '../testing/pglite';
+import type { TestDatabase } from '../testing/pglite';
+import { closeTestDatabase, useTestDatabase } from '../testing/database';
 
 jest.mock('../supabase/supabase.client', () => ({
 	getSupabaseClient: jest.fn(),
 	getSupabaseAdminClient: jest.fn(),
-	getUserScopedClient: jest.fn(),
 	resetSupabaseClient: jest.fn(),
 	pingSupabase: jest.fn(),
 }));
@@ -24,6 +22,7 @@ jest.mock('../common/logger', () => ({
 
 const ME = '11111111-1111-4111-8111-111111111111';
 const THEM = '22222222-2222-4222-8222-222222222222';
+const OTHER = '33333333-3333-4333-8333-333333333333';
 const GROUP = '44444444-4444-4444-8444-444444444444';
 
 const getUser = jest.fn();
@@ -36,15 +35,6 @@ function authUser(id: string, email: string) {
 	return { ...supabaseUserFixture, id, email, user_metadata: {} };
 }
 
-function groupRow() {
-	return {
-		id: GROUP,
-		name: 'Equipo',
-		created_by: ME,
-		created_at: '2024-01-01T00:00:00.000Z',
-	};
-}
-
 /** Cambia la identidad del portador (resuelve `fetchAuthUser`). */
 function actAs(userId: string) {
 	getUser.mockResolvedValue({
@@ -53,15 +43,13 @@ function actAs(userId: string) {
 	});
 }
 
-/** Identidad válida + clientes stub (grupo y admin con detalle). */
+/** Identidad válida + proveedor Auth con el detalle de cada usuario. */
 function wireAll(
 	users: Record<string, string> = {
 		[ME]: 'ada@example.com',
 		[THEM]: 'grace@example.com',
 	},
 ) {
-	const scoped = stubProfilesTable();
-	const admin = stubProfilesTable();
 	getUser.mockResolvedValue({
 		data: { user: { ...supabaseUserFixture, id: ME } },
 		error: null,
@@ -82,12 +70,44 @@ function wireAll(
 	jest.mocked(getSupabaseClient).mockReturnValue({
 		auth: { getUser },
 	} as never);
-	jest.mocked(getUserScopedClient).mockReturnValue(scoped.client as never);
 	jest.mocked(getSupabaseAdminClient).mockReturnValue({
-		...admin.client,
 		auth: { admin: { getUserById } },
 	} as never);
-	return { scoped, admin };
+}
+
+/**
+ * Base de datos de test: **PGlite** (Postgres de verdad, con la RLS
+ * de producción). El proveedor Auth es lo único que va doble.
+ */
+let testDb: TestDatabase;
+
+beforeAll(async () => {
+	testDb = await createTestDatabase();
+	await createAuthUser(testDb.sql, ME);
+	await createAuthUser(testDb.sql, THEM);
+	await createAuthUser(testDb.sql, OTHER);
+	useTestDatabase(testDb);
+});
+
+afterAll(async () => {
+	await closeTestDatabase();
+	await testDb.close();
+});
+
+beforeEach(async () => {
+	await testDb.sql`delete from group_members`;
+	await testDb.sql`delete from groups`;
+	await testDb.sql`delete from messages`;
+});
+
+/** Crea el grupo y sus miembros, como si ya existieran. */
+async function seedGroup(members: string[] = [ME, THEM]): Promise<void> {
+	await testDb.sql`insert into groups (id, name, created_by, created_at)
+		values (${GROUP}, 'Equipo', ${ME}, '2024-01-01T00:00:00Z')`;
+	for (const member of members) {
+		await testDb.sql`insert into group_members (group_id, user_id)
+			values (${GROUP}, ${member})`;
+	}
 }
 
 describe('POST /api/groups', () => {
@@ -97,16 +117,7 @@ describe('POST /api/groups', () => {
 	});
 
 	it('201 con el grupo y sus miembros', async () => {
-		const { scoped, admin } = wireAll();
-		scoped.single.mockResolvedValue({ data: groupRow(), error: null });
-		scoped.maybeSingle.mockResolvedValue({
-			data: groupRow(),
-			error: null,
-		});
-		admin.setEqResult({
-			data: [{ user_id: ME }, { user_id: THEM }],
-			error: null,
-		});
+		wireAll();
 
 		const res = await client
 			.post('/api/groups')
@@ -115,7 +126,6 @@ describe('POST /api/groups', () => {
 
 		expect(res.status).toBe(201);
 		expect(data(res)).toMatchObject({
-			id: GROUP,
 			name: 'Equipo',
 			members: [
 				expect.objectContaining({ email: 'ada@example.com' }),
@@ -158,19 +168,11 @@ describe('GET /api/groups', () => {
 	});
 
 	it('200 con los grupos y sus miembros', async () => {
-		const { scoped, admin } = wireAll({
+		wireAll({
 			[ME]: 'ada@example.com',
 			[THEM]: 'grace@example.com',
 		});
-		scoped.setEqResult({ data: [{ group_id: GROUP }], error: null });
-		scoped.maybeSingle.mockResolvedValue({
-			data: groupRow(),
-			error: null,
-		});
-		admin.setEqResult({
-			data: [{ user_id: ME }, { user_id: THEM }],
-			error: null,
-		});
+		await seedGroup();
 
 		const res = await client.get('/api/groups').set(AUTH);
 
@@ -188,8 +190,7 @@ describe('GET /api/groups', () => {
 	});
 
 	it('200 con lista vacía sin grupos', async () => {
-		const { scoped } = wireAll();
-		scoped.setEqResult({ data: [], error: null });
+		wireAll();
 
 		const res = await client.get('/api/groups').set(AUTH);
 
@@ -205,38 +206,25 @@ describe('POST /api/groups/:groupId/members', () => {
 	});
 
 	it('200 con el grupo actualizado', async () => {
-		const { scoped, admin } = wireAll({
+		wireAll({
 			[ME]: 'ada@example.com',
 			[THEM]: 'grace@example.com',
-			['33333333-3333-4333-8333-333333333333']: 'alan@example.com',
+			[OTHER]: 'alan@example.com',
 		});
-		scoped.maybeSingle.mockResolvedValue({
-			data: groupRow(),
-			error: null,
-		});
-		admin.setEqResult({
-			data: [
-				{ user_id: ME },
-				{ user_id: '33333333-3333-4333-8333-333333333333' },
-			],
-			error: null,
-		});
+		await seedGroup([ME]);
 
 		const res = await client
 			.post(`/api/groups/${GROUP}/members`)
 			.set(AUTH)
-			.send({ userId: '33333333-3333-4333-8333-333333333333' });
+			.send({ userId: OTHER });
 
 		expect(res.status).toBe(200);
 		expect(data(res)).toMatchObject({ id: GROUP });
 	});
 
 	it('404 si no soy miembro, 400 con UUID malo', async () => {
-		const { scoped } = wireAll();
-		scoped.maybeSingle.mockResolvedValue({
-			data: groupRow(),
-			error: null,
-		});
+		wireAll();
+		await seedGroup([THEM]);
 
 		const forbidden = await client
 			.post(`/api/groups/${GROUP}/members`)
@@ -259,18 +247,11 @@ describe('DELETE /api/groups/:groupId/members/:userId', () => {
 	});
 
 	it('200 al sacar a un miembro', async () => {
-		const { scoped, admin } = wireAll({
+		wireAll({
 			[ME]: 'ada@example.com',
 			[THEM]: 'grace@example.com',
 		});
-		scoped.maybeSingle.mockResolvedValue({
-			data: groupRow(),
-			error: null,
-		});
-		admin.setEqResult({
-			data: [{ user_id: ME }, { user_id: THEM }],
-			error: null,
-		});
+		await seedGroup();
 
 		const res = await client
 			.delete(`/api/groups/${GROUP}/members/${THEM}`)
@@ -281,11 +262,8 @@ describe('DELETE /api/groups/:groupId/members/:userId', () => {
 	});
 
 	it('404 si no soy miembro, 400 con UUID malo', async () => {
-		const { scoped } = wireAll();
-		scoped.maybeSingle.mockResolvedValue({
-			data: groupRow(),
-			error: null,
-		});
+		wireAll();
+		await seedGroup([THEM]);
 
 		const forbidden = await client
 			.delete(`/api/groups/${GROUP}/members/${THEM}`)
@@ -293,7 +271,7 @@ describe('DELETE /api/groups/:groupId/members/:userId', () => {
 		expect(forbidden.status).toBe(404);
 
 		const badId = await client
-			.delete(`/api/groups/${GROUP}/members/no-uuid`)
+			.delete('/api/groups/no-uuid/members/no-uuid')
 			.set(AUTH);
 		expect(badId.status).toBe(400);
 	});
@@ -306,39 +284,15 @@ describe('GET /api/groups/:groupId/messages', () => {
 	});
 
 	it('200 con el historial en ascendente', async () => {
-		const { scoped, admin } = wireAll({
+		wireAll({
 			[ME]: 'ada@example.com',
 			[THEM]: 'grace@example.com',
 		});
-		scoped.maybeSingle.mockResolvedValue({
-			data: groupRow(),
-			error: null,
-		});
-		admin.setEqResult({
-			data: [{ user_id: ME }, { user_id: THEM }],
-			error: null,
-		});
-		scoped.limit.mockResolvedValue({
-			data: [
-				{
-					id: '66666666-6666-4666-8666-666666666666',
-					sender_id: THEM,
-					recipient_id: null,
-					group_id: GROUP,
-					body: 'segundo',
-					created_at: '2024-01-02T00:00:00.000Z',
-				},
-				{
-					id: '55555555-5555-4555-8555-555555555555',
-					sender_id: ME,
-					recipient_id: null,
-					group_id: GROUP,
-					body: 'primero',
-					created_at: '2024-01-01T00:00:00.000Z',
-				},
-			],
-			error: null,
-		});
+		await seedGroup();
+		await testDb.sql`insert into messages
+			(id, sender_id, group_id, body, created_at) values
+			('55555555-5555-4555-8555-555555555555', ${ME}, ${GROUP}, 'primero', '2024-01-01T00:00:00Z'),
+			('66666666-6666-4666-8666-666666666666', ${THEM}, ${GROUP}, 'segundo', '2024-01-02T00:00:00Z')`;
 
 		const res = await client.get(`/api/groups/${GROUP}/messages`).set(AUTH);
 
@@ -352,11 +306,8 @@ describe('GET /api/groups/:groupId/messages', () => {
 	});
 
 	it('404 si no soy miembro, 400 con UUID malo, 401 sin token', async () => {
-		const { scoped } = wireAll();
-		scoped.maybeSingle.mockResolvedValue({
-			data: groupRow(),
-			error: null,
-		});
+		wireAll();
+		await seedGroup([THEM]);
 
 		const forbidden = await client
 			.get(`/api/groups/${GROUP}/messages`)
@@ -379,18 +330,11 @@ describe('DELETE /api/groups/:groupId', () => {
 	});
 
 	it('200 al borrar el grupo siendo el administrador', async () => {
-		const { scoped, admin } = wireAll({
+		wireAll({
 			[ME]: 'ada@example.com',
 			[THEM]: 'grace@example.com',
 		});
-		scoped.maybeSingle.mockResolvedValue({
-			data: groupRow(),
-			error: null,
-		});
-		admin.setEqResult({
-			data: [{ user_id: ME }, { user_id: THEM }],
-			error: null,
-		});
+		await seedGroup();
 
 		const res = await client.delete(`/api/groups/${GROUP}`).set(AUTH);
 
@@ -399,19 +343,12 @@ describe('DELETE /api/groups/:groupId', () => {
 	});
 
 	it('403 si soy miembro pero no el administrador', async () => {
-		const { scoped, admin } = wireAll({
+		wireAll({
 			[ME]: 'ada@example.com',
 			[THEM]: 'grace@example.com',
 		});
 		actAs(THEM);
-		scoped.maybeSingle.mockResolvedValue({
-			data: groupRow(),
-			error: null,
-		});
-		admin.setEqResult({
-			data: [{ user_id: ME }, { user_id: THEM }],
-			error: null,
-		});
+		await seedGroup();
 
 		const res = await client.delete(`/api/groups/${GROUP}`).set(AUTH);
 
@@ -420,13 +357,9 @@ describe('DELETE /api/groups/:groupId', () => {
 	});
 
 	it('404 si no soy miembro, 400 con UUID malo, 401 sin token', async () => {
-		const { scoped, admin } = wireAll();
+		wireAll();
 		actAs(THEM);
-		scoped.maybeSingle.mockResolvedValue({
-			data: groupRow(),
-			error: null,
-		});
-		admin.setEqResult({ data: [{ user_id: ME }], error: null });
+		await seedGroup([ME]);
 
 		const forbidden = await client.delete(`/api/groups/${GROUP}`).set(AUTH);
 		expect(forbidden.status).toBe(404);

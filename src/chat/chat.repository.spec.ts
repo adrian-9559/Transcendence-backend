@@ -1,42 +1,44 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
-import { logger } from '../common/logger';
+import { sql } from 'drizzle-orm';
 import {
-	stubProfilesTable,
-	type ProfilesTableStub,
-} from '../testing/supabase.fixtures';
+	asAdmin,
+	asUser,
+	createAuthUser,
+	createTestDatabase,
+} from '../testing/pglite';
+import type { TestDatabase } from '../testing/pglite';
+import { logger } from '../common/logger';
+import { addMembers } from '../groups/groups.repository';
 import {
 	latestMessage,
 	listGroupMessages,
 	listMessages,
 	mapChatError,
+	saveGroupMessage,
 	saveMessage,
 	toChatMessage,
 } from './chat.repository';
 
 const ME = '11111111-1111-4111-8111-111111111111';
 const THEM = '22222222-2222-4222-8222-222222222222';
-const GROUP = '44444444-4444-4444-8444-444444444444';
+const OTHER = '33333333-3333-4333-8333-333333333333';
 
-const messageRowFixture = {
-	id: '33333333-3333-4333-8333-333333333333',
-	sender_id: ME,
-	recipient_id: THEM,
-	body: 'hola',
-	created_at: '2024-01-01T00:00:00.000Z',
-};
-
-function withTable() {
-	const stub: ProfilesTableStub = stubProfilesTable();
-	return { stub, client: stub.client as unknown as SupabaseClient };
-}
-
-/**
- * Sin red: el cliente es el stub de la cadena PostgREST. Los errores
- * reales del proveedor se cubren en mapChatError.
- */
 describe('chat.repository', () => {
-	beforeEach(() => {
+	let testDb: TestDatabase;
+
+	beforeAll(async () => {
+		testDb = await createTestDatabase();
+		await createAuthUser(testDb.sql, ME);
+		await createAuthUser(testDb.sql, THEM);
+		await createAuthUser(testDb.sql, OTHER);
+	});
+
+	afterAll(async () => {
+		await testDb.close();
+	});
+
+	beforeEach(async () => {
 		jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+		await testDb.sql`delete from messages`;
 	});
 
 	afterEach(() => {
@@ -45,196 +47,165 @@ describe('chat.repository', () => {
 
 	describe('saveMessage', () => {
 		it('inserts the row and maps it to the contract', async () => {
-			const { stub, client } = withTable();
-			stub.single.mockResolvedValue({ data: messageRowFixture, error: null });
+			const saved = await asUser(testDb, ME, (db) =>
+				saveMessage(db, ME, THEM, 'hola'),
+			);
 
-			const message = await saveMessage(client, ME, THEM, 'hola');
-
-			expect(stub.insert).toHaveBeenCalledWith({
-				sender_id: ME,
-				recipient_id: THEM,
-				body: 'hola',
-			});
-			expect(message).toEqual({
-				id: messageRowFixture.id,
-				from: ME,
-				to: THEM,
-				body: 'hola',
-				at: '2024-01-01T00:00:00.000Z',
-			});
+			expect(saved.from).toBe(ME);
+			expect(saved.to).toBe(THEM);
+			expect(saved.body).toBe('hola');
+			expect(typeof saved.at).toBe('string');
 		});
 
-		it('throws 500 when the insert returns no row', async () => {
-			const { stub, client } = withTable();
-			stub.single.mockResolvedValue({ data: null, error: null });
-
-			await expect(saveMessage(client, ME, THEM, 'hola')).rejects.toMatchObject(
-				{ status: 500 },
-			);
+		it('rejects a body outside the allowed length (CHECK)', async () => {
+			await expect(
+				asUser(testDb, ME, (db) => saveMessage(db, ME, THEM, '')),
+			).rejects.toThrow();
 		});
 
-		it('maps provider errors', async () => {
-			const { stub, client } = withTable();
-			stub.single.mockResolvedValue({
-				data: null,
-				error: { code: 'unexpected', status: 500 },
-			});
-
-			await expect(saveMessage(client, ME, THEM, 'hola')).rejects.toMatchObject(
-				{ status: 503 },
-			);
+		it('cannot write in the name of another user (RLS)', async () => {
+			await expect(
+				asUser(testDb, OTHER, (db) => saveMessage(db, ME, THEM, 'hola')),
+			).rejects.toThrow();
 		});
 	});
 
 	describe('listMessages', () => {
 		it('reads descending and returns ascending, so limit cuts the latest', async () => {
-			const { stub, client } = withTable();
-			const newer = {
-				...messageRowFixture,
-				created_at: '2024-01-02T00:00:00.000Z',
-			};
-			stub.limit.mockResolvedValue({
-				data: [newer, messageRowFixture],
-				error: null,
-			});
+			await testDb.sql`insert into messages (sender_id, recipient_id, body, created_at) values
+				(${ME}, ${THEM}, 'uno', '2024-01-01T10:00:00Z'),
+				(${ME}, ${THEM}, 'dos', '2024-01-01T11:00:00Z'),
+				(${ME}, ${THEM}, 'tres', '2024-01-01T12:00:00Z')`;
 
-			const messages = await listMessages(client, THEM, ME, { limit: 20 });
-
-			expect(stub.from).toHaveBeenCalledWith('messages');
-			expect(stub.or).toHaveBeenCalledWith(
-				`and(sender_id.eq.${ME},recipient_id.eq.${THEM}),` +
-					`and(sender_id.eq.${THEM},recipient_id.eq.${ME})`,
+			const messages = await asUser(testDb, ME, (db) =>
+				listMessages(db, ME, THEM, { limit: 2 }),
 			);
-			expect(stub.lt).toHaveBeenCalledWith('created_at', expect.any(String));
-			expect(stub.order).toHaveBeenCalledWith('created_at', {
-				ascending: false,
-			});
-			expect(stub.limit).toHaveBeenCalledWith(20);
-			expect(messages.map((message) => message.at)).toEqual([
-				'2024-01-01T00:00:00.000Z',
-				'2024-01-02T00:00:00.000Z',
-			]);
+
+			expect(messages.map((m) => m.body)).toEqual(['dos', 'tres']);
 		});
 
 		it('returns an empty list without rows', async () => {
-			const { stub, client } = withTable();
-			stub.limit.mockResolvedValue({ data: null, error: null });
+			const messages = await asUser(testDb, ME, (db) =>
+				listMessages(db, ME, THEM, { limit: 10 }),
+			);
 
-			await expect(
-				listMessages(client, ME, THEM, { limit: 50 }),
-			).resolves.toEqual([]);
+			expect(messages).toEqual([]);
 		});
 
-		it('maps provider errors', async () => {
-			const { stub, client } = withTable();
-			stub.limit.mockResolvedValue({
-				data: null,
-				error: { code: 'unexpected', status: 500 },
-			});
+		it('paginates with the before cursor', async () => {
+			await testDb.sql`insert into messages (sender_id, recipient_id, body, created_at) values
+				(${ME}, ${THEM}, 'uno', '2024-01-01T10:00:00Z'),
+				(${ME}, ${THEM}, 'dos', '2024-01-01T11:00:00Z')`;
 
-			await expect(
-				listMessages(client, ME, THEM, { limit: 50 }),
-			).rejects.toMatchObject({ status: 503 });
+			const messages = await asUser(testDb, ME, (db) =>
+				listMessages(db, ME, THEM, {
+					limit: 10,
+					before: '2024-01-01T11:00:00Z',
+				}),
+			);
+
+			expect(messages.map((m) => m.body)).toEqual(['uno']);
+		});
+
+		it('does not see the conversation of other people (RLS)', async () => {
+			await testDb.sql`insert into messages (sender_id, recipient_id, body, created_at)
+				values (${OTHER}, ${THEM}, 'privado', '2024-01-01T10:00:00Z')`;
+
+			const messages = await asUser(testDb, ME, (db) =>
+				listMessages(db, ME, THEM, { limit: 10 }),
+			);
+
+			expect(messages).toEqual([]);
 		});
 	});
 
 	describe('listGroupMessages', () => {
-		const groupRowFixture = {
-			id: '55555555-5555-4555-8555-555555555555',
-			sender_id: ME,
-			recipient_id: null,
-			group_id: GROUP,
-			body: 'hola a todos',
-			created_at: '2024-01-01T00:00:00.000Z',
-		};
+		it('filters by group and returns ascending', async () => {
+			// La RLS exige ser miembro del grupo para escribir en él.
+			const groupId = '55555555-5555-4555-8555-555555555555';
+			await asAdmin(testDb, (db) => {
+				void db;
+				return db.execute(
+					sql`insert into groups (id, name, created_by) values (${groupId}, 'Chat', ${ME})`,
+				);
+			});
+			await asAdmin(testDb, (db) => addMembers(db, groupId, [ME]));
 
-		it('filters by group and returns ascending, so limit cuts the latest', async () => {
-			const { stub, client } = withTable();
-			const newer = {
-				...groupRowFixture,
-				id: '66666666-6666-4666-8666-666666666666',
-				created_at: '2024-01-02T00:00:00.000Z',
-			};
-			stub.limit.mockResolvedValue({
-				data: [newer, groupRowFixture],
-				error: null,
+			const saved = await asUser(testDb, ME, (db) =>
+				saveGroupMessage(db, ME, groupId, 'hola grupo'),
+			);
+
+			const messages = await asAdmin(testDb, (db) =>
+				listGroupMessages(db, groupId, { limit: 10 }),
+			);
+
+			expect(messages).toHaveLength(1);
+			expect(messages[0].id).toBe(saved.id);
+			expect(messages[0].to).toBe(groupId);
+		});
+
+		it('cannot write in a group the user is not in (RLS)', async () => {
+			const groupId = '66666666-6666-4666-8666-666666666666';
+			await asAdmin(testDb, (db) => {
+				void db;
+				return db.execute(
+					sql`insert into groups (id, name, created_by) values (${groupId}, 'Chat', ${ME})`,
+				);
 			});
 
-			const messages = await listGroupMessages(client, GROUP, {
-				limit: 20,
-			});
-
-			expect(stub.from).toHaveBeenCalledWith('messages');
-			expect(stub.eq).toHaveBeenCalledWith('group_id', GROUP);
-			expect(stub.or).not.toHaveBeenCalled();
-			expect(stub.lt).toHaveBeenCalledWith('created_at', expect.any(String));
-			expect(stub.order).toHaveBeenCalledWith('created_at', {
-				ascending: false,
-			});
-			expect(stub.limit).toHaveBeenCalledWith(20);
-			expect(messages).toEqual([
-				{
-					id: groupRowFixture.id,
-					from: ME,
-					to: GROUP,
-					body: 'hola a todos',
-					at: '2024-01-01T00:00:00.000Z',
-				},
-				{
-					id: newer.id,
-					from: ME,
-					to: GROUP,
-					body: 'hola a todos',
-					at: '2024-01-02T00:00:00.000Z',
-				},
-			]);
+			await expect(
+				asUser(testDb, OTHER, (db) =>
+					saveGroupMessage(db, OTHER, groupId, 'hola grupo'),
+				),
+			).rejects.toThrow();
 		});
 
 		it('returns an empty list without rows', async () => {
-			const { stub, client } = withTable();
-			stub.limit.mockResolvedValue({ data: null, error: null });
+			const messages = await asAdmin(testDb, (db) =>
+				listGroupMessages(db, '77777777-7777-4777-8777-777777777777', {
+					limit: 10,
+				}),
+			);
 
-			await expect(
-				listGroupMessages(client, GROUP, { limit: 50 }),
-			).resolves.toEqual([]);
-		});
-
-		it('maps provider errors', async () => {
-			const { stub, client } = withTable();
-			stub.limit.mockResolvedValue({
-				data: null,
-				error: { code: 'unexpected', status: 500 },
-			});
-
-			await expect(
-				listGroupMessages(client, GROUP, { limit: 50 }),
-			).rejects.toMatchObject({ status: 503 });
+			expect(messages).toEqual([]);
 		});
 	});
 
 	describe('latestMessage', () => {
 		it('returns the single latest message', async () => {
-			const { stub, client } = withTable();
-			stub.limit.mockResolvedValue({ data: [messageRowFixture], error: null });
+			await testDb.sql`insert into messages (sender_id, recipient_id, body, created_at) values
+				(${ME}, ${THEM}, 'uno', '2024-01-01T10:00:00Z'),
+				(${ME}, ${THEM}, 'dos', '2024-01-01T11:00:00Z')`;
 
-			const message = await latestMessage(client, ME, THEM);
+			const latest = await asUser(testDb, ME, (db) =>
+				latestMessage(db, ME, THEM),
+			);
 
-			expect(stub.limit).toHaveBeenCalledWith(1);
-			expect(message).toMatchObject({ id: messageRowFixture.id });
+			expect(latest?.body).toBe('dos');
 		});
 
 		it('returns null on an empty thread', async () => {
-			const { stub, client } = withTable();
-			stub.limit.mockResolvedValue({ data: [], error: null });
+			const latest = await asUser(testDb, ME, (db) =>
+				latestMessage(db, ME, THEM),
+			);
 
-			await expect(latestMessage(client, ME, THEM)).resolves.toBeNull();
+			expect(latest).toBeNull();
 		});
 	});
 
 	describe('toChatMessage', () => {
 		it('maps a row to the contract', () => {
-			expect(toChatMessage(messageRowFixture)).toEqual({
-				id: messageRowFixture.id,
+			expect(
+				toChatMessage({
+					id: 'm1',
+					senderId: ME,
+					recipientId: THEM,
+					groupId: null,
+					body: 'hola',
+					createdAt: '2024-01-01T00:00:00.000Z',
+				}),
+			).toEqual({
+				id: 'm1',
 				from: ME,
 				to: THEM,
 				body: 'hola',
@@ -244,20 +215,31 @@ describe('chat.repository', () => {
 	});
 
 	describe('mapChatError', () => {
-		it.each([
-			[{ status: 401 }, 401],
-			[{ status: 403 }, 401],
-			[{ status: 429 }, 429],
-			[{ status: 503 }, 503],
-			[{ code: 'unexpected' }, 500],
-		])('maps %p to %i', (error, status) => {
-			expect(mapChatError(error, 'read').status).toBe(status);
+		it('hides engine details behind a generic message', () => {
+			const error = mapChatError(
+				Object.assign(
+					new Error('null value in column "body" violates not-null constraint'),
+					{
+						code: '23502',
+					},
+				),
+				'write',
+			);
+
+			expect(error.status).toBe(500);
+			expect(error.message).toBe('Chat is unavailable');
+			expect(error.message).not.toContain('constraint');
 		});
 
-		it('hides engine details behind a generic message', () => {
-			expect(mapChatError({ code: '42501' }, 'write').message).toBe(
-				'Chat is unavailable',
+		it('turns a rejected RLS into a 401', () => {
+			const error = mapChatError(
+				Object.assign(new Error('permission denied for table messages'), {
+					code: '42501',
+				}),
+				'read',
 			);
+
+			expect(error.status).toBe(401);
 		});
 	});
 });

@@ -1,0 +1,272 @@
+import { relations, sql } from 'drizzle-orm';
+import {
+	check,
+	foreignKey,
+	index,
+	pgTable,
+	primaryKey,
+	text,
+	timestamp,
+	uuid,
+} from 'drizzle-orm/pg-core';
+
+/**
+ * Esquema de las tablas del proyecto, en Drizzle.
+ *
+ * Es la fuente de verdad **para el código**: de aquí salen los tipos que
+ * usan los repositorios y de aquí calcula `drizzle-kit` los cambios
+ * pendientes. El DDL que se aplica de verdad está en `drizzle/` (ver
+ * [docs/ORM.md](../../docs/ORM.md)).
+ *
+ * Dos decisiones que conviene no perder de vista:
+ *
+ * 1. **Las claves ajenas a `auth.users` no se declaran aquí.** `auth` es
+ *    un schema del proveedor: si Drizzle lo conociera, intentaría crear
+ *    o modificar la tabla real de usuarios de Supabase. Las FKs hacia
+ *    él (`profiles_user_id_fkey`, `messages_sender_id_fkey`, ...) viven
+ *    en la migración baseline y se mantienen a mano.
+ *
+ * 2. **Los CHECK se nombran explícitamente** con el mismo nombre que
+ *    tienen en la base de datos real. Sin nombre, Postgres los
+ *    autogenera (`messages_check`, `messages_check1`, ...) y el
+ *    resultado depende del orden de creación: una BD nueva y la de
+ *    producción acabarían con nombres distintos para lo mismo.
+ */
+
+/** Temas admitidos. Gemelo del CHECK `profiles_theme_check`. */
+export const THEMES = [
+	'cyan',
+	'magenta',
+	'lime',
+	'amber',
+	'crimson',
+	'violet',
+	'acid',
+	'mono',
+] as const;
+
+/** Formas de avatar. Gemelo del CHECK `profiles_avatar_shape_check`. */
+export const AVATAR_SHAPES = [
+	'Circle',
+	'Cube',
+	'Pill',
+	'Hexagon',
+	'Hex flat',
+	'Star',
+	'Heart',
+	'Flower',
+	'Sun',
+	'Diamond',
+	'Egg',
+	'Ghost',
+] as const;
+
+/** Ojos de avatar. Gemelo del CHECK `profiles_avatar_eyes_check`. */
+export const AVATAR_EYES = [
+	'Slant',
+	'Dots',
+	'Squares',
+	'Almonds',
+	'Rings',
+	'Hearts',
+	'Sparkles',
+	'Stars',
+	'Diamonds',
+] as const;
+
+/** Estados de una amistad. Gemelo del CHECK `friendships_status_check`. */
+export const FRIENDSHIP_STATUSES = ['pending', 'accepted'] as const;
+
+/** `timestamptz` en modo `date`: el driver devuelve un `Date` y aquí
+ * se convierte a ISO. El modo `string` no sirve: postgres.js ya
+ * devuelve `Date` y la cadena sería una `Date` disfrazada. */
+const createdAt = () =>
+	timestamp('created_at', { withTimezone: true, mode: 'date' })
+		.notNull()
+		.defaultNow();
+
+/**
+ * Lista de literales para un CHECK: `'a', 'b', 'c'`. Se usa `sql.raw`
+ * a propósito: los valores son constantes del propio código (no
+ * entrada de usuario) y deben acabar **en el texto del CHECK**, no
+ * como parámetros. Con parámetros, `drizzle-kit` genera `in ($1, $2)`
+ * y el runner no tiene con qué sustituirlos.
+ */
+const literalList = (values: readonly string[]): string =>
+	values.map((value) => `'${value}'`).join(', ');
+
+export const profiles = pgTable(
+	'profiles',
+	{
+		userId: uuid('user_id').primaryKey(),
+		theme: text('theme'),
+		avatarShape: text('avatar_shape'),
+		avatarEyes: text('avatar_eyes'),
+		createdAt: createdAt(),
+		updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
+			.notNull()
+			.defaultNow(),
+	},
+	(t) => [
+		check(
+			'profiles_theme_check',
+			sql`${t.theme} is null or ${t.theme} in (${sql.raw(
+				literalList(THEMES),
+			)})`,
+		),
+		check(
+			'profiles_avatar_shape_check',
+			sql`${t.avatarShape} is null or ${t.avatarShape} in (${sql.raw(
+				literalList(AVATAR_SHAPES),
+			)})`,
+		),
+		check(
+			'profiles_avatar_eyes_check',
+			sql`${t.avatarEyes} is null or ${t.avatarEyes} in (${sql.raw(
+				literalList(AVATAR_EYES),
+			)})`,
+		),
+		// Forma y ojos van juntos: si llega uno, llega el otro.
+		check(
+			'profiles_check',
+			sql`(${t.avatarShape} is null) = (${t.avatarEyes} is null)`,
+		),
+	],
+);
+
+export const friendships = pgTable(
+	'friendships',
+	{
+		requesterId: uuid('requester_id').notNull(),
+		addresseeId: uuid('addressee_id').notNull(),
+		status: text('status').notNull().default('pending'),
+		createdAt: createdAt(),
+		updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
+			.notNull()
+			.defaultNow(),
+	},
+	(t) => [
+		primaryKey({
+			name: 'friendships_pkey',
+			columns: [t.requesterId, t.addresseeId],
+		}),
+		check(
+			'friendships_status_check',
+			sql`${t.status} in (${sql.raw(literalList(FRIENDSHIP_STATUSES))})`,
+		),
+		check('friendships_check', sql`${t.requesterId} <> ${t.addresseeId}`),
+	],
+);
+
+export const groups = pgTable(
+	'groups',
+	{
+		id: uuid('id')
+			.primaryKey()
+			.default(sql`gen_random_uuid()`),
+		name: text('name').notNull(),
+		createdBy: uuid('created_by'),
+		createdAt: createdAt(),
+	},
+	(t) => [
+		check('groups_name_check', sql`char_length(${t.name}) between 1 and 50`),
+	],
+);
+
+export const groupMembers = pgTable(
+	'group_members',
+	{
+		groupId: uuid('group_id').notNull(),
+		userId: uuid('user_id').notNull(),
+		joinedAt: timestamp('joined_at', { withTimezone: true, mode: 'date' })
+			.notNull()
+			.defaultNow(),
+	},
+	(t) => [
+		primaryKey({
+			name: 'group_members_pkey',
+			columns: [t.groupId, t.userId],
+		}),
+		foreignKey({
+			name: 'group_members_group_id_fkey',
+			columns: [t.groupId],
+			foreignColumns: [groups.id],
+		}).onDelete('cascade'),
+	],
+);
+
+export const messages = pgTable(
+	'messages',
+	{
+		id: uuid('id')
+			.primaryKey()
+			.default(sql`gen_random_uuid()`),
+		senderId: uuid('sender_id').notNull(),
+		recipientId: uuid('recipient_id'),
+		groupId: uuid('group_id'),
+		body: text('body').notNull(),
+		createdAt: createdAt(),
+	},
+	(t) => [
+		check(
+			'messages_body_check',
+			sql`char_length(${t.body}) between 1 and 1000`,
+		),
+		check('messages_check', sql`${t.senderId} <> ${t.recipientId}`),
+		// Un mensaje va a un destinatario o a un grupo, nunca a los dos
+		// ni a ninguno.
+		check(
+			'messages_destination_check',
+			sql`(${t.recipientId} is null) <> (${t.groupId} is null)`,
+		),
+		foreignKey({
+			name: 'messages_group_id_fkey',
+			columns: [t.groupId],
+			foreignColumns: [groups.id],
+		}).onDelete('cascade'),
+		// Índice de conversación: el par ordenado (menor, mayor) más la
+		// fecha. Es el que usa el historial 1:1.
+		index('messages_conversation_idx').on(
+			sql`least(${t.senderId}, ${t.recipientId})`,
+			sql`greatest(${t.senderId}, ${t.recipientId})`,
+			sql`${t.createdAt} desc`,
+		),
+		// Índice de grupo: historial de un grupo.
+		index('messages_group_idx').on(t.groupId, sql`${t.createdAt} desc`),
+	],
+);
+
+/** Relaciones que el backend usa para traer datos relacionados. */
+export const groupsRelations = relations(groups, ({ many }) => ({
+	members: many(groupMembers),
+}));
+
+export const groupMembersRelations = relations(groupMembers, ({ one }) => ({
+	group: one(groups, {
+		fields: [groupMembers.groupId],
+		references: [groups.id],
+	}),
+}));
+
+export const messagesRelations = relations(messages, ({ one }) => ({
+	group: one(groups, {
+		fields: [messages.groupId],
+		references: [groups.id],
+	}),
+}));
+
+export const schema = {
+	profiles,
+	friendships,
+	groups,
+	groupMembers,
+	messages,
+};
+
+/** Tipos de fila que devuelve el driver, ya con los nombres del
+ * esquema (camelCase en TS, snake_case en la tabla). */
+export type ProfileRow = typeof profiles.$inferSelect;
+export type FriendshipRow = typeof friendships.$inferSelect;
+export type GroupRow = typeof groups.$inferSelect;
+export type GroupMemberRow = typeof groupMembers.$inferSelect;
+export type MessageRow = typeof messages.$inferSelect;

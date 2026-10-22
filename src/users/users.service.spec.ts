@@ -2,16 +2,15 @@ import {
 	getSupabaseAdminClient,
 	getSupabaseClient,
 } from '../supabase/supabase.client';
-import {
-	stubProfilesTable,
-	supabaseUserFixture,
-} from '../testing/supabase.fixtures';
+import { supabaseUserFixture } from '../testing/supabase.fixtures';
+import { createAuthUser, createTestDatabase } from '../testing/pglite';
+import type { TestDatabase } from '../testing/pglite';
+import { closeTestDatabase, useTestDatabase } from '../testing/database';
 import { searchUsers } from './users.service';
 
 jest.mock('../supabase/supabase.client', () => ({
 	getSupabaseClient: jest.fn(),
 	getSupabaseAdminClient: jest.fn(),
-	getUserScopedClient: jest.fn(),
 	resetSupabaseClient: jest.fn(),
 	pingSupabase: jest.fn(),
 }));
@@ -49,20 +48,34 @@ function wireDirectory(
 		},
 		error: null,
 	});
-	const admin = stubProfilesTable();
 	jest.mocked(getSupabaseClient).mockReturnValue({
 		auth: { getUser },
 	} as never);
 	jest.mocked(getSupabaseAdminClient).mockReturnValue({
-		...admin.client,
 		auth: { admin: { listUsers } },
 	} as never);
 }
 
 describe('users.service', () => {
-	beforeEach(() => {
+	let testDb: TestDatabase;
+
+	beforeAll(async () => {
+		testDb = await createTestDatabase();
+		await createAuthUser(testDb.sql, ME);
+		await createAuthUser(testDb.sql, THEM);
+		await createAuthUser(testDb.sql, OTHER);
+		useTestDatabase(testDb);
+	});
+
+	afterAll(async () => {
+		await closeTestDatabase();
+		await testDb.close();
+	});
+
+	beforeEach(async () => {
 		getUser.mockReset();
 		listUsers.mockReset();
+		await testDb.sql`delete from profiles`;
 	});
 
 	describe('searchUsers', () => {
@@ -110,7 +123,6 @@ describe('users.service', () => {
 		});
 
 		it('matches accounts without email or metadata', async () => {
-			const admin = stubProfilesTable();
 			getUser.mockResolvedValue({
 				data: { user: { ...supabaseUserFixture, id: ME } },
 				error: null,
@@ -138,7 +150,6 @@ describe('users.service', () => {
 				auth: { getUser },
 			} as never);
 			jest.mocked(getSupabaseAdminClient).mockReturnValue({
-				...admin.client,
 				auth: { admin: { listUsers: partialList } },
 			} as never);
 
@@ -158,7 +169,6 @@ describe('users.service', () => {
 		});
 
 		it('treats a missing users array as empty', async () => {
-			const admin = stubProfilesTable();
 			getUser.mockResolvedValue({
 				data: { user: { ...supabaseUserFixture, id: ME } },
 				error: null,
@@ -171,7 +181,6 @@ describe('users.service', () => {
 				auth: { getUser },
 			} as never);
 			jest.mocked(getSupabaseAdminClient).mockReturnValue({
-				...admin.client,
 				auth: { admin: { listUsers: emptyList } },
 			} as never);
 
@@ -194,7 +203,6 @@ describe('users.service', () => {
 		});
 
 		it('throws 503 when the provider listing fails', async () => {
-			const admin = stubProfilesTable();
 			getUser.mockResolvedValue({
 				data: { user: { ...supabaseUserFixture, id: ME } },
 				error: null,
@@ -207,7 +215,6 @@ describe('users.service', () => {
 				auth: { getUser },
 			} as never);
 			jest.mocked(getSupabaseAdminClient).mockReturnValue({
-				...admin.client,
 				auth: { admin: { listUsers: failingList } },
 			} as never);
 

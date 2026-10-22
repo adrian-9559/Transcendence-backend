@@ -7,7 +7,12 @@ const envSchema = z.object({
 		.string()
 		.min(1, 'SUPABASE_SERVICE_ROLE_KEY must not be empty')
 		.optional(),
-	SUPABASE_DB_URL: z.string().min(1).startsWith('postgresql://').optional(),
+	// Obligatoria: es la conexión directa a Postgres que usa Drizzle.
+	// Sin ella el backend no puede leer ni escribir nada.
+	SUPABASE_DB_URL: z
+		.string()
+		.min(1, 'SUPABASE_DB_URL is required')
+		.startsWith('postgresql://', 'SUPABASE_DB_URL must be a postgresql:// URL'),
 	DB_SYNC: z
 		.string()
 		.optional()

@@ -10,6 +10,12 @@ Formato de todo el tráfico: **JSON UTF-8**.
 
 ## 1. Resumen
 
+> Este documento es el **contrato HTTP**: rutas, envoltura y códigos
+> de error. La capa de datos (Drizzle, Postgres, RLS) es interna y no
+> cambia el contrato: los estados, los mensajes y los códigos son los
+> mismos de siempre. Detalle de la capa de datos en
+> [ORM.md](ORM.md).
+
 | #   | Método   | Ruta                          | Auth   | Para qué sirve                              |
 | --- | -------- | ----------------------------- | ------ | ------------------------------------------- |
 | 1   | `GET`    | `/`                           | —      | Identidad y versión de la API               |
@@ -945,7 +951,7 @@ que el resto de la API. **Sin resultados responde 200 con `users:
 401 y 503.
 
 > Parada intermedia, no la solución final: el nombre vive en el
-> `user_metadata` de Auth y PostgREST no lo expone, así que el
+> `user_metadata` de Auth y la tabla de Auth no lo exponen, así que el
 > backend pagina `admin.listUsers` (100 por página) y filtra en
 > memoria. Si la base crece, lo correcto es un índice de búsqueda
 > propio.
@@ -1215,7 +1221,7 @@ catálogo es la lista completa y el "por qué" de cada uno.
 | `NOT_FOUND`       | 404    | `No pending friend request from this user`    | Intentas aceptar una solicitud que no existe o que no va hacia ti.                                          |
 | `NOT_FOUND`       | 404    | `User not found`                              | El usuario destino no existe en Supabase Auth. Se usa también al invitar a alguien a un grupo.               |
 | `INTERNAL_ERROR`  | 500    | `Could not resolve friend profile`            | No se pudo leer el perfil de un usuario que sí existe: fallo del proveedor.                                 |
-| `INTERNAL_ERROR`  | 500    | `Friends are unavailable`                     | Fallo de PostgREST al leer o escribir la tabla de amistades.                                               |
+| `INTERNAL_ERROR`  | 500    | `Friends are unavailable`                     | Fallo de la base de datos al leer o escribir la tabla de amistades.                                               |
 | `INTERNAL_ERROR`  | 500    | `Supabase returned an empty friendship row`   | La escritura de la amistad no devolvió fila.                                                                |
 | `SERVICE_UNAVAILABLE` | 503 | `The authentication service is unavailable`   | Supabase no responde.                                                                                        |
 
@@ -1227,7 +1233,7 @@ catálogo es la lista completa y el "por qué" de cada uno.
 | `NOT_FOUND`      | 404    | `Group not found`                            | El grupo no existe **o** no eres miembro. Es el mismo 404 en ambos casos a propósito: no se revela si el grupo existe. |
 | `FORBIDDEN`      | 403    | `Only the group admin can delete the group`  | No eres el creador del grupo (su administrador). Es el único que puede eliminarlo.                             |
 | `FORBIDDEN`      | 403    | `Only the group admin can remove the admin`  | Intentas sacar al administrador del grupo sin serlo él. Si se pudiera, el grupo se disolvería sin su consentimiento. |
-| `INTERNAL_ERROR` | 500    | `Groups are unavailable`                     | Fallo de PostgREST al leer o escribir la tabla de grupos.                                                      |
+| `INTERNAL_ERROR` | 500    | `Groups are unavailable`                     | Fallo de la base de datos al leer o escribir la tabla de grupos.                                                      |
 | `INTERNAL_ERROR` | 500    | `Supabase returned an empty group row`       | La escritura del grupo no devolvió fila.                                                                      |
 
 ### Chat (historial 1:1)
@@ -1235,7 +1241,7 @@ catálogo es la lista completa y el "por qué" de cada uno.
 | `code`            | Status | `message`                            | Por qué ocurre                                                                                    |
 | ----------------- | ------ | ------------------------------------ | ------------------------------------------------------------------------------------------------- |
 | `NOT_FOUND`       | 404    | `No friendship with this user`       | El historial 1:1 solo existe entre amigos aceptados. Sin amistad, tampoco se revela si el otro existe. |
-| `INTERNAL_ERROR`  | 500    | `Chat is unavailable`                 | Fallo de PostgREST al leer o escribir mensajes.                                                     |
+| `INTERNAL_ERROR`  | 500    | `Chat is unavailable`                 | Fallo de la base de datos al leer o escribir mensajes.                                                     |
 | `INTERNAL_ERROR`  | 500    | `Supabase returned an empty message row` | El INSERT del mensaje no devolvió fila.                                                           |
 | `SERVICE_UNAVAILABLE` | 503 | `The authentication service is unavailable` | Supabase no responde.                                                                            |
 
@@ -1245,7 +1251,7 @@ catálogo es la lista completa y el "por qué" de cada uno.
 | --------------------- | ------ | ------------------------------------------- | --------------------------------------------------------------------------------------- |
 | `SERVICE_UNAVAILABLE` | 503    | `The authentication service is unavailable`  | El listado de usuarios de Supabase falló (búsqueda de amigos).                           |
 | `SERVICE_UNAVAILABLE` | 503    | `Supabase is unreachable`                    | El health check no pudo comprobar Supabase: `GET /health/ready` responde 503.             |
-| `INTERNAL_ERROR`      | 500    | `User settings are unavailable`              | Fallo de PostgREST al leer o guardar los ajustes del usuario.                             |
+| `INTERNAL_ERROR`      | 500    | `User settings are unavailable`              | Fallo de la base de datos al leer o guardar los ajustes del usuario.                             |
 | `INTERNAL_ERROR`      | 500    | `Supabase returned an empty settings row`    | El guardado de ajustes no devolvió fila.                                                 |
 
 ### Errores del WebSocket

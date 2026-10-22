@@ -19,5 +19,8 @@ services:
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false # obligatoria para DELETE /api/auth/account
+      - key: SUPABASE_DB_URL
+        sync: false # OBLIGATORIA: conexion directa a Postgres (Drizzle).
+        # Connection string del pooler en modo Transaction (6543).
       - key: CORS_ORIGIN
         sync: false # dominio del frontend; vacio = CORS abierto (dev)

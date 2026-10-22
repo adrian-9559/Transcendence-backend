@@ -4,15 +4,14 @@ import {
 	getSupabaseAdminClient,
 	getSupabaseClient,
 } from '../supabase/supabase.client';
-import {
-	stubProfilesTable,
-	supabaseUserFixture,
-} from '../testing/supabase.fixtures';
+import { supabaseUserFixture } from '../testing/supabase.fixtures';
+import { createAuthUser, createTestDatabase } from '../testing/pglite';
+import type { TestDatabase } from '../testing/pglite';
+import { closeTestDatabase, useTestDatabase } from '../testing/database';
 
 jest.mock('../supabase/supabase.client', () => ({
 	getSupabaseClient: jest.fn(),
 	getSupabaseAdminClient: jest.fn(),
-	getUserScopedClient: jest.fn(),
 	resetSupabaseClient: jest.fn(),
 	pingSupabase: jest.fn(),
 }));
@@ -42,7 +41,6 @@ function authUser(id: string, email: string, name: string | null = null) {
 function wireDirectory(
 	users: { id: string; email: string; name: string | null }[],
 ) {
-	const admin = stubProfilesTable();
 	getUser.mockResolvedValue({
 		data: { user: { ...supabaseUserFixture, id: ME } },
 		error: null,
@@ -57,15 +55,33 @@ function wireDirectory(
 		auth: { getUser },
 	} as never);
 	jest.mocked(getSupabaseAdminClient).mockReturnValue({
-		...admin.client,
 		auth: { admin: { listUsers } },
 	} as never);
 }
 
+/**
+ * Base de datos de test: **PGlite** (Postgres de verdad, con la RLS
+ * de producción). El proveedor Auth es lo único que va doble.
+ */
+let testDb: TestDatabase;
+
+beforeAll(async () => {
+	testDb = await createTestDatabase();
+	await createAuthUser(testDb.sql, ME);
+	await createAuthUser(testDb.sql, THEM);
+	useTestDatabase(testDb);
+});
+
+afterAll(async () => {
+	await closeTestDatabase();
+	await testDb.close();
+});
+
 describe('GET /api/users', () => {
-	beforeEach(() => {
+	beforeEach(async () => {
 		getUser.mockReset();
 		listUsers.mockReset();
+		await testDb.sql`delete from profiles`;
 	});
 
 	it('401 sin cabecera Authorization', async () => {
@@ -125,7 +141,6 @@ describe('GET /api/users', () => {
 	});
 
 	it('503 si el proveedor falla al listar', async () => {
-		const admin = stubProfilesTable();
 		getUser.mockResolvedValue({
 			data: { user: { ...supabaseUserFixture, id: ME } },
 			error: null,
@@ -138,7 +153,6 @@ describe('GET /api/users', () => {
 			auth: { getUser },
 		} as never);
 		jest.mocked(getSupabaseAdminClient).mockReturnValue({
-			...admin.client,
 			auth: { admin: { listUsers: failingList } },
 		} as never);
 

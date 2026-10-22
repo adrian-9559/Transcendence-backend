@@ -14,13 +14,16 @@ una, actualiza también su fila.
 | Framework HTTP  | Express                | 5.2      | Rutas REST, middlewares, errores                     |
 | Tiempo real     | ws                     | 8.22     | Chat 1:1 por WebSocket (§5)                          |
 | Base de datos   | Supabase (Postgres 17) | —        | Tablas `profiles`, `friendships`, `messages` + Auth  |
-| Cliente BD/Auth | @supabase/supabase-js  | 2.117    | Queries con RLS y Supabase Auth                      |
-| SQL directo     | postgres (porsager)    | 3.4      | Solo `schema-sync` (DDL al arrancar)                 |
+| **Capa de datos** | **Drizzle ORM**      | 0.45     | Esquema, consultas tipadas y migraciones (§6)        |
+| Driver de BD    | postgres (porsager)    | 3.4      | Conexión directa a Postgres que usa Drizzle          |
+| Auth            | @supabase/supabase-js  | 2.117    | Solo Supabase Auth (login, registro, Admin API)      |
+| Migraciones     | drizzle-kit            | 0.31     | Genera el SQL de los cambios de esquema (§6)        |
 | Validación      | Zod                    | 4.6      | Bodies, queries, env vars y modelos                  |
 | Seguridad HTTP  | helmet + cors          | 8.3/2.8  | Cabeceras y orígenes permitidos                      |
 | Configuración   | dotenv                 | 18.0     | Cargar `.env` en local                               |
 | Tests           | Jest + ts-jest         | 30.5     | Unitarios (`*.spec.ts`, umbral 80%)                  |
 | Tests HTTP/WS   | supertest + `ws`       | 7.3/8.22 | e2e contra la app y sockets reales                   |
+| Tests de datos  | PGlite                 | 0.5      | Postgres real en WASM como base de datos de test     |
 | Calidad         | ESLint + Prettier      | 9.39/3.9 | Lint tipado y formato (tabs)                         |
 | Despliegue      | Render (plan free)     | —        | Servicio `transcendence-backend`, región `frankfurt` |
 
@@ -67,17 +70,17 @@ Supabase es Postgres gestionado con Auth incorporada (proyecto
 
 - **Tablas propias** (`public.profiles`, `public.friendships`,
   `public.messages`, `public.groups`, `public.group_members`):
-  definidas como DDL idempotente en
-  `src/database/table.registry.ts` y creadas/verificadas al arrancar
-  por `schema-sync` (ver §6).
+  definidas en el esquema de Drizzle (`src/database/schema.ts`) y
+  aplicadas al arrancar por el migrador (ver §6).
 - **Auth**: registro, login, sesiones y borrado van contra Supabase
   Auth; el backend es un proxy con validación y modelos propios. El
   frontend **nunca** habla con Supabase directamente (manual de uso
   en [AUTH.md](AUTH.md)).
 - **RLS (Row Level Security)**: cada tabla trae sus políticas desde el
   primer día — cada usuario solo lee/escribe sus filas
-  (`auth.uid() = …`). Por eso el backend consulta siempre con el
-  token del propio usuario (anon key + RLS), no con privilegios.
+  (`auth.uid() = …`). El backend consulta **directo a Postgres** y
+  emula la RLS: fija los claims del usuario en la sesión y baja al rol
+  `authenticated` antes de cada transacción (§6).
 - **Keys**: la `anon` respeta RLS y vale en cliente y servidor; la
   `service_role` hace bypass y vive **solo** en el servidor para la
   Admin API (detalle de perfiles al listar amigos, borrado de cuenta).
@@ -146,21 +149,30 @@ Set<socket>>`). Vale con una sola instancia (nuestro caso en
   conectado, el mensaje queda en `messages` y se lee con
   `GET /api/chat/:userId/messages` (cursor `before` + `limit`).
 
-## 6. SQL directo solo para el schema (`postgres` 3.4 + `pg-mem`)
+## 6. Capa de datos: Drizzle ORM (`drizzle-orm` 0.45 + `postgres` 3.4)
 
-`supabase-js` no ejecuta DDL, así que la herramienta `schema-sync`
-usa el driver **`postgres`** (porsager) con conexión directa al
-pooler (`SUPABASE_DB_URL`, `prepare: false` obligatorio con
-Supavisor en modo transacción):
+**Drizzle** es el ORM: define el esquema en TypeScript
+(`src/database/schema.ts`), genera las consultas tipadas y las
+migraciones. Detalle completo en **[ORM.md](ORM.md)**.
 
-- Al arrancar verifica que existen las tablas del registro y, solo
-  con `DB_SYNC=true`, crea las que falten (DDL idempotente, seguro
-  ante arranques simultáneos). Sin `DB_URL` solo avisa; si la BD es
-  inalcanzable, falla el arranque a propósito (_fail-fast_).
-- En producción (Render) **no** se configura `DB_URL`: el arranque
-  solo verifica, y un parpadeo del pooler no tumba la app.
-- `pg-mem` queda reservado en devDependencies para tests futuros con
-  SQL directo. Detalle en [SCHEMA-SYNC.md](SCHEMA-SYNC.md).
+- **Conexión directa a Postgres** con el driver `postgres`
+  (porsager) contra el pooler de Supabase (`SUPABASE_DB_URL`,
+  `prepare: false` obligatorio en modo transacción). Se acabaron las
+  dos capas de red de PostgREST: ahora hay una.
+- **Tres roles, como personas**: `withUserDb` (rol `authenticated`,
+  con RLS), `withAdminDb` (rol `service_role`, bypass) y `getDb()` (DDL).
+  El que elige es el servicio, no el repositorio.
+- **La RLS se emula a mano**: antes de cada transacción se fijan los
+  claims del usuario (`request.jwt.claims`) y se baja al rol
+  `authenticated` con `SET LOCAL` (local: no se filtra a la siguiente
+  petición, que reutiliza conexión). El `sub` inyectado es el id ya
+  validado por Supabase Auth.
+- **Migraciones** con `drizzle-kit`: `npm run db:generate` produce el
+  SQL y `npm run db:migrate` lo aplica. Al arrancar, el servidor
+  comprueba si hay migraciones pendientes y, solo con `DB_SYNC=true`,
+  las aplica; en producción el DDL se aplica desde el pipeline.
+- **Tests contra PGlite** (Postgres real en WebAssembly) en vez de
+  dobles: los tests comprueban la RLS de verdad.
 
 ## 7. Zod 4
 
@@ -179,6 +191,10 @@ Validación y tipos de una sola definición (`docs/API.md` § Modelos):
 
 - **Jest 30 + ts-jest**: `*.spec.ts` junto al código; umbral de
   cobertura **80%** bloqueante (`npm run test:cov`).
+- **PGlite** (`@electric-sql/pglite`): Postgres real compilado a WASM
+  como base de datos de los tests, expuesto por socket para usar el
+  mismo driver que producción. Los tests de datos comprueban la RLS de
+  verdad, no un doble. Detalle en [ORM.md](ORM.md) §9.
 - **`supertest`**: e2e HTTP contra la app en memoria; lo que necesita
   Supabase real se salta sin credenciales (`describe.skip`) para no
   acoplar el CI a la nube.
