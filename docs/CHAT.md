@@ -94,9 +94,14 @@ ws.onopen = () => {
 
 - No pongas el token en la URL (`?token=…`): lo rechaza el diseño y
   además quedaría en logs.
-- Tras el `auth` no llega confirmación: el silencio significa "dentro".
+- Tras el `auth` llega la presencia: `{ type: "presence", online: [...] }`
+  con los userId que tienen el chat abierto (incluido el tuyo). Sin esa
+  lista, los cambios que lleguen después no se pueden aplicar.
   Si algo falla, llega `{ type: "error", code: "UNAUTHORIZED" }` y se
   cierra con `4401` (token caducado → pide login de nuevo, §5).
+- Cambios de presencia: `{ type: "presence_changed", userId, online }`
+  cuando un piloto abre (su primer socket) o cierra (su último socket)
+  el chat. Abrir una segunda pestaña no avisa; cerrarla tampoco.
 
 ---
 
@@ -137,6 +142,15 @@ ws.onmessage = (event) => {
 		if (frame.userId === myId) closeGroup(frame.groupId);
 		else refreshMembers(frame.groupId);
 	}
+	if (frame.type === 'presence') {
+		// { online: string[] } — lista entera al autenticar. Es la base:
+		// sin ella, los presence_changed se descartan.
+		setOnline(frame.online);
+	}
+	if (frame.type === 'presence_changed') {
+		// { userId, online } — alguien ha abierto o cerrado el chat.
+		applyPresenceChanged(frame.userId, frame.online);
+	}
 	if (frame.type === 'error') {
 		handleChatError(frame.code); // ver tabla de abajo
 	}
@@ -145,14 +159,16 @@ ws.onmessage = (event) => {
 
 **Frames que envía el servidor:**
 
-| `type`           | Cuándo llega                                              | Campos                |
-| ---------------- | --------------------------------------------------------- | --------------------- |
-| `message`        | Llega un mensaje (1:1 o de grupo)                         | `id, from, to, body, at` |
-| `sent`           | Tu mensaje se guardó                                      | `to, id, at`          |
-| `group_deleted`  | El grupo fue eliminado (o se disolvió)                    | `groupId, name`       |
-| `member_added`   | Un miembro ha entrado en el grupo                         | `groupId, name, userId, addedBy` |
-| `member_removed` | Un miembro ha salido o ha sido expulsado                  | `groupId, name, userId, removedBy` |
-| `error`          | Fallo del envío o del `auth`                              | `code`                |
+| `type`             | Cuándo llega                                              | Campos                |
+| ------------------ | --------------------------------------------------------- | --------------------- |
+| `message`          | Llega un mensaje (1:1 o de grupo)                         | `id, from, to, body, at` |
+| `sent`             | Tu mensaje se guardó                                      | `to, id, at`          |
+| `presence`         | Lista entera al autenticar                                | `online: string[]`    |
+| `presence_changed` | Un piloto abre o cierra su último socket                  | `userId, online`      |
+| `group_deleted`    | El grupo fue eliminado (o se disolvió)                    | `groupId, name`       |
+| `member_added`     | Un miembro ha entrado en el grupo                         | `groupId, name, userId, addedBy` |
+| `member_removed`   | Un miembro ha salido o ha sido expulsado                  | `groupId, name, userId, removedBy` |
+| `error`            | Fallo del envío o del `auth`                              | `code`                |
 
 Los frames de grupo solo los reciben los sockets de los miembros del
 grupo:

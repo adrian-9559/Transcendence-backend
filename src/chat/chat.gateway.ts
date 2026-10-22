@@ -12,6 +12,8 @@ import {
 	type ChatMemberRemovedFrame,
 	type ChatMessage,
 	type ChatMessageFrame,
+	type ChatPresenceChangedFrame,
+	type ChatPresenceFrame,
 	type ChatSentFrame,
 } from '../models';
 import { findBetween } from '../friends/friendships.repository';
@@ -42,6 +44,8 @@ export interface ConnectionRegistry {
 	remove(userId: string, socket: WebSocket): void;
 	get(userId: string): Set<WebSocket>;
 	count(): number;
+	/** Los userId con al menos un socket abierto, sin duplicados. */
+	ids(): string[];
 }
 
 /**
@@ -74,6 +78,9 @@ export function createConnectionRegistry(): ConnectionRegistry {
 			let total = 0;
 			for (const sockets of connections.values()) total += sockets.size;
 			return total;
+		},
+		ids() {
+			return [...connections.keys()];
 		},
 	};
 }
@@ -134,11 +141,25 @@ export function attachChatGateway(
 		authTimer.unref();
 
 		socket.on('message', (raw) => {
-			void handleMessage(socket, rawDataToString(raw), authTimer, registry);
+			void handleMessage(
+				socket,
+				rawDataToString(raw),
+				authTimer,
+				registry,
+				wss,
+			);
 		});
 		socket.on('close', () => {
 			clearTimeout(authTimer);
-			if (socket.userId) registry.remove(socket.userId, socket);
+			if (!socket.userId) return;
+			const userId = socket.userId;
+			registry.remove(userId, socket);
+			if (registry.get(userId).size > 0) return;
+			broadcastAll(wss, {
+				type: 'presence_changed',
+				userId,
+				online: false,
+			} satisfies ChatPresenceChangedFrame);
 		});
 		socket.on('error', () => {
 			// El 'close' posterior limpia el registro; aquí no se hace nada.
@@ -269,6 +290,14 @@ function sendToMembers(
 	}
 }
 
+/** Reparte un frame a TODOS los sockets abiertos, no a unos miembros. */
+function broadcastAll(wss: WebSocketServer, frame: object): void {
+	const payload = JSON.stringify(frame);
+	for (const peer of wss.clients as Set<WebSocket>) {
+		if (peer.readyState === WebSocket.OPEN) peer.send(payload);
+	}
+}
+
 /** Frames de `ws` llegan como `RawData`: normaliza a texto. */
 function rawDataToString(raw: RawData): string {
 	if (typeof raw === 'string') return raw;
@@ -282,6 +311,7 @@ async function handleMessage(
 	raw: string,
 	authTimer: NodeJS.Timeout,
 	registry: ConnectionRegistry,
+	wss: WebSocketServer,
 ): Promise<void> {
 	let parsed: unknown;
 	try {
@@ -292,7 +322,7 @@ async function handleMessage(
 	}
 
 	if (!socket.userId) {
-		await handleAuthFrame(socket, parsed, authTimer, registry);
+		await handleAuthFrame(socket, parsed, authTimer, registry, wss);
 		return;
 	}
 
@@ -309,6 +339,7 @@ async function handleAuthFrame(
 	parsed: unknown,
 	authTimer: NodeJS.Timeout,
 	registry: ConnectionRegistry,
+	wss: WebSocketServer,
 ): Promise<void> {
 	const auth = chatAuthFrameSchema.safeParse(parsed);
 	if (!auth.success) {
@@ -323,6 +354,20 @@ async function handleAuthFrame(
 		socket.token = auth.data.token;
 		clearTimeout(authTimer);
 		registry.add(user.id, socket);
+
+		const presence: ChatPresenceFrame = {
+			type: 'presence',
+			online: registry.ids(),
+		};
+		socket.send(JSON.stringify(presence));
+
+		if (registry.get(user.id).size === 1) {
+			broadcastAll(wss, {
+				type: 'presence_changed',
+				userId: user.id,
+				online: true,
+			} satisfies ChatPresenceChangedFrame);
+		}
 	} catch {
 		sendError(socket, 'UNAUTHORIZED');
 		socket.close(CLOSE_AUTH_REQUIRED, 'Invalid token');
