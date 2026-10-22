@@ -1,9 +1,11 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
-import { logger } from '../common/logger';
 import {
-	stubProfilesTable,
-	type ProfilesTableStub,
-} from '../testing/supabase.fixtures';
+	asAdmin,
+	asUser,
+	createAuthUser,
+	createTestDatabase,
+} from '../testing/pglite';
+import type { TestDatabase } from '../testing/pglite';
+import { logger } from '../common/logger';
 import {
 	acceptAsAddressee,
 	createPending,
@@ -16,19 +18,25 @@ import {
 
 const ME = '11111111-1111-4111-8111-111111111111';
 const THEM = '22222222-2222-4222-8222-222222222222';
+const OTHER = '33333333-3333-4333-8333-333333333333';
 
-function withClient() {
-	const stub: ProfilesTableStub = stubProfilesTable();
-	return { stub, client: stub.client as unknown as SupabaseClient };
-}
-
-/**
- * Sin red: el cliente es el stub de la cadena PostgREST. Los errores
- * reales del proveedor se cubren en mapFriendshipError.
- */
 describe('friendships.repository', () => {
-	beforeEach(() => {
+	let testDb: TestDatabase;
+
+	beforeAll(async () => {
+		testDb = await createTestDatabase();
+		await createAuthUser(testDb.sql, ME);
+		await createAuthUser(testDb.sql, THEM);
+		await createAuthUser(testDb.sql, OTHER);
+	});
+
+	afterAll(async () => {
+		await testDb.close();
+	});
+
+	beforeEach(async () => {
 		jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+		await testDb.sql`delete from friendships`;
 	});
 
 	afterEach(() => {
@@ -36,191 +44,138 @@ describe('friendships.repository', () => {
 	});
 
 	describe('listForUser', () => {
-		it('queries both directions with a single or-filter', async () => {
-			const { stub, client } = withClient();
-			stub.setOrResult({ data: [], error: null });
+		it('returns the rows of both directions', async () => {
+			await testDb.sql`insert into friendships (requester_id, addressee_id, status)
+				values (${ME}, ${THEM}, 'accepted')`;
+			await testDb.sql`insert into friendships (requester_id, addressee_id, status)
+				values (${THEM}, ${ME}, 'pending')`;
+			await testDb.sql`insert into friendships (requester_id, addressee_id, status)
+				values (${OTHER}, ${THEM}, 'accepted')`;
 
-			await listForUser(client, ME);
+			const rows = await asUser(testDb, ME, (db) => listForUser(db, ME));
 
-			expect(stub.from).toHaveBeenCalledWith('friendships');
-			expect(stub.or).toHaveBeenCalledWith(
-				`requester_id.eq.${ME},addressee_id.eq.${ME}`,
-			);
+			expect(rows).toHaveLength(2);
+			expect(rows.map((row) => row.status).sort()).toEqual([
+				'accepted',
+				'pending',
+			]);
 		});
 
-		it('returns rows as-is', async () => {
-			const rows = [
-				{
-					requester_id: ME,
-					addressee_id: THEM,
-					status: 'accepted',
-					created_at: '2024-01-01T00:00:00.000Z',
-				},
-			];
-			const { stub, client } = withClient();
-			stub.setOrResult({ data: rows, error: null });
+		it('returns an empty list without rows', async () => {
+			const rows = await asUser(testDb, ME, (db) => listForUser(db, ME));
 
-			await expect(listForUser(client, ME)).resolves.toEqual(rows);
+			expect(rows).toEqual([]);
 		});
 
-		it('treats a null payload as an empty list', async () => {
-			const { stub, client } = withClient();
-			stub.setOrResult({ data: null, error: null });
+		it('does not see the rows of other people (RLS)', async () => {
+			await testDb.sql`insert into friendships (requester_id, addressee_id, status)
+				values (${OTHER}, ${THEM}, 'accepted')`;
 
-			await expect(listForUser(client, ME)).resolves.toEqual([]);
-		});
+			const rows = await asUser(testDb, ME, (db) => listForUser(db, ME));
 
-		it('maps provider errors', async () => {
-			const { stub, client } = withClient();
-			stub.setOrResult({
-				data: null,
-				error: { code: 'unexpected', status: 500 },
-			});
-
-			await expect(listForUser(client, ME)).rejects.toMatchObject({
-				status: 503,
-			});
+			expect(rows).toEqual([]);
 		});
 	});
 
 	describe('findBetween', () => {
 		it('searches the pair in both directions', async () => {
-			const { stub, client } = withClient();
-			stub.maybeSingle.mockResolvedValue({ data: null, error: null });
+			await testDb.sql`insert into friendships (requester_id, addressee_id, status)
+				values (${THEM}, ${ME}, 'accepted')`;
 
-			await expect(findBetween(client, ME, THEM)).resolves.toBeNull();
-			expect(stub.or).toHaveBeenCalledWith(
-				`and(requester_id.eq.${ME},addressee_id.eq.${THEM}),` +
-					`and(requester_id.eq.${THEM},addressee_id.eq.${ME})`,
+			const forward = await asUser(testDb, ME, (db) =>
+				findBetween(db, ME, THEM),
 			);
+			const backward = await asUser(testDb, ME, (db) =>
+				findBetween(db, THEM, ME),
+			);
+
+			expect(forward?.status).toBe('accepted');
+			expect(backward?.status).toBe('accepted');
 		});
 
-		it('maps provider errors', async () => {
-			const { stub, client } = withClient();
-			stub.maybeSingle.mockResolvedValue({
-				data: null,
-				error: { code: 'unexpected', status: 500 },
-			});
+		it('resolves null without a relation', async () => {
+			const row = await asUser(testDb, ME, (db) => findBetween(db, ME, THEM));
 
-			await expect(findBetween(client, ME, THEM)).rejects.toMatchObject({
-				status: 503,
-			});
+			expect(row).toBeNull();
+		});
+
+		it('does not see a relation between other people (RLS)', async () => {
+			await testDb.sql`insert into friendships (requester_id, addressee_id, status)
+				values (${OTHER}, ${THEM}, 'accepted')`;
+
+			const row = await asUser(testDb, ME, (db) =>
+				findBetween(db, OTHER, THEM),
+			);
+
+			expect(row).toBeNull();
 		});
 	});
 
 	describe('createPending', () => {
 		it('inserts the directed row', async () => {
-			const row = {
-				requester_id: ME,
-				addressee_id: THEM,
-				status: 'pending',
-				created_at: '2024-01-01T00:00:00.000Z',
-			};
-			const { stub, client } = withClient();
-			stub.single.mockResolvedValue({ data: row, error: null });
+			const row = await asUser(testDb, ME, (db) => createPending(db, ME, THEM));
 
-			await expect(createPending(client, ME, THEM)).resolves.toEqual(row);
-			expect(stub.insert).toHaveBeenCalledWith({
-				requester_id: ME,
-				addressee_id: THEM,
-			});
+			expect(row.requesterId).toBe(ME);
+			expect(row.addresseeId).toBe(THEM);
+			expect(row.status).toBe('pending');
+			expect(typeof row.createdAt).toBe('string');
 		});
 
-		it('throws 500 when the insert returns no row', async () => {
-			const { stub, client } = withClient();
-			stub.single.mockResolvedValue({ data: null, error: null });
+		it('rejects a second request in the same direction (PK del par)', async () => {
+			await asUser(testDb, ME, (db) => createPending(db, ME, THEM));
 
-			await expect(createPending(client, ME, THEM)).rejects.toMatchObject({
-				status: 500,
-			});
-		});
-
-		it('maps insert errors', async () => {
-			const { stub, client } = withClient();
-			stub.single.mockResolvedValue({
-				data: null,
-				error: { code: 'unexpected', status: 500 },
-			});
-
-			await expect(createPending(client, ME, THEM)).rejects.toMatchObject({
-				status: 503,
-			});
-		});
-
-		it('throws 500 when the insert returns no row', async () => {
-			const { stub, client } = withClient();
-			stub.single.mockResolvedValue({ data: null, error: null });
-
-			await expect(createPending(client, ME, THEM)).rejects.toMatchObject({
-				status: 500,
-			});
+			await expect(
+				asUser(testDb, ME, (db) => createPending(db, ME, THEM)),
+			).rejects.toThrow();
 		});
 	});
 
 	describe('acceptAsAddressee', () => {
 		it('updates only the pending directed row', async () => {
-			const row = {
-				requester_id: THEM,
-				addressee_id: ME,
-				status: 'accepted',
-				created_at: '2024-01-01T00:00:00.000Z',
-			};
-			const { stub, client } = withClient();
-			stub.single.mockResolvedValue({ data: row, error: null });
+			await testDb.sql`insert into friendships (requester_id, addressee_id, status)
+				values (${ME}, ${THEM}, 'pending')`;
 
-			await expect(acceptAsAddressee(client, THEM, ME)).resolves.toEqual(row);
-			expect(stub.update).toHaveBeenCalledWith(
-				expect.objectContaining({ status: 'accepted' }),
+			const row = await asUser(testDb, THEM, (db) =>
+				acceptAsAddressee(db, ME, THEM),
 			);
-			expect(stub.eq).toHaveBeenCalledWith('requester_id', THEM);
-			expect(stub.eq).toHaveBeenCalledWith('addressee_id', ME);
-			expect(stub.eq).toHaveBeenCalledWith('status', 'pending');
+
+			expect(row.status).toBe('accepted');
 		});
 
-		it('throws 500 when the accept returns no row', async () => {
-			const { stub, client } = withClient();
-			stub.single.mockResolvedValue({ data: null, error: null });
+		it('does nothing when the row is not pending', async () => {
+			await testDb.sql`insert into friendships (requester_id, addressee_id, status)
+				values (${ME}, ${THEM}, 'accepted')`;
 
-			await expect(acceptAsAddressee(client, THEM, ME)).rejects.toMatchObject({
-				status: 500,
-			});
+			await expect(
+				asUser(testDb, THEM, (db) => acceptAsAddressee(db, ME, THEM)),
+			).rejects.toThrow();
 		});
 
-		it('maps accept errors', async () => {
-			const { stub, client } = withClient();
-			stub.single.mockResolvedValue({
-				data: null,
-				error: { code: 'unexpected', status: 500 },
-			});
+		it('is rejected when the caller is not the addressee (RLS)', async () => {
+			await testDb.sql`insert into friendships (requester_id, addressee_id, status)
+				values (${ME}, ${THEM}, 'pending')`;
 
-			await expect(acceptAsAddressee(client, THEM, ME)).rejects.toMatchObject({
-				status: 503,
-			});
+			await expect(
+				asUser(testDb, OTHER, (db) => acceptAsAddressee(db, ME, THEM)),
+			).rejects.toThrow();
 		});
 	});
 
 	describe('removeBetween', () => {
 		it('deletes in both directions', async () => {
-			const { stub, client } = withClient();
-			stub.setOrResult({ data: null, error: null });
+			await testDb.sql`insert into friendships (requester_id, addressee_id, status)
+				values (${THEM}, ${ME}, 'accepted')`;
 
-			await expect(removeBetween(client, ME, THEM)).resolves.toBeUndefined();
-			expect(stub.or).toHaveBeenCalledWith(
-				`and(requester_id.eq.${ME},addressee_id.eq.${THEM}),` +
-					`and(requester_id.eq.${THEM},addressee_id.eq.${ME})`,
-			);
+			await asUser(testDb, ME, (db) => removeBetween(db, ME, THEM));
+
+			const rows = await asAdmin(testDb, (db) => listForUser(db, ME));
+			expect(rows).toEqual([]);
 		});
 
-		it('maps provider errors', async () => {
-			const { stub, client } = withClient();
-			stub.setOrResult({
-				data: null,
-				error: { code: 'unexpected', status: 500 },
-			});
-
-			await expect(removeBetween(client, ME, THEM)).rejects.toMatchObject({
-				status: 503,
-			});
+		it('is idempotent: no row, no error', async () => {
+			await expect(
+				asUser(testDb, ME, (db) => removeBetween(db, ME, THEM)),
+			).resolves.toBeUndefined();
 		});
 	});
 
@@ -228,10 +183,10 @@ describe('friendships.repository', () => {
 		it('maps a row to the contract', () => {
 			expect(
 				toFriendship({
-					requester_id: ME,
-					addressee_id: THEM,
+					requesterId: ME,
+					addresseeId: THEM,
 					status: 'accepted',
-					created_at: '2024-01-01T00:00:00.000Z',
+					createdAt: '2024-01-01T00:00:00.000Z',
 				}),
 			).toEqual({ status: 'accepted', createdAt: '2024-01-01T00:00:00.000Z' });
 		});
@@ -239,30 +194,41 @@ describe('friendships.repository', () => {
 		it('falls back to pending on unknown status, never a 500', () => {
 			expect(
 				toFriendship({
-					requester_id: ME,
-					addressee_id: THEM,
-					status: 'blocked',
-					created_at: '2024-01-01T00:00:00.000Z',
+					requesterId: ME,
+					addresseeId: THEM,
+					status: 'weird',
+					createdAt: '2024-01-01T00:00:00.000Z',
 				}).status,
 			).toBe('pending');
 		});
 	});
 
 	describe('mapFriendshipError', () => {
-		it.each([
-			[{ status: 401 }, 401],
-			[{ status: 403 }, 401],
-			[{ status: 429 }, 429],
-			[{ status: 503 }, 503],
-			[{ code: 'unexpected' }, 500],
-		])('maps %p to %i', (error, status) => {
-			expect(mapFriendshipError(error, 'read').status).toBe(status);
+		it('hides engine details behind a generic message', () => {
+			const error = mapFriendshipError(
+				Object.assign(
+					new Error('duplicate key value violates unique constraint'),
+					{
+						code: '23505',
+					},
+				),
+				'write',
+			);
+
+			expect(error.status).toBe(500);
+			expect(error.message).toBe('Friends are unavailable');
+			expect(error.message).not.toContain('constraint');
 		});
 
-		it('hides engine details behind a generic message', () => {
-			expect(mapFriendshipError({ code: '42501' }, 'write').message).toBe(
-				'Friends are unavailable',
+		it('turns a rejected RLS into a 401', () => {
+			const error = mapFriendshipError(
+				Object.assign(new Error('permission denied for table friendships'), {
+					code: '42501',
+				}),
+				'read',
 			);
+
+			expect(error.status).toBe(401);
 		});
 	});
 });

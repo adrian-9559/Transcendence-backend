@@ -3,7 +3,6 @@ import { createServer } from 'node:http';
 import { WebSocket } from 'ws';
 import { fetchAuthUser } from '../auth/auth.service';
 import { findBetween } from '../friends/friendships.repository';
-import { getUserScopedClient } from '../supabase/supabase.client';
 import { isGroupMember, listMembers } from '../groups/groups.repository';
 import { saveGroupMessage, saveMessage } from './chat.repository';
 import {
@@ -34,9 +33,14 @@ jest.mock('../friends/friendships.repository', () => ({
 jest.mock('../supabase/supabase.client', () => ({
 	getSupabaseClient: jest.fn(),
 	getSupabaseAdminClient: jest.fn(),
-	getUserScopedClient: jest.fn(),
 	resetSupabaseClient: jest.fn(),
 	pingSupabase: jest.fn(),
+}));
+jest.mock('../database/client', () => ({
+	withUserDb: jest.fn(
+		(_userId: string, fn: (db: unknown) => Promise<unknown>) => fn({}),
+	),
+	withAdminDb: jest.fn((fn: (db: unknown) => Promise<unknown>) => fn({})),
 }));
 jest.mock('./chat.repository', () => ({
 	saveMessage: jest.fn(),
@@ -323,7 +327,6 @@ describe('attachChatGateway', () => {
 			body: 'hola',
 			at: '2024-01-01T00:00:00.000Z',
 		});
-		jest.mocked(getUserScopedClient).mockReturnValue({} as never);
 		jest.mocked(isGroupMember).mockResolvedValue(false);
 		sockets = [];
 	});

@@ -15,28 +15,47 @@ cp .env.example .env   # y rellena tus valores; .env jamás se commitea
 | `SUPABASE_URL`              | URL del proyecto (`https://<ref>.supabase.co`)                   |
 | `SUPABASE_ANON_KEY`         | Clave pública anon: respeta RLS, vale en cliente y servidor      |
 | `SUPABASE_SERVICE_ROLE_KEY` | Solo servidor, bypass RLS. Solo se añade cuando un caso lo exija |
+| `SUPABASE_DB_URL`           | **Obligatoria**: conexión directa a Postgres (pooler, puerto 6543) |
+| `DB_SYNC`                   | `true` = aplicar migraciones al arrancar (por defecto, no)       |
 | `PORT`                      | Puerto local (defecto 3000)                                      |
 
 `src/config/env.validation.ts` valida todo al arrancar (fail-fast):
-si falta la URL o la key, la app no arranca en vez de petar en la
-primera query.
+si falta la URL, la key o la conexión a la base de datos, la app no
+arranca en vez de petar en la primera query.
+
+`SUPABASE_DB_URL` es el *Connection string* del **pooler en modo
+Transaction (6543)**: Dashboard → Database → Connection string. La usa
+Drizzle para leer y escribir los datos (ver [ORM.md](ORM.md)).
 
 ## 2. Arquitectura de la conexión
 
-- `src/supabase/supabase.client.ts` — `getSupabaseClient()` devuelve el
-  cliente `supabase-js` cacheado (una conexión compartida, no una por
-  petición) y `pingSupabase()` hace el health contra `/auth/v1/health`.
+Hay **dos clientes** y no se confunden:
+
+- **Supabase Auth** (`src/supabase/supabase.client.ts`) —
+  `supabase-js` contra la API de Auth: login, registro, sesiones,
+  borrado de cuenta, búsqueda de usuarios. `getSupabaseClient()`
+  devuelve el cliente cacheado y `pingSupabase()` hace el health contra
+  `/auth/v1/health`.
+- **Los datos** (`src/database/client.ts`) — Drizzle conectado
+  **directo a Postgres** por `SUPABASE_DB_URL`. Ya no pasan por
+  PostgREST: cada consulta va a la base de datos con el rol que le
+  toca (`authenticated` con RLS, o `service_role` cuando el caso lo
+  exige).
+
+```ts
+// Auth (supabase-js)
+const { data, error } = await getSupabaseClient().auth.signInWithPassword({ … });
+
+// Datos (Drizzle): el usuario solo ve lo suyo (la RLS lo filtra)
+const rows = await withUserDb(userId, (db) => db.select().from(friendships));
+```
+
+Para leer o escribir datos **nunca** se usa `supabase-js`: se usa
+`withUserDb` / `withAdminDb` (ver [ORM.md](ORM.md) §4).
+
 - `src/health/health.routes.ts` — `GET /health` → 200 siempre
   (liveness, sin dependencias) y `GET /health/ready` → 200
   `{ status: 'ok', supabase: 'connected' }` o 503 si no hay conexión.
-
-Para usar la BD en un servicio nuevo, llama al getter:
-
-```ts
-import { getSupabaseClient } from '../supabase/supabase.client';
-
-const { data } = await getSupabaseClient().from('users').select('*');
-```
 
 ## 3. Política de keys
 
@@ -56,18 +75,18 @@ const { data } = await getSupabaseClient().from('users').select('*');
 `ON DELETE CASCADE`. Los valores válidos los imponen `CHECK`s gemelos
 de los enums de `src/models/settings.model.ts`.
 
-RLS activada con tres políticas (definidas en el DDL de
-`src/database/table.registry.ts`): cada usuario solo puede leer,
+RLS activada con tres políticas (definidas en
+`drizzle/0000_baseline.sql`): cada usuario solo puede leer,
 insertar y actualizar **su propia fila** (`auth.uid() = user_id`). No
 hay política de borrado: solo el cascade o la service_role borran.
-El backend accede siempre con el token del propio usuario, así que ni
-siquiera necesita service_role para ajustes.
+El backend accede con el rol `authenticated` y los claims del usuario
+en la sesión, así que ni siquiera necesita service_role para ajustes.
 
 Crear la tabla en un entorno nuevo: una sola ejecución local con
-`SUPABASE_DB_URL` y `DB_SYNC=true` (o el SQL del registro en el
-Dashboard). En producción (Render) **no** se configura `DB_URL`:
-el arranque solo verifica, y un parpadeo del pooler no debe tumbar
-la app (ver [DEPLOY.md](DEPLOY.md)).
+`SUPABASE_DB_URL` y `DB_SYNC=true` (o `npm run db:migrate`). En
+producción (Render) el arranque **comprueba** si faltan migraciones y
+avisa, pero no las aplica salvo `DB_SYNC=true`: un parpadeo del pooler
+no debe tumbar la app (ver [DEPLOY.md](DEPLOY.md)).
 
 ## 5. Tabla `friendships` y RLS
 
@@ -77,7 +96,7 @@ con `ON DELETE CASCADE`) con `status` (`pending`/`accepted`, por
 defecto `pending`). La PK del par impide duplicados y un `CHECK`
 impide la auto-amistad.
 
-RLS activada con cuatro políticas (en el DDL del registro):
+RLS activada con cuatro políticas (en `drizzle/0000_baseline.sql`):
 
 | Política                       | Permite                                                |
 | ------------------------------ | ------------------------------------------------------ |
@@ -88,8 +107,8 @@ RLS activada con cuatro políticas (en el DDL del registro):
 
 Sin política de borrado ajeno ni de escritura cruzada: nadie lee,
 acepta ni borra relaciones en las que no participa. El backend opera
-con el token del propio usuario (anon key + RLS) y solo usa
-service_role para enriquecer con perfiles públicos.
+con el rol `authenticated` y los claims del propio usuario (RLS) y solo
+usa service_role para enriquecer con perfiles públicos.
 
 ## 6. Tabla `messages` y RLS
 
@@ -103,12 +122,12 @@ cubre la conversación por par ordenado (`least`/`greatest` +
 `created_at DESC`) y otro el historial por grupo (`group_id` +
 `created_at DESC`).
 
-RLS activada con dos políticas (en el DDL del registro): leer donde
+RLS activada con dos políticas (en `drizzle/0000_baseline.sql`): leer donde
 se participa —emisor, receptor o miembro del grupo— (`SELECT`) y
 escribir solo como emisor (y como miembro si es de grupo) (`INSERT`
 con `auth.uid() = sender_id`). Sin `UPDATE` ni `DELETE`: los mensajes
-son inmutables. El WebSocket y el historial operan con el token del
-propio usuario, sin service_role.
+son inmutables. El WebSocket y el historial operan con el rol
+`authenticated`, sin service_role.
 
 ## 7. Tablas `groups` y `group_members` con RLS
 
@@ -135,36 +154,36 @@ una que se mire a sí misma provoca recursión infinita). No hay
 altas, invitaciones y salidas pasan por las rutas, que operan con
 service_role tras comprobar la membresía con el token del usuario.
 
-> **Migración en la base ya desplegada**: el schema-sync solo crea
-> tablas que faltan, no altera las existentes, así que la política
-> `groups_delete_creator` hay que crearla a mano (Dashboard → SQL
-> editor, una sola vez):
+> **Migración en la base ya desplegada**: la migración baseline
+> (`drizzle/0000_baseline.sql`) es **idempotente**: se puede aplicar
+> encima de la base que ya existe sin tocar las tablas (usa
+> `CREATE TABLE IF NOT EXISTS`) y repone las políticas (`DROP POLICY
+> IF EXISTS` + `CREATE POLICY`). Para aplicarla:
 >
-> ```sql
-> DROP POLICY IF EXISTS "groups_delete_creator" ON groups;
-> CREATE POLICY "groups_delete_creator" ON groups FOR DELETE USING (auth.uid() = created_by);
+> ```bash
+> npm run db:migrate
 > ```
 >
-> Es idempotente: repetirla no rompe nada. En un entorno nuevo no hace
-> falta: `DB_SYNC=true` ya la crea con el resto del DDL del registro.
+> En un entorno nuevo, lo mismo: la migración crea todo.
 
 ## 8. Troubleshooting
 
 | Síntoma                                            | Causa                                                | Solución                                                     |
 | -------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------ |
-| La app no arranca: "Invalid environment variables" | Falta `SUPABASE_URL` o `SUPABASE_ANON_KEY` en `.env` | Copia `.env.example` y rellena                               |
+| La app no arranca: "Invalid environment variables" | Falta `SUPABASE_URL`, `SUPABASE_ANON_KEY` o `SUPABASE_DB_URL` en `.env` | Copia `.env.example` y rellena                     |
 | `GET /health/ready` → 503 local                    | Sin red o key revocada                               | Revisa conexión y que la key siga válida en Dashboard        |
 | `POST /api/auth/login` → 401 siempre               | Usuario inexistente o contraseña mala (correcto)     | Crea el usuario en Supabase Dashboard → Authentication       |
 | `GET /rest/v1/` → 401 "Only service_role"          | La raíz PostgREST exige service_role                 | Normal: el health usa `/auth/v1/health`, válido con anon key |
+| `permission denied for table X`                    | La consulta va con el rol equivocado                | `withUserDb` (RLS) o `withAdminDb` (bypass), según el caso   |
 
-## 9. Schema-sync (verificación de tablas al arrancar)
+## 9. Migraciones (Drizzle)
 
-Ver **[SCHEMA-SYNC.md](SCHEMA-SYNC.md)**: flujo de verificación/creación,
-por qué conexión SQL directa, archivos, cómo añadir una tabla (3 pasos),
-variables (`SUPABASE_DB_URL`, `DB_SYNC`), prueba live realizada, tests
-y troubleshooting.
+Ver **[ORM.md](ORM.md)**: la capa de datos completa (Drizzle, la
+conexión, la RLS emulada, el esquema, las migraciones y los tests).
 
-Resumen: al arrancar, `syncSchema()` compara el registro
-(`table.registry.ts`) con `information_schema`; sin `DB_SYNC` solo
-informa, con `DB_SYNC=true` crea lo que falte (DDL con `IF NOT EXISTS`,
-idempotente).
+Resumen: el esquema vive en `src/database/schema.ts`; el SQL
+aplicable, en `drizzle/`. Al arrancar, `migrateSchema()` compara lo
+aplicado (tabla `drizzle.__drizzle_migrations`) con lo que hay en la
+carpeta: sin `DB_SYNC` solo informa, con `DB_SYNC=true` aplica lo
+pendiente. Para cambiar el esquema: `npm run db:generate` (SQL +
+snapshot) y `npm run db:migrate` (aplicar).

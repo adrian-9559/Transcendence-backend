@@ -2,7 +2,7 @@ import { ApiError } from '../common/http/api-error';
 import { fetchAuthUser } from '../auth/auth.service';
 import { enrichUsers } from '../friends/friends.service';
 import { findBetween, listForUser } from '../friends/friendships.repository';
-import { getUserScopedClient } from '../supabase/supabase.client';
+import { withUserDb } from '../database/client';
 import type {
 	ChatHistoryQuery,
 	ChatHistoryResponse,
@@ -22,13 +22,15 @@ export async function getHistory(
 	query: ChatHistoryQuery,
 ): Promise<ChatHistoryResponse> {
 	const me = await fetchAuthUser(accessToken);
-	const scoped = getUserScopedClient(accessToken);
-	const relation = await findBetween(scoped, me.id, friendId);
+	const messages = await withUserDb(me.id, async (db) => {
+		const relation = await findBetween(db, me.id, friendId);
+		if (!relation || relation.status !== 'accepted') {
+			throw ApiError.notFound('No friendship with this user');
+		}
+		return listMessages(db, me.id, friendId, query);
+	});
 
-	if (!relation || relation.status !== 'accepted') {
-		throw ApiError.notFound('No friendship with this user');
-	}
-	return { messages: await listMessages(scoped, me.id, friendId, query) };
+	return { messages };
 }
 
 /**
@@ -41,25 +43,29 @@ export async function getConversations(
 	accessToken: string,
 ): Promise<ConversationsResponse> {
 	const me = await fetchAuthUser(accessToken);
-	const scoped = getUserScopedClient(accessToken);
-	const rows = await listForUser(scoped, me.id);
+	const rows = await withUserDb(me.id, (db) => listForUser(db, me.id));
 
 	const friendIds = [
 		...new Set(
 			rows
 				.filter((row) => row.status === 'accepted')
 				.map((row) =>
-					row.requester_id === me.id ? row.addressee_id : row.requester_id,
+					row.requesterId === me.id ? row.addresseeId : row.requesterId,
 				),
 		),
 	];
 	const peers = await enrichUsers(friendIds);
-	const conversations: Conversation[] = await Promise.all(
-		peers.map(async (peer) => ({
-			peer,
-			lastMessage: await latestMessage(scoped, me.id, peer.id),
-		})),
-	);
+	// Un solo transaction para el último mensaje de cada hilo: una
+	// transacción por hilo multiplicaría los viajes por la latencia.
+	const conversations: Conversation[] = await withUserDb(me.id, async (db) => {
+		const withLast = await Promise.all(
+			peers.map(async (peer) => ({
+				peer,
+				lastMessage: await latestMessage(db, me.id, peer.id),
+			})),
+		);
+		return withLast;
+	});
 	conversations.sort((a, b) => {
 		if (!a.lastMessage && !b.lastMessage) return 0;
 		if (!a.lastMessage) return 1;

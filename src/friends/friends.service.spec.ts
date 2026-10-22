@@ -1,13 +1,11 @@
 import {
 	getSupabaseAdminClient,
 	getSupabaseClient,
-	getUserScopedClient,
 } from '../supabase/supabase.client';
-import {
-	stubProfilesTable,
-	supabaseUserFixture,
-	type ProfilesTableStub,
-} from '../testing/supabase.fixtures';
+import { supabaseUserFixture } from '../testing/supabase.fixtures';
+import { createAuthUser, createTestDatabase } from '../testing/pglite';
+import type { TestDatabase } from '../testing/pglite';
+import { closeTestDatabase, useTestDatabase } from '../testing/database';
 import {
 	acceptFriend,
 	addFriend,
@@ -19,7 +17,6 @@ import {
 jest.mock('../supabase/supabase.client', () => ({
 	getSupabaseClient: jest.fn(),
 	getSupabaseAdminClient: jest.fn(),
-	getUserScopedClient: jest.fn(),
 	resetSupabaseClient: jest.fn(),
 	pingSupabase: jest.fn(),
 }));
@@ -31,6 +28,8 @@ jest.mock('../common/logger', () => ({
 const ME = '11111111-1111-4111-8111-111111111111';
 const THEM = '22222222-2222-4222-8222-222222222222';
 const OTHER = '33333333-3333-4333-8333-333333333333';
+const FOURTH = '44444444-4444-4444-8444-444444444444';
+const MISSING = '55555555-5555-5555-8555-555555555555';
 
 const getUser = jest.fn();
 const getUserById = jest.fn();
@@ -64,22 +63,32 @@ function wireAdmin(
 }
 
 /**
- * Sin red: clientes stub con la cadena PostgREST. El proveedor Auth
- * responde detrás de `getUser` (identidad) y `getUserById` (detalle).
+ * Sin red: la base de datos es **PGlite** (Postgres de verdad) y el
+ * proveedor Auth responde detrás de `getUser` (identidad) y
+ * `getUserById` (detalle). La RLS es la de producción.
  */
 describe('friends.service', () => {
-	let scoped: ProfilesTableStub;
-	let admin: ProfilesTableStub;
+	let testDb: TestDatabase;
 
-	beforeEach(() => {
-		scoped = stubProfilesTable();
-		admin = stubProfilesTable();
+	beforeAll(async () => {
+		testDb = await createTestDatabase();
+		await createAuthUser(testDb.sql, ME);
+		await createAuthUser(testDb.sql, THEM);
+		await createAuthUser(testDb.sql, OTHER);
+		await createAuthUser(testDb.sql, FOURTH);
+		useTestDatabase(testDb);
+	});
+
+	afterAll(async () => {
+		await closeTestDatabase();
+		await testDb.close();
+	});
+
+	beforeEach(async () => {
 		jest.mocked(getSupabaseClient).mockReturnValue({
 			auth: { getUser },
 		} as never);
-		jest.mocked(getUserScopedClient).mockReturnValue(scoped.client as never);
 		jest.mocked(getSupabaseAdminClient).mockReturnValue({
-			...admin.client,
 			auth: { admin: { getUserById } },
 		} as never);
 		getUser.mockReset();
@@ -92,37 +101,26 @@ describe('friends.service', () => {
 			[ME]: { email: 'ada@example.com', name: null },
 			[THEM]: { email: 'grace@example.com', name: 'Grace' },
 			[OTHER]: { email: 'alan@example.com', name: null },
+			[FOURTH]: { email: 'katherine@example.com', name: 'Katherine' },
 		});
+		await testDb.sql`delete from friendships`;
 	});
 
-	function row(requester: string, addressee: string, status = 'pending') {
-		return {
-			requester_id: requester,
-			addressee_id: addressee,
-			status,
-			created_at: '2024-01-01T00:00:00.000Z',
-		};
+	async function seed(
+		requester: string,
+		addressee: string,
+		status = 'pending',
+	): Promise<void> {
+		await testDb.sql`insert into friendships
+			(requester_id, addressee_id, status, created_at)
+			values (${requester}, ${addressee}, ${status}, '2024-01-01T00:00:00Z')`;
 	}
 
 	describe('listFriends', () => {
 		it('partitions accepted, incoming and outgoing with full profiles', async () => {
-			scoped.setOrResult({
-				data: [
-					row(ME, THEM, 'accepted'),
-					row(OTHER, ME, 'pending'),
-					row(ME, '44444444-4444-4444-8444-444444444444', 'pending'),
-				],
-				error: null,
-			});
-			wireAdmin({
-				[ME]: { email: 'ada@example.com', name: null },
-				[THEM]: { email: 'grace@example.com', name: 'Grace' },
-				[OTHER]: { email: 'alan@example.com', name: null },
-				['44444444-4444-4444-8444-444444444444']: {
-					email: 'katherine@example.com',
-					name: 'Katherine',
-				},
-			});
+			await seed(ME, THEM, 'accepted');
+			await seed(OTHER, ME, 'pending');
+			await seed(ME, FOURTH, 'pending');
 
 			const result = await listFriends('token');
 
@@ -139,10 +137,7 @@ describe('friends.service', () => {
 		});
 
 		it('throws 500 when a friend profile cannot be resolved', async () => {
-			scoped.setOrResult({
-				data: [row(ME, THEM, 'accepted')],
-				error: null,
-			});
+			await seed(ME, THEM, 'accepted');
 			getUserById.mockResolvedValue({
 				data: { user: null },
 				error: { message: 'gone' },
@@ -154,8 +149,6 @@ describe('friends.service', () => {
 		});
 
 		it('returns empty groups without friends', async () => {
-			scoped.setOrResult({ data: [], error: null });
-
 			await expect(listFriends('token')).resolves.toEqual({
 				friends: [],
 				incoming: [],
@@ -167,10 +160,7 @@ describe('friends.service', () => {
 
 	describe('getFriendship', () => {
 		it('returns the relationship with the friend profile', async () => {
-			scoped.maybeSingle.mockResolvedValue({
-				data: row(ME, THEM, 'accepted'),
-				error: null,
-			});
+			await seed(ME, THEM, 'accepted');
 
 			const result = await getFriendship('token', THEM);
 
@@ -182,8 +172,6 @@ describe('friends.service', () => {
 		});
 
 		it('throws 404 without a relationship', async () => {
-			scoped.maybeSingle.mockResolvedValue({ data: null, error: null });
-
 			await expect(getFriendship('token', THEM)).rejects.toMatchObject({
 				status: 404,
 			});
@@ -198,12 +186,6 @@ describe('friends.service', () => {
 		});
 
 		it('creates a pending request with 201', async () => {
-			scoped.maybeSingle.mockResolvedValue({ data: null, error: null });
-			scoped.single.mockResolvedValue({
-				data: row(ME, THEM, 'pending'),
-				error: null,
-			});
-
 			const { response, created } = await addFriend('token', THEM);
 
 			expect(created).toBe(true);
@@ -212,22 +194,15 @@ describe('friends.service', () => {
 		});
 
 		it('throws 404 when the target does not exist', async () => {
-			const missing = '55555555-5555-5555-8555-555555555555';
-			scoped.maybeSingle.mockResolvedValue({ data: null, error: null });
-			wireAdmin({
-				[ME]: { email: 'ada@example.com', name: null },
-			});
+			wireAdmin({ [ME]: { email: 'ada@example.com', name: null } });
 
-			await expect(addFriend('token', missing)).rejects.toMatchObject({
+			await expect(addFriend('token', MISSING)).rejects.toMatchObject({
 				status: 404,
 			});
 		});
 
 		it('throws 409 when already friends', async () => {
-			scoped.maybeSingle.mockResolvedValue({
-				data: row(ME, THEM, 'accepted'),
-				error: null,
-			});
+			await seed(ME, THEM, 'accepted');
 
 			await expect(addFriend('token', THEM)).rejects.toMatchObject({
 				status: 409,
@@ -235,10 +210,7 @@ describe('friends.service', () => {
 		});
 
 		it('throws 409 when the request is already outgoing', async () => {
-			scoped.maybeSingle.mockResolvedValue({
-				data: row(ME, THEM, 'pending'),
-				error: null,
-			});
+			await seed(ME, THEM, 'pending');
 
 			await expect(addFriend('token', THEM)).rejects.toMatchObject({
 				status: 409,
@@ -246,14 +218,7 @@ describe('friends.service', () => {
 		});
 
 		it('accepts an incoming request directly with 200', async () => {
-			scoped.maybeSingle.mockResolvedValue({
-				data: row(THEM, ME, 'pending'),
-				error: null,
-			});
-			scoped.single.mockResolvedValue({
-				data: row(THEM, ME, 'accepted'),
-				error: null,
-			});
+			await seed(THEM, ME, 'pending');
 
 			const { response, created } = await addFriend('token', THEM);
 
@@ -264,14 +229,7 @@ describe('friends.service', () => {
 
 	describe('acceptFriend', () => {
 		it('accepts an incoming request', async () => {
-			scoped.maybeSingle.mockResolvedValue({
-				data: row(THEM, ME, 'pending'),
-				error: null,
-			});
-			scoped.single.mockResolvedValue({
-				data: row(THEM, ME, 'accepted'),
-				error: null,
-			});
+			await seed(THEM, ME, 'pending');
 
 			const result = await acceptFriend('token', THEM);
 
@@ -281,10 +239,10 @@ describe('friends.service', () => {
 
 		it.each([
 			['sin fila', null],
-			['ya aceptada', row(ME, THEM, 'accepted')],
-			['saliente en vez de entrante', row(ME, THEM, 'pending')],
-		])('throws 404 cuando la solicitud es %s', async (_label, stored) => {
-			scoped.maybeSingle.mockResolvedValue({ data: stored, error: null });
+			['ya aceptada', 'accepted'],
+			['saliente en vez de entrante', 'pending'],
+		])('throws 404 cuando la solicitud es %s', async (_label, status) => {
+			if (status) await seed(ME, THEM, status);
 
 			await expect(acceptFriend('token', THEM)).rejects.toMatchObject({
 				status: 404,
@@ -294,11 +252,18 @@ describe('friends.service', () => {
 
 	describe('removeFriend', () => {
 		it('always returns success', async () => {
-			scoped.setOrResult({ data: null, error: null });
-
 			await expect(removeFriend('token', THEM)).resolves.toEqual({
 				removed: true,
 			});
+		});
+
+		it('deletes the row', async () => {
+			await seed(ME, THEM, 'accepted');
+
+			await removeFriend('token', THEM);
+
+			const rows = await testDb.sql`select 1 from friendships`;
+			expect(rows).toHaveLength(0);
 		});
 	});
 });

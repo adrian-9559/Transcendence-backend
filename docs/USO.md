@@ -22,9 +22,9 @@ docs propias del backend.
 | --------------- | --------------------------------------------------------------------------- | ----------------- | ------------------------------- |
 | `main`          | Código estable. El padre solo apunta a commits de aquí                      | — (destino final) | Sí, solo vía PR desde `develop` |
 | `develop`       | Integración: aquí se juntan los apartados antes de liberar                  | `main`            | Sí, solo vía PR                 |
-| `test`          | Infraestructura de tests: config de Jest, `supertest`, `pg-mem`, tests base | `develop`         | No (PR recomendado)             |
+| `test`          | Infraestructura de tests: config de Jest, `supertest`, `PGlite`, tests base  | `develop`         | No (PR recomendado)             |
 | `autenticacion` | Login con Supabase Auth, refresh, 2FA **con sus tests**                     | `develop`         | No (PR recomendado)             |
-| `schema-sync`   | Verificación y creación de tablas al arrancar                               | `develop`         | No (PR recomendado)             |
+| `schema-sync`   | Verificación y creación de tablas al arrancar (ya integrado: ahora es Drizzle) | `develop`     | No (PR recomendado)             |
 
 Convención para futuros apartados: una rama por tema con nombre en
 minúsculas (`juego`, `chat`, `perfil`…), siempre creada **desde `develop`**,
@@ -78,20 +78,23 @@ curl http://localhost:3000/health   # debe devolver {"status":"ok",...}
 | `SUPABASE_URL`              | Sí           | URL del proyecto (`https://<ref>.supabase.co`). Dashboard → Project Settings → Data API                            |
 | `SUPABASE_ANON_KEY`         | Sí           | Clave pública anon (respeta RLS). Dashboard → API Keys                                                             |
 | `SUPABASE_SERVICE_ROLE_KEY` | Solo servidor | Solo servidor (bypass RLS + Admin API). Sin ella responden 500 el borrado de cuenta, la búsqueda de usuarios y el enriquecimiento de perfiles. El arranque avisa si falta. Jamás sale del servidor |
+| `SUPABASE_DB_URL`           | Sí           | **Conexión directa a Postgres** (la usa Drizzle). Dashboard → Database → Connection string → **pooler Transaction (6543)**. Sin ella la app no arranca |
+| `DB_SYNC`                   | No           | `true` = aplicar al arrancar las migraciones pendientes. En producción el DDL se aplica desde el pipeline          |
 | `PORT`                      | No (3000)    | Puerto local                                                                                                       |
 | `TEST_USER_EMAIL`           | No           | Solo tests: email de un usuario de prueba para el e2e de login                                                     |
 | `TEST_USER_PASSWORD`        | No           | Solo tests: contraseña de ese usuario (nunca se commitea)                                                          |
 
 `src/config/env.validation.ts` valida todo al arrancar (fail-fast):
-sin URL o key válidas la app no arranca. Para rotar una key: genera la
-nueva en Dashboard → actualiza tu `.env` → avisa al equipo. Las keys
-nunca van en código, PRs ni capturas.
+sin URL, key ni conexión a la base de datos válidos la app no arranca.
+Para rotar una key: genera la nueva en Dashboard → actualiza tu `.env`
+→ avisa al equipo. Las keys nunca van en código, PRs ni capturas.
 
 | Script                                 | Uso                                  |
 | -------------------------------------- | ------------------------------------ |
 | `npm run start:dev`                    | Desarrollo con recarga (`tsx watch`) |
 | `npm run build` + `npm run start:prod` | Compilar con `tsc` y servir `dist/`  |
 | `npm test` / `test:e2e` / `test:cov`   | Tests (ver §6)                       |
+| `npm run db:generate` / `db:migrate`   | Migraciones de la base de datos (Drizzle) |
 
 Despliegue en Render (servicio, variables, verificación y límites del
 plan gratuito): **[DEPLOY.md](DEPLOY.md)**.
@@ -99,6 +102,8 @@ plan gratuito): **[DEPLOY.md](DEPLOY.md)**.
 El contrato HTTP (envoltura `{ success, data, error }`, rutas y códigos
 de error) está en **[API.md](API.md)**. Detalle a fondo de la base de
 datos (política de keys, RLS, troubleshooting): **[SUPABASE.md](SUPABASE.md)**.
+La capa de datos (Drizzle, conexión, RLS emulada, migraciones, tests):
+**[ORM.md](ORM.md)**.
 
 ## 6. Tests
 

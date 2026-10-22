@@ -1,7 +1,8 @@
 # Transcendence-backend (privado)
 
 Todo el código del backend vive aquí: API, juego, chat y autenticación.
-Stack: Express 5 + TypeScript + Supabase (Postgres gestionado).
+Stack: Express 5 + TypeScript + Drizzle ORM + Supabase (Postgres
+gestionado + Auth).
 
 Repo independiente pero integrado como submódulo en
 [`Transcendence`](https://github.com/adrian-9559/Transcendence) (padre).
@@ -48,9 +49,10 @@ API en producción: <https://transcendence-backend-6pzf.onrender.com>
 
 **Datos y despliegue:**
 
+- **[docs/ORM.md](docs/ORM.md)** — la capa de datos: Drizzle, la
+  conexión directa a Postgres, cómo se preserva la RLS, el esquema, las
+  migraciones y cómo se escriben repositorios y tests.
 - **[docs/SUPABASE.md](docs/SUPABASE.md)** — conexión, env vars, política
   de keys y troubleshooting de la base de datos.
-- **[docs/SCHEMA-SYNC.md](docs/SCHEMA-SYNC.md)** — verificación y
-  creación de tablas al arrancar.
 - La operativa de submódulos (punteros, clonado) está en la
   [guía de equipo del padre](https://github.com/adrian-9559/Transcendence/blob/main/docs/GUIA-EQUIPO.md).

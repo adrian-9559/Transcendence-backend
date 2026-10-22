@@ -27,23 +27,7 @@ export function resetSupabaseClient(): void {
 }
 
 /**
- * Cliente con el token del usuario en la cabecera, para que Auth sepa
- * quién llama (p. ej. `updateUser` solo toca al dueño del token).
- * Sin caché a propósito: cada petición trae un token distinto y un
- * cliente cacheado filtraría sesiones entre usuarios.
- */
-export function getUserScopedClient(accessToken: string): SupabaseClient {
-	const { SUPABASE_URL, SUPABASE_ANON_KEY } = validateEnv();
-	// createClient devuelve una instanciación más ancha que el alias
-	// por defecto; el cast la estrecha sin cambiar nada en runtime.
-	return createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-		auth: { persistSession: false, autoRefreshToken: false },
-		global: { headers: { Authorization: `Bearer ${accessToken}` } },
-	}) as SupabaseClient;
-}
-
-/**
- * Cliente con service_role (bypass RLS + Admin API). Solo para
+ * Cliente con `service_role` (bypass RLS + Admin API). Solo para
  * operaciones que la anon key no puede hacer: borrado de cuenta,
  * búsqueda de usuarios y enriquecimiento de perfiles.
  * La key vive solo en el servidor y jamás sale en una respuesta.
@@ -52,6 +36,9 @@ export function getUserScopedClient(accessToken: string): SupabaseClient {
  * ruta que la necesite, con un 500 genérico que no filtra nada. El
  * mensaje es deliberadamente neutro: no dice qué falta ni para qué,
  * para no orientar a nadie sobre la configuración interna.
+ *
+ * Ojo: este cliente ya **no** se usa para leer datos. Los datos van
+ * por Drizzle (ver `src/database/client.ts`); aquí solo queda Auth.
  */
 export function getSupabaseAdminClient(): SupabaseClient {
 	if (cachedAdmin) return cachedAdmin;

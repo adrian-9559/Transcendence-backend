@@ -3,18 +3,18 @@ import { api, apiError, data } from '../testing/api.client';
 import {
 	getSupabaseAdminClient,
 	getSupabaseClient,
-	getUserScopedClient,
 } from '../supabase/supabase.client';
 import {
-	stubProfilesTable,
 	supabaseSessionFixture,
 	supabaseUserFixture,
 } from '../testing/supabase.fixtures';
+import { createAuthUser, createTestDatabase } from '../testing/pglite';
+import type { TestDatabase } from '../testing/pglite';
+import { closeTestDatabase, useTestDatabase } from '../testing/database';
 
 jest.mock('../supabase/supabase.client', () => ({
 	getSupabaseClient: jest.fn(),
 	getSupabaseAdminClient: jest.fn(),
-	getUserScopedClient: jest.fn(),
 	resetSupabaseClient: jest.fn(),
 	pingSupabase: jest.fn(),
 }));
@@ -24,12 +24,28 @@ const getUser = jest.fn();
 const signUp = jest.fn();
 const deleteUser = jest.fn();
 
-/** Cablea el cliente con ámbito con una tabla profiles vacía. */
-function withEmptyProfile() {
-	const profiles = stubProfilesTable();
-	jest.mocked(getUserScopedClient).mockReturnValue(profiles.client as never);
-	return profiles;
+/**
+ * Base de datos de test: **PGlite** (Postgres de verdad, con la RLS
+ * de producción). El proveedor Auth es lo único que va doble.
+ */
+let testDb: TestDatabase;
+
+beforeAll(async () => {
+	testDb = await createTestDatabase();
+	await createAuthUser(testDb.sql, supabaseUserFixture.id);
+	useTestDatabase(testDb);
+});
+
+afterAll(async () => {
+	await closeTestDatabase();
+	await testDb.close();
+});
+
+/** Deja la tabla de ajustes vacía (cuenta sin fila todavía). */
+async function withEmptyProfile(): Promise<void> {
+	await testDb.sql`delete from profiles`;
 }
+
 const app = createApp();
 const client = api(app);
 
@@ -59,13 +75,13 @@ const EXPECTED_SESSION = {
 };
 
 describe('POST /api/auth/login', () => {
-	beforeEach(() => {
+	beforeEach(async () => {
 		jest.mocked(getSupabaseClient).mockReturnValue({
 			auth: { signInWithPassword, getUser },
 		} as never);
 		signInWithPassword.mockReset();
 		getUser.mockReset();
-		withEmptyProfile();
+		await withEmptyProfile();
 	});
 
 	it('200 con { user, session } dentro del sobre de la API', async () => {
@@ -371,12 +387,12 @@ describe('POST /api/auth/logout', () => {
 });
 
 describe('GET /api/auth/me', () => {
-	beforeEach(() => {
+	beforeEach(async () => {
 		jest.mocked(getSupabaseClient).mockReturnValue({
 			auth: { signInWithPassword, getUser },
 		} as never);
 		getUser.mockReset();
-		withEmptyProfile();
+		await withEmptyProfile();
 	});
 
 	it('devuelve el usuario del token Bearer', async () => {
@@ -426,7 +442,7 @@ describe('GET /api/auth/me', () => {
 });
 
 describe('DELETE /api/auth/account', () => {
-	beforeEach(() => {
+	beforeEach(async () => {
 		jest.mocked(getSupabaseClient).mockReturnValue({
 			auth: { signInWithPassword, getUser },
 		} as never);
@@ -435,7 +451,7 @@ describe('DELETE /api/auth/account', () => {
 		} as never);
 		getUser.mockReset();
 		deleteUser.mockReset();
-		withEmptyProfile();
+		await withEmptyProfile();
 	});
 
 	it('200 y borra la cuenta del portador del token', async () => {
@@ -484,19 +500,12 @@ describe('DELETE /api/auth/account', () => {
 });
 
 describe('GET /api/auth/settings', () => {
-	const withRow = (row: unknown) => {
-		const profiles = stubProfilesTable();
-		profiles.maybeSingle.mockResolvedValue({ data: row, error: null });
-		jest.mocked(getUserScopedClient).mockReturnValue(profiles.client as never);
-		return profiles;
-	};
-
-	beforeEach(() => {
+	beforeEach(async () => {
 		jest.mocked(getSupabaseClient).mockReturnValue({
 			auth: { signInWithPassword, getUser },
 		} as never);
 		getUser.mockReset();
-		withRow(null);
+		await withEmptyProfile();
 	});
 
 	it('devuelve los ajustes guardados del portador del token', async () => {
@@ -504,11 +513,9 @@ describe('GET /api/auth/settings', () => {
 			data: { user: supabaseUserFixture },
 			error: null,
 		});
-		withRow({
-			theme: 'lime',
-			avatar_shape: 'Star',
-			avatar_eyes: 'Rings',
-		});
+		await testDb.sql`insert into profiles
+			(user_id, theme, avatar_shape, avatar_eyes)
+			values (${supabaseUserFixture.id}, 'lime', 'Star', 'Rings')`;
 
 		const res = await client
 			.get('/api/auth/settings')
@@ -544,32 +551,15 @@ describe('GET /api/auth/settings', () => {
 });
 
 describe('PATCH /api/auth/settings', () => {
-	const withRow = (row: unknown, written?: unknown) => {
-		const profiles = stubProfilesTable();
-		profiles.maybeSingle.mockResolvedValue({ data: row, error: null });
-		profiles.single.mockResolvedValue({
-			data: written ?? row,
-			error: null,
-		});
-		jest.mocked(getUserScopedClient).mockReturnValue(profiles.client as never);
-		return profiles;
-	};
-
-	beforeEach(() => {
+	beforeEach(async () => {
 		getUser.mockResolvedValue({
 			data: { user: supabaseUserFixture },
 			error: null,
 		});
-		withRow(null);
+		await withEmptyProfile();
 	});
 
 	it('200 y guarda los ajustes enviados', async () => {
-		const profiles = withRow(null, {
-			theme: 'acid',
-			avatar_shape: null,
-			avatar_eyes: null,
-		});
-
 		const res = await client
 			.patch('/api/auth/settings')
 			.set('Authorization', 'Bearer access-token-abc')
@@ -577,34 +567,24 @@ describe('PATCH /api/auth/settings', () => {
 
 		expect(res.status).toBe(200);
 		expect(data(res)).toEqual({ theme: 'acid', avatar: null });
-		expect(profiles.upsert).toHaveBeenCalledWith(
-			expect.objectContaining({
-				user_id: supabaseUserFixture.id,
-				theme: 'acid',
-			}),
-			{ onConflict: 'user_id' },
-		);
+		const rows = await testDb.sql<{ theme: string }[]>`
+			select theme from profiles where user_id = ${supabaseUserFixture.id}
+		`;
+		expect(rows).toEqual([{ theme: 'acid' }]);
 	});
 
 	it('400 sin body: el objeto vacío no cumple el mínimo de un campo', async () => {
-		const profiles = withRow(null);
-
 		const res = await client
 			.patch('/api/auth/settings')
 			.set('Authorization', 'Bearer access-token-abc');
 
 		expect(res.status).toBe(400);
 		expect(apiError(res).code).toBe('BAD_REQUEST');
-		expect(profiles.from).not.toHaveBeenCalled();
+		const rows = await testDb.sql`select 1 from profiles`;
+		expect(rows).toHaveLength(0);
 	});
 
 	it('acepta un avatar completo', async () => {
-		withRow(null, {
-			theme: null,
-			avatar_shape: 'Pill',
-			avatar_eyes: 'Dots',
-		});
-
 		const res = await client
 			.patch('/api/auth/settings')
 			.set('Authorization', 'Bearer access-token-abc')
@@ -623,8 +603,6 @@ describe('PATCH /api/auth/settings', () => {
 		[{ avatar: { shape: 'Cube' } }, 'avatar incompleto'],
 		[{ theme: 'cyan', motion: 'reduced' }, 'campo desconocido'],
 	])('400 ante body inválido: %s', async (body) => {
-		const profiles = withRow(null);
-
 		const res = await client
 			.patch('/api/auth/settings')
 			.set('Authorization', 'Bearer access-token-abc')
@@ -632,18 +610,18 @@ describe('PATCH /api/auth/settings', () => {
 
 		expect(res.status).toBe(400);
 		expect(apiError(res).code).toBe('BAD_REQUEST');
-		expect(profiles.from).not.toHaveBeenCalled();
+		const rows = await testDb.sql`select 1 from profiles`;
+		expect(rows).toHaveLength(0);
 	});
 
 	it('401 sin cabecera Authorization y sin llamar al proveedor', async () => {
-		const profiles = withRow(null);
-
 		const res = await client
 			.patch('/api/auth/settings')
 			.send({ theme: 'cyan' });
 
 		expect(res.status).toBe(401);
-		expect(profiles.from).not.toHaveBeenCalled();
+		const rows = await testDb.sql`select 1 from profiles`;
+		expect(rows).toHaveLength(0);
 	});
 
 	it('401 si el proveedor rechaza el token', async () => {
@@ -651,7 +629,6 @@ describe('PATCH /api/auth/settings', () => {
 			data: { user: null },
 			error: { message: 'invalid' },
 		});
-		const profiles = withRow(null);
 
 		const res = await client
 			.patch('/api/auth/settings')
@@ -660,7 +637,8 @@ describe('PATCH /api/auth/settings', () => {
 
 		expect(res.status).toBe(401);
 		expect(apiError(res).message).toBe('Invalid or expired token');
-		expect(profiles.from).not.toHaveBeenCalled();
+		const rows = await testDb.sql`select 1 from profiles`;
+		expect(rows).toHaveLength(0);
 	});
 });
 

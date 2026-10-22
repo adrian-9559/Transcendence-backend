@@ -3,6 +3,7 @@ import { validateEnv } from './env.validation';
 const valid = {
 	SUPABASE_URL: 'https://test.supabase.co',
 	SUPABASE_ANON_KEY: 'test-key',
+	SUPABASE_DB_URL: 'postgresql://postgres:pass@host:6543/postgres',
 	PORT: '3000',
 };
 
@@ -26,10 +27,15 @@ describe('validateEnv', () => {
 		expect(() => validateEnv(rest)).toThrow(/SUPABASE_ANON_KEY/);
 	});
 
-	it('defaults DB_SYNC to false and SUPABASE_DB_URL to undefined', () => {
+	it('defaults DB_SYNC to false', () => {
 		const env = validateEnv({ ...valid });
 		expect(env.DB_SYNC).toBe(false);
-		expect(env.SUPABASE_DB_URL).toBeUndefined();
+	});
+
+	it('requires SUPABASE_DB_URL: sin ella no hay base de datos', () => {
+		const rest: Record<string, string | undefined> = { ...valid };
+		delete rest.SUPABASE_DB_URL;
+		expect(() => validateEnv(rest)).toThrow(/SUPABASE_DB_URL/);
 	});
 
 	it('defaults SUPABASE_SERVICE_ROLE_KEY to undefined', () => {

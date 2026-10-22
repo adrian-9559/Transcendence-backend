@@ -9,7 +9,8 @@ linkeada; si un build falla, sigue corriendo la versión anterior.
 Opción A (recomendada): linkear el repo en el dashboard — Render
 detecta `render.yaml` y crea el servicio `transcendence-backend` con
 la configuración ya puesta. Solo pide los valores de `SUPABASE_URL`,
-`SUPABASE_ANON_KEY` y `CORS_ORIGIN`.
+`SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL` y
+`CORS_ORIGIN`.
 
 Opción B (manual): Dashboard → New → Web Service → repo
 `Transcendence-backend`, rama `main`, con estos valores:
@@ -39,6 +40,7 @@ Detalle de cada variable en [USO.md](USO.md) §5 y política de keys en
 | `SUPABASE_URL`              | URL del proyecto Supabase                                                |
 | `SUPABASE_ANON_KEY`         | Anon key del Dashboard                                                   |
 | `SUPABASE_SERVICE_ROLE_KEY` | Service role del Dashboard (obligatoria: sin ella responden 500 el borrado de cuenta, la búsqueda de usuarios y todo lo que enriquezca perfiles —amigos, conversaciones) |
+| `SUPABASE_DB_URL`           | **Obligatoria**: Connection string del **pooler en modo Transaction (6543)**. La usa Drizzle para leer y escribir datos. Sin ella el backend no arranca |
 | `CORS_ORIGIN`               | Dominio del frontend en prod                                             |
 
 **No poner:**
@@ -47,9 +49,15 @@ Detalle de cada variable en [USO.md](USO.md) §5 y política de keys en
 | ----------------- | ---------------------------------------------------------------------------------- |
 | `PORT`            | Lo inyecta Render solo; la app ya lo lee                                           |
 | `NODE_ENV`        | No lo necesitamos; el build usa devDeps y el runtime no                            |
-| `SUPABASE_DB_URL` | `syncSchema()` hace fail-fast: un parpadeo del pooler dejaría la app en crash-loop |
-| `DB_SYNC`         | Sin efecto sin `SUPABASE_DB_URL`; el schema se sincroniza desde local o CI         |
+| `DB_SYNC`         | En producción el DDL se aplica desde el pipeline; el arranque solo informa de si quedan migraciones pendientes |
 | `TEST_USER_*`     | Solo para el e2e local; el test se salta sin ellas                                 |
+
+> **Migraciones**: al arrancar, el backend comprueba si hay
+> migraciones pendientes y lo deja escrito en los logs. Para aplicarlas
+> en producción, `npm run db:migrate` desde un entorno con
+> `SUPABASE_DB_URL` (o pon `DB_SYNC=true` temporalmente). La migración
+> baseline es idempotente: aplicarla sobre una base ya existente no
+> rompe nada. Detalle en [ORM.md](ORM.md) §6.
 
 `/health` es solo liveness (200 siempre, sin dependencias; ver
 [API.md](API.md) §4). No usar `/health/ready` como health check:
@@ -67,7 +75,9 @@ curl -X POST $BASE/api/auth/login \
 ```
 
 En los logs debe aparecer `API listening on ...` y ningún
-`Invalid environment variables`.
+`Invalid environment variables`. Si aparece
+`N pending migration(s) (DB_SYNC=false)`, el esquema está desfasado:
+aplica las migraciones (ver §2).
 
 ## 4. Limitaciones del plan gratuito
 
