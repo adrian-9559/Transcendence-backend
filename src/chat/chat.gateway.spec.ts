@@ -147,6 +147,23 @@ describe('createConnectionRegistry', () => {
 		registry.remove('ghost', a);
 		expect(registry.count()).toBe(1);
 	});
+
+	it('lists online user ids without duplicates', () => {
+		const registry = createConnectionRegistry();
+		const a = {} as WebSocket;
+		const b = {} as WebSocket;
+
+		expect(registry.ids()).toEqual([]);
+
+		registry.add(ME, a);
+		registry.add(ME, b);
+		registry.add(THEM, a);
+		expect(registry.ids().sort()).toEqual([ME, THEM].sort());
+
+		registry.remove(ME, a);
+		registry.remove(ME, b);
+		expect(registry.ids()).toEqual([THEM]);
+	});
 });
 
 describe('heartbeatTick', () => {
@@ -705,5 +722,194 @@ describe('attachChatGateway', () => {
 
 		expect(await confirmation).toMatchObject({ type: 'sent' });
 		expect(deadPeer.send).not.toHaveBeenCalled();
+	});
+});
+
+describe('presence', () => {
+	let server: HttpServer;
+	let port: number;
+	let sockets: WebSocket[];
+	let closeGateway: () => void;
+
+	beforeEach(() => {
+		jest.clearAllMocks();
+		jest
+			.mocked(fetchAuthUser)
+			.mockImplementation((token: string) =>
+				Promise.resolve({ id: token === 'token-them' ? THEM : ME } as never),
+			);
+		sockets = [];
+	});
+
+	afterEach(async () => {
+		await shutdown(server, sockets, closeGateway);
+	});
+
+	async function boot(): Promise<void> {
+		({ server, port } = await listen());
+		const gateway = attachChatGateway(server, {
+			authTimeoutMs: 5000,
+			heartbeatMs: 60_000,
+		});
+		closeGateway = gateway.close;
+	}
+
+	function waitForFrame(
+		ws: WebSocket,
+		predicate: (frame: unknown) => boolean,
+		timeoutMs = 2000,
+	): Promise<unknown> {
+		return new Promise((resolve, reject) => {
+			const timer = setTimeout(() => {
+				ws.off('message', onMessage);
+				reject(new Error('timeout esperando frame'));
+			}, timeoutMs);
+			function onMessage(data: unknown): void {
+				let frame: unknown;
+				try {
+					const text = Buffer.isBuffer(data)
+						? data.toString('utf-8')
+						: Buffer.from(data as ArrayBuffer).toString('utf-8');
+					frame = JSON.parse(text);
+				} catch {
+					return;
+				}
+				if (predicate(frame)) {
+					clearTimeout(timer);
+					ws.off('message', onMessage);
+					resolve(frame);
+				}
+			}
+			ws.on('message', onMessage);
+		});
+	}
+
+	async function connectAndAuth(token: string): Promise<WebSocket> {
+		const ws = await connect(port);
+		sockets.push(ws);
+		const presence = waitForFrame(
+			ws,
+			(frame) =>
+				typeof frame === 'object' &&
+				frame !== null &&
+				(frame as { type?: string }).type === 'presence',
+		);
+		ws.send(JSON.stringify({ type: 'auth', token }));
+		await presence;
+		// La presencia propia en broadcast llega justo después; se deja
+		// pasar para no contaminar la siguiente espera.
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		return ws;
+	}
+
+	it('sends the online list right after auth, including self', async () => {
+		await boot();
+		const ws = await connect(port);
+		sockets.push(ws);
+		const presence = nextMessage(ws);
+
+		ws.send(JSON.stringify({ type: 'auth', token: 'token-abc' }));
+
+		expect(await presence).toEqual({
+			type: 'presence',
+			online: expect.arrayContaining([ME]),
+		});
+	});
+
+	it('notifies others when a pilot comes online', async () => {
+		await boot();
+		const first = await connectAndAuth('token-abc');
+		const changed = waitForFrame(
+			first,
+			(frame) =>
+				typeof frame === 'object' &&
+				frame !== null &&
+				(frame as { type?: string }).type === 'presence_changed',
+		);
+
+		const second = await connect(port);
+		sockets.push(second);
+		second.send(JSON.stringify({ type: 'auth', token: 'token-them' }));
+
+		expect(await changed).toEqual({
+			type: 'presence_changed',
+			userId: THEM,
+			online: true,
+		});
+	});
+
+	it('does not notify when the same pilot opens a second tab', async () => {
+		await boot();
+		const first = await connectAndAuth('token-abc');
+		const received: unknown[] = [];
+		const onMessage = (data: unknown): void => {
+			received.push(data);
+		};
+		first.on('message', onMessage);
+
+		await connectAndAuth('token-abc');
+
+		await new Promise((resolve) => setTimeout(resolve, 150));
+		first.off('message', onMessage);
+		expect(received).toHaveLength(0);
+	});
+
+	it('notifies when the last socket of a pilot closes', async () => {
+		await boot();
+		const first = await connectAndAuth('token-abc');
+		const second = await connectAndAuth('token-them');
+		const changed = waitForFrame(
+			first,
+			(frame) =>
+				typeof frame === 'object' &&
+				frame !== null &&
+				(frame as { type?: string }).type === 'presence_changed',
+		);
+
+		second.close();
+		await new Promise((resolve) => setTimeout(resolve, 50));
+
+		expect(await changed).toEqual({
+			type: 'presence_changed',
+			userId: THEM,
+			online: false,
+		});
+	});
+
+	it('stays silent when one of two tabs closes', async () => {
+		await boot();
+		const first = await connectAndAuth('token-abc');
+		const second = await connectAndAuth('token-abc');
+		const third = await connectAndAuth('token-them');
+		const received: unknown[] = [];
+		const onMessage = (data: unknown): void => {
+			received.push(data);
+		};
+		third.on('message', onMessage);
+
+		second.close();
+		await new Promise((resolve) => setTimeout(resolve, 150));
+
+		third.off('message', onMessage);
+		expect(received).toHaveLength(0);
+		expect(first.readyState).toBe(WebSocket.OPEN);
+	});
+
+	it('stays silent when a socket closes before auth', async () => {
+		await boot();
+		const first = await connectAndAuth('token-abc');
+		const received: unknown[] = [];
+		const onMessage = (data: unknown): void => {
+			received.push(data);
+		};
+		first.on('message', onMessage);
+
+		const ghost = await connect(port);
+		sockets.push(ghost);
+		ghost.close();
+		await new Promise((resolve) => setTimeout(resolve, 150));
+
+		first.off('message', onMessage);
+		expect(received).toHaveLength(0);
 	});
 });

@@ -49,6 +49,26 @@ export interface ChatMessageFrame {
 }
 
 /**
+ * Frame `presence`: la lista entera de quien tiene el chat abierto.
+ * Va al socket que acaba de autenticar, y es la única forma de que un
+ * cliente sepa algo a la vez de todos los demás.
+ */
+export interface ChatPresenceFrame {
+	type: 'presence';
+	online: string[];
+}
+
+/**
+ * Frame `presence_changed`: un piloto ha abierto el chat o lo ha
+ * cerrado. Va a todos los sockets abiertos.
+ */
+export interface ChatPresenceChangedFrame {
+	type: 'presence_changed';
+	userId: string;
+	online: boolean;
+}
+
+/**
  * Frame `group_deleted`: el grupo ya no existe (lo eliminó su
  * administrador, o se disolvió al salir él). Lo reciben los sockets de
  * sus miembros para cerrar la conversación en la UI.
