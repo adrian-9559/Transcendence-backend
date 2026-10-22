@@ -29,6 +29,8 @@ export {
 	type ChatMemberRemovedFrame,
 	type ChatMessage,
 	type ChatMessageFrame,
+	type ChatPresenceChangedFrame,
+	type ChatPresenceFrame,
 	type ChatSendFrame,
 	type ChatSentFrame,
 	type Conversation,
