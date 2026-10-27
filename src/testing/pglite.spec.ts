@@ -14,9 +14,12 @@ describe('pglite helper', () => {
 				where table_schema = 'public' order by table_name
 			`;
 			expect(tables.map((t) => t.table_name)).toEqual([
+				'achievement_progress',
+				'achievements',
 				'friendships',
 				'group_members',
 				'groups',
+				'matches',
 				'messages',
 				'profiles',
 			]);
@@ -25,8 +28,9 @@ describe('pglite helper', () => {
 				select policyname from pg_policies
 				where schemaname = 'public' order by policyname
 			`;
-			// Las mismas 13 políticas que tiene producción.
-			expect(policies.length).toBe(13);
+			// Las mismas 13 políticas que tiene producción, más las 6 de
+			// logros y partidas (catálogo + progreso propio + partidas).
+			expect(policies.length).toBe(19);
 		} finally {
 			await testDb.close();
 		}

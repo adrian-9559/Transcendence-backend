@@ -1,8 +1,12 @@
 import { relations, sql } from 'drizzle-orm';
 import {
+	boolean,
 	check,
 	foreignKey,
 	index,
+	integer,
+	jsonb,
+	numeric,
 	pgTable,
 	primaryKey,
 	text,
@@ -236,6 +240,101 @@ export const messages = pgTable(
 	],
 );
 
+/** Ámbito de un logro. Gemelo del CHECK `achievements_scope_check`. */
+export const ACHIEVEMENT_SCOPES = ['global', 'match'] as const;
+
+/** Modo de partida de un logro `match`. Gemelo del CHECK `achievements_mode_check`. */
+export const ACHIEVEMENT_MODES = ['landing', 'race'] as const;
+
+export const achievements = pgTable(
+	'achievements',
+	{
+		code: text('code').primaryKey(),
+		title: text('title').notNull(),
+		description: text('description').notNull(),
+		tiers: jsonb('tiers').notNull(),
+		unit: text('unit').notNull().default(''),
+		scope: text('scope').notNull(),
+		mode: text('mode'),
+		metric: text('metric').notNull(),
+		active: boolean('active').notNull().default(true),
+		createdAt: createdAt(),
+	},
+	(t) => [
+		check(
+			'achievements_scope_check',
+			sql`${t.scope} in (${sql.raw(literalList(ACHIEVEMENT_SCOPES))})`,
+		),
+		check(
+			'achievements_mode_check',
+			sql`${t.mode} is null or ${t.mode} in (${sql.raw(
+				literalList(ACHIEVEMENT_MODES),
+			)})`,
+		),
+		// Un logro global no filtra por modo: la mejor partida no existe.
+		check(
+			'achievements_global_mode_check',
+			sql`${t.scope} <> 'global' or ${t.mode} is null`,
+		),
+	],
+);
+
+export const achievementProgress = pgTable(
+	'achievement_progress',
+	{
+		userId: uuid('user_id').notNull(),
+		code: text('code').notNull(),
+		value: numeric('value').notNull().default('0'),
+		updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
+			.notNull()
+			.defaultNow(),
+	},
+	(t) => [
+		primaryKey({
+			name: 'achievement_progress_pkey',
+			columns: [t.userId, t.code],
+		}),
+		foreignKey({
+			name: 'achievement_progress_code_fkey',
+			columns: [t.code],
+			foreignColumns: [achievements.code],
+		}).onDelete('cascade'),
+		// La FK hacia `auth.users` vive en la migración SQL, como las
+		// demás: `auth` es del proveedor y Drizzle no debe gestionarlo.
+	],
+);
+
+/** Partidas registradas por `POST /api/matches`. Una fila por llamada. */
+export const MATCH_MODES = ['landing', 'race'] as const;
+
+export const matches = pgTable(
+	'matches',
+	{
+		id: uuid('id')
+			.primaryKey()
+			.default(sql`gen_random_uuid()`),
+		userId: uuid('user_id').notNull(),
+		mode: text('mode').notNull(),
+		score: numeric('score').notNull().default('0'),
+		maxSpeed: numeric('max_speed').notNull().default('0'),
+		avgSpeed: numeric('avg_speed').notNull().default('0'),
+		distance: numeric('distance').notNull().default('0'),
+		terrainTons: numeric('terrain_tons').notNull().default('0'),
+		asteroidsDestroyed: integer('asteroids_destroyed').notNull().default(0),
+		playerHits: integer('player_hits').notNull().default(0),
+		hitAllPlayers: boolean('hit_all_players').notNull().default(false),
+		timeMs: numeric('time_ms').notNull().default('0'),
+		createdAt: createdAt(),
+	},
+	(t) => [
+		check(
+			'matches_mode_check',
+			sql`${t.mode} in (${sql.raw(literalList(MATCH_MODES))})`,
+		),
+		// La FK hacia `auth.users` vive en la migración SQL (ver arriba).
+	],
+);
+
 /** Relaciones que el backend usa para traer datos relacionados. */
 export const groupsRelations = relations(groups, ({ many }) => ({
 	members: many(groupMembers),
@@ -261,6 +360,9 @@ export const schema = {
 	groups,
 	groupMembers,
 	messages,
+	achievements,
+	achievementProgress,
+	matches,
 };
 
 /** Tipos de fila que devuelve el driver, ya con los nombres del
@@ -270,3 +372,6 @@ export type FriendshipRow = typeof friendships.$inferSelect;
 export type GroupRow = typeof groups.$inferSelect;
 export type GroupMemberRow = typeof groupMembers.$inferSelect;
 export type MessageRow = typeof messages.$inferSelect;
+export type AchievementRow = typeof achievements.$inferSelect;
+export type AchievementProgressRow = typeof achievementProgress.$inferSelect;
+export type MatchRow = typeof matches.$inferSelect;

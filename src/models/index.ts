@@ -47,6 +47,21 @@ export {
 	type FriendshipStatus,
 	type RemoveFriendResponse,
 } from './friendship.model';
+export {
+	achievementModeSchema,
+	achievementScopeSchema,
+	matchModeSchema,
+	recordMatchSchema,
+	type AchievementMode,
+	type AchievementScope,
+	type AchievementWithProgress,
+	type AchievementsListResponse,
+	type MatchMode,
+	type RecordMatchRequest,
+	type RecordMatchResponse,
+	type RecordedMatch,
+	type UnlockedTier,
+} from './achievement.model';
 export { sessionSchema, type Session } from './session.model';
 export {
 	avatarEyesSchema,

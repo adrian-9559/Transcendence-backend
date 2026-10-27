@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
 	cpSync,
 	mkdirSync,
+	readdirSync,
 	readFileSync,
 	rmSync,
 	writeFileSync,
@@ -14,8 +15,8 @@ import { migrateSchema, migrationsFolder } from './migrate';
 const OLD_ENV = process.env;
 
 /**
- * Carpeta de migraciones de mentira con una migración nueva (la
- * baseline ya aplicada + una extra). Sirve para probar el caso "hay
+ * Carpeta de migraciones de mentira con una migración nueva (las reales
+ * ya aplicadas + una extra). Sirve para probar el caso "hay
  * migraciones pendientes" sin tocar la carpeta real.
  */
 function fakeMigrationsFolder(): string {
@@ -23,7 +24,11 @@ function fakeMigrationsFolder(): string {
 	const fake = `${real}-fake`;
 	rmSync(fake, { recursive: true, force: true });
 	mkdirSync(`${fake}/meta`, { recursive: true });
-	cpSync(`${real}/0000_baseline.sql`, `${fake}/0000_baseline.sql`);
+	// Todas las migraciones reales: el journal las referencia y el
+	// migrador exige el fichero de cada entrada.
+	for (const entry of readdirSync(real)) {
+		if (entry.endsWith('.sql')) cpSync(`${real}/${entry}`, `${fake}/${entry}`);
+	}
 
 	const journal = JSON.parse(
 		readFileSync(`${real}/meta/_journal.json`, 'utf-8'),
@@ -32,15 +37,16 @@ function fakeMigrationsFolder(): string {
 		dialect: string;
 		entries: { idx: number; version: string; when: number; tag: string }[];
 	};
+	const nextIdx = journal.entries.length;
 	journal.entries.push({
-		idx: 1,
+		idx: nextIdx,
 		version: '7',
 		when: Date.now(),
-		tag: '0001_probe',
+		tag: `000${nextIdx}_probe`,
 	});
 	writeFileSync(`${fake}/meta/_journal.json`, JSON.stringify(journal, null, 2));
 	writeFileSync(
-		`${fake}/0001_probe.sql`,
+		`${fake}/000${nextIdx}_probe.sql`,
 		'create table if not exists _probe (id int);',
 	);
 	return fake;
