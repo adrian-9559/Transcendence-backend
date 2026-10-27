@@ -1,8 +1,10 @@
 import { Router } from 'express';
+import { achievementsRouter } from './achievements/achievements.routes';
 import { authRouter } from './auth/auth.routes';
 import { chatRouter } from './chat/chat.routes';
 import { friendsRouter } from './friends/friends.routes';
 import { groupsRouter } from './groups/groups.routes';
+import { matchesRouter } from './matches/matches.routes';
 import { usersRouter } from './users/users.routes';
 
 /**
@@ -17,3 +19,5 @@ apiRouter.use('/friends', friendsRouter);
 apiRouter.use('/chat', chatRouter);
 apiRouter.use('/users', usersRouter);
 apiRouter.use('/groups', groupsRouter);
+apiRouter.use('/achievements', achievementsRouter);
+apiRouter.use('/matches', matchesRouter);
