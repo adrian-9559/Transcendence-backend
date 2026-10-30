@@ -164,6 +164,28 @@ describe('POST /api/matches', () => {
 		expect(await progressOf('ACH-002')).toBe(468);
 	});
 
+	it('sube el nivel por umbrales de totalScore y nunca lo baja', async () => {
+		wireMe();
+		await client.post('/api/matches').set(AUTH).send({
+			mode: 'race',
+			score: 120000,
+			timeMs: 60000,
+		});
+
+		const raised = await client.get('/api/auth/me').set(AUTH);
+		expect(raised.status).toBe(200);
+		expect(data<{ level: number }>(raised).level).toBe(2);
+
+		await client.post('/api/matches').set(AUTH).send({
+			mode: 'race',
+			score: 100,
+			timeMs: 1000,
+		});
+
+		const kept = await client.get('/api/auth/me').set(AUTH);
+		expect(data<{ level: number }>(kept).level).toBe(2);
+	});
+
 	it('201 con unlocked vacío cuando no hay nada nuevo', async () => {
 		wireMe();
 		await client.post('/api/matches').set(AUTH).send({

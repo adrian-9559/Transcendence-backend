@@ -19,7 +19,9 @@ const validUser = {
 	email: 'ada@example.com',
 	name: 'Ada Lovelace',
 	theme: 'violet',
-	avatar: { shape: 'Hex flat', eyes: 'Stars' },
+	avatar: { shape: 'Hex flat', eyes: 'Stars', color: 'mono' },
+	level: 1,
+	avatarUrl: null,
 	createdAt: '2024-01-01T00:00:00.000Z',
 	lastSignInAt: '2024-06-01T10:00:00.000Z',
 };
@@ -83,14 +85,17 @@ describe('userSchema', () => {
 		expect(
 			userSchema.safeParse({
 				...validUser,
-				avatar: { shape: 'Hex Flat', eyes: 'Stars' },
+				avatar: { shape: 'Hex Flat', eyes: 'Stars', color: 'mono' },
 			}).success,
 		).toBe(false);
 	});
 
 	it('rejects a partial avatar', () => {
 		expect(
-			userSchema.safeParse({ ...validUser, avatar: { shape: 'Cube' } }).success,
+			userSchema.safeParse({
+				...validUser,
+				avatar: { shape: 'Cube', eyes: 'Slant' },
+			}).success,
 		).toBe(false);
 	});
 });
@@ -147,19 +152,21 @@ describe('updateSettingsSchema', () => {
 
 	it('accepts a complete avatar alone', () => {
 		expect(
-			updateSettingsSchema.parse({ avatar: { shape: 'Cube', eyes: 'Slant' } }),
-		).toEqual({ avatar: { shape: 'Cube', eyes: 'Slant' } });
+			updateSettingsSchema.parse({
+				avatar: { shape: 'Cube', eyes: 'Slant', color: 'violet' },
+			}),
+		).toEqual({ avatar: { shape: 'Cube', eyes: 'Slant', color: 'violet' } });
 	});
 
 	it('accepts both at once', () => {
 		expect(
 			updateSettingsSchema.parse({
 				theme: 'lime',
-				avatar: { shape: 'Egg', eyes: 'Diamonds' },
+				avatar: { shape: 'Egg', eyes: 'Diamonds', color: 'acid' },
 			}),
 		).toEqual({
 			theme: 'lime',
-			avatar: { shape: 'Egg', eyes: 'Diamonds' },
+			avatar: { shape: 'Egg', eyes: 'Diamonds', color: 'acid' },
 		});
 	});
 

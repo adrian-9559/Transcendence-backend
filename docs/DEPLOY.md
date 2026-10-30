@@ -59,6 +59,11 @@ Detalle de cada variable en [USO.md](USO.md) §5 y política de keys en
 > baseline es idempotente: aplicarla sobre una base ya existente no
 > rompe nada. Detalle en [ORM.md](ORM.md) §6.
 
+> **Fotos de perfil**: el bucket `avatars` y sus policies no los
+> gestiona Drizzle: se aplican una vez con el SQL de
+> `supabase/storage-avatars.sql` (Dashboard → SQL editor). Sin este
+> paso, `POST /api/auth/avatar` responde 500 en producción.
+
 `/health` es solo liveness (200 siempre, sin dependencias; ver
 [API.md](API.md) §4). No usar `/health/ready` como health check:
 devuelve 503 si Supabase no contesta y el orquestador reiniciaría

@@ -1,14 +1,21 @@
 import { ApiError } from '../common/http/api-error';
 import { logger } from '../common/logger';
-import { fetchAuthUser, toPublicUser } from '../auth/auth.service';
+import {
+	fetchAuthUser,
+	toPublicPilot,
+	toPublicUser,
+} from '../auth/auth.service';
 import { getSupabaseAdminClient } from '../supabase/supabase.client';
 import { withAdminDb } from '../database/client';
-import { findSettingsMany } from '../profiles/profiles.repository';
+import {
+	emptyProfileView,
+	findProfilesMany,
+} from '../profiles/profiles.repository';
 import type {
+	PublicUser,
 	User,
 	UserSearchQuery,
 	UserSearchResponse,
-	UserSettings,
 } from '../models';
 
 /**
@@ -49,20 +56,37 @@ export async function searchUsers(
 	});
 
 	const page = matches.slice(0, query.limit);
-	const settingsById = await withAdminDb((db) =>
-		findSettingsMany(
+	const viewsById = await withAdminDb((db) =>
+		findProfilesMany(
 			db,
 			page.map((user) => user.id),
 		),
 	);
 	const users: User[] = page.map((user) => {
-		const settings: UserSettings = settingsById.get(user.id) ?? {
-			theme: null,
-			avatar: null,
-		};
-		return toPublicUser(user, settings);
+		return toPublicUser(user, viewsById.get(user.id) ?? emptyProfileView());
 	});
 	return { users };
+}
+
+/**
+ * `GET /api/users/:id` — perfil público de un piloto: identidad de Auth
+ * sin correo ni fechas de sesión, más el perfil de `profiles` (nombre,
+ * theme, avatar con su color, nivel y foto). Sin fila en `profiles`
+ * se devuelven los valores por defecto. El piloto inexistente es 404.
+ */
+export async function getPublicPilot(
+	accessToken: string,
+	userId: string,
+): Promise<PublicUser> {
+	await fetchAuthUser(accessToken);
+	const admin = getSupabaseAdminClient();
+	const { data, error } = await admin.auth.admin.getUserById(userId);
+	if (error || !data.user) {
+		logger.warn(`Public profile target not found: ${userId}`);
+		throw ApiError.notFound('User not found');
+	}
+	const viewsById = await withAdminDb((db) => findProfilesMany(db, [userId]));
+	return toPublicPilot(data.user, viewsById.get(userId) ?? emptyProfileView());
 }
 
 function metadataName(user: { user_metadata: unknown }): string {

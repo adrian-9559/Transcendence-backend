@@ -129,3 +129,41 @@ export interface DeleteAccountResponse {
 	deleted: true;
 	userId: string;
 }
+
+/**
+ * Body de `PATCH /api/auth/profile`. Todo opcional pero al menos un
+ * campo: nombre visible (1–50) y/o correo (se normaliza a minúsculas).
+ * El backend valida, comprueba duplicados y delega el cambio de email
+ * en el proveedor, con su política de confirmación.
+ */
+export const updateProfileSchema = z
+	.object({
+		name: z
+			.string({ error: 'Name must be a string' })
+			.trim()
+			.min(1, 'Name must not be empty')
+			.max(50, 'Name is too long (max 50 characters)')
+			.optional(),
+		email: z
+			.string({ error: 'Email must be a string' })
+			.trim()
+			.toLowerCase()
+			.pipe(z.email({ error: 'Email is not a valid email address' }))
+			.optional(),
+	})
+	.strict()
+	.refine((v) => v.name !== undefined || v.email !== undefined, {
+		message: 'At least one field must be provided',
+	});
+
+export type UpdateProfileRequest = z.infer<typeof updateProfileSchema>;
+
+/**
+ * Respuesta 200 de `PATCH /api/auth/profile`: el usuario final y si el
+ * correo nuevo quedó pendiente de confirmación (el proveedor no lo
+ * aplica hasta que se confirma: el `user` trae entonces el anterior).
+ */
+export interface UpdateProfileResponse {
+	user: import('./user.model').User;
+	emailConfirmationRequired: boolean;
+}

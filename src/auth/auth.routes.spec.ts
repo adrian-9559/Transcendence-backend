@@ -62,6 +62,8 @@ const EXPECTED_USER = {
 	name: null,
 	theme: null,
 	avatar: null,
+	level: 1,
+	avatarUrl: null,
 	createdAt: '2024-01-01T00:00:00.000Z',
 	lastSignInAt: '2024-06-01T10:00:00.000Z',
 };
@@ -240,6 +242,30 @@ describe('POST /api/auth/register', () => {
 			password: 'Secreto-Seguro1',
 			options: { data: { name: 'Ada Lovelace' } },
 		});
+	});
+
+	it('201 y deja la fila de perfil creada con nivel 1', async () => {
+		signUp.mockResolvedValue({
+			data: {
+				user: {
+					...supabaseUserFixture,
+					user_metadata: { name: 'Ada Lovelace' },
+				},
+				session: supabaseSessionFixture,
+			},
+			error: null,
+		});
+
+		const res = await client
+			.post('/api/auth/register')
+			.send(VALID_REGISTER_BODY);
+
+		expect(res.status).toBe(201);
+		const rows = await testDb.sql<{ name: string; level: number }[]>`
+			select name, level from profiles
+			where user_id = ${supabaseUserFixture.id}
+		`;
+		expect(rows).toEqual([{ name: 'Ada Lovelace', level: 1 }]);
 	});
 
 	it('201 sin sesión cuando hay que confirmar el email', async () => {
@@ -524,7 +550,7 @@ describe('GET /api/auth/settings', () => {
 		expect(res.status).toBe(200);
 		expect(data(res)).toEqual({
 			theme: 'lime',
-			avatar: { shape: 'Star', eyes: 'Rings' },
+			avatar: { shape: 'Star', eyes: 'Rings', color: 'mono' },
 		});
 	});
 
@@ -588,18 +614,48 @@ describe('PATCH /api/auth/settings', () => {
 		const res = await client
 			.patch('/api/auth/settings')
 			.set('Authorization', 'Bearer access-token-abc')
-			.send({ avatar: { shape: 'Pill', eyes: 'Dots' } });
+			.send({ avatar: { shape: 'Pill', eyes: 'Dots', color: 'violet' } });
 
 		expect(res.status).toBe(200);
 		expect(data(res)).toMatchObject({
-			avatar: { shape: 'Pill', eyes: 'Dots' },
+			avatar: { shape: 'Pill', eyes: 'Dots', color: 'violet' },
 		});
+	});
+
+	it('cambia el color sin tocar el tema ni la forma', async () => {
+		await testDb.sql`insert into profiles
+			(user_id, theme, avatar_shape, avatar_eyes, avatar_color)
+			values (${supabaseUserFixture.id}, 'amber', 'Cube', 'Rings', 'lime')`;
+
+		const res = await client
+			.patch('/api/auth/settings')
+			.set('Authorization', 'Bearer access-token-abc')
+			.send({ avatar: { shape: 'Cube', eyes: 'Rings', color: 'violet' } });
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toEqual({
+			theme: 'amber',
+			avatar: { shape: 'Cube', eyes: 'Rings', color: 'violet' },
+		});
+	});
+
+	it('rechaza level del cliente: solo lo sube el servidor', async () => {
+		const res = await client
+			.patch('/api/auth/settings')
+			.set('Authorization', 'Bearer access-token-abc')
+			.send({ level: 99 });
+
+		expect(res.status).toBe(400);
 	});
 
 	it.each([
 		[{}, 'body vacío'],
 		[{ theme: 'infrared' }, 'tema desconocido'],
 		[{ avatar: { shape: 'Octagon', eyes: 'Dots' } }, 'forma desconocida'],
+		[
+			{ avatar: { shape: 'Cube', eyes: 'Dots', color: 'infrared' } },
+			'color desconocido',
+		],
 		[{ avatar: { shape: 'Cube' } }, 'avatar incompleto'],
 		[{ theme: 'cyan', motion: 'reduced' }, 'campo desconocido'],
 	])('400 ante body inválido: %s', async (body) => {
@@ -639,6 +695,171 @@ describe('PATCH /api/auth/settings', () => {
 		expect(apiError(res).message).toBe('Invalid or expired token');
 		const rows = await testDb.sql`select 1 from profiles`;
 		expect(rows).toHaveLength(0);
+	});
+});
+
+describe('PATCH /api/auth/profile', () => {
+	const updateUserById = jest.fn();
+	const getUserById = jest.fn();
+	const listUsers = jest.fn();
+
+	function wireProfile() {
+		let current = { ...supabaseUserFixture };
+		getUser.mockResolvedValue({ data: { user: current }, error: null });
+		updateUserById.mockImplementation((id: string, attrs: never) => {
+			current = { ...current, ...(attrs as object) };
+			return Promise.resolve({
+				data: { user: { ...current }, error: null },
+				error: null,
+			});
+		});
+		getUserById.mockImplementation((id: string) =>
+			Promise.resolve({ data: { user: { ...current, id } }, error: null }),
+		);
+		listUsers.mockResolvedValue({ data: { users: [] }, error: null });
+		jest.mocked(getSupabaseClient).mockReturnValue({
+			auth: { getUser },
+		} as never);
+		jest.mocked(getSupabaseAdminClient).mockReturnValue({
+			auth: { admin: { updateUserById, getUserById, listUsers } },
+		} as never);
+	}
+
+	beforeEach(async () => {
+		getUser.mockReset();
+		updateUserById.mockReset();
+		getUserById.mockReset();
+		listUsers.mockReset();
+		await withEmptyProfile();
+	});
+
+	it('401 sin cabecera Authorization', async () => {
+		const res = await client.patch('/api/auth/profile').send({ name: 'Nuevo' });
+
+		expect(res.status).toBe(401);
+		expect(updateUserById).not.toHaveBeenCalled();
+	});
+
+	it('200 y cambia el nombre en Auth y en profiles', async () => {
+		wireProfile();
+
+		const res = await client
+			.patch('/api/auth/profile')
+			.set('Authorization', 'Bearer access-token-abc')
+			.send({ name: 'Nuevo Nombre' });
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toMatchObject({
+			user: { name: 'Nuevo Nombre', email: 'ada@example.com' },
+			emailConfirmationRequired: false,
+		});
+		expect(updateUserById).toHaveBeenCalledWith(
+			supabaseUserFixture.id,
+			expect.objectContaining({ user_metadata: { name: 'Nuevo Nombre' } }),
+		);
+		const rows = await testDb.sql<{ name: string }[]>`
+			select name from profiles where user_id = ${supabaseUserFixture.id}
+		`;
+		expect(rows).toEqual([{ name: 'Nuevo Nombre' }]);
+	});
+
+	it('200 y cambia el email aplicado de inmediato', async () => {
+		wireProfile();
+
+		const res = await client
+			.patch('/api/auth/profile')
+			.set('Authorization', 'Bearer access-token-abc')
+			.send({ email: 'Nuevo@Example.com' });
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toMatchObject({
+			user: { email: 'nuevo@example.com' },
+			emailConfirmationRequired: false,
+		});
+		// Solo email: la fila de profiles no se toca.
+		const rows = await testDb.sql`select 1 from profiles`;
+		expect(rows).toHaveLength(0);
+	});
+
+	it('200 con confirmación pendiente si el proveedor conserva el anterior', async () => {
+		wireProfile();
+		updateUserById.mockImplementation(() =>
+			Promise.resolve({
+				data: { user: { ...supabaseUserFixture }, error: null },
+				error: null,
+			}),
+		);
+
+		const res = await client
+			.patch('/api/auth/profile')
+			.set('Authorization', 'Bearer access-token-abc')
+			.send({ email: 'nuevo@example.com' });
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toMatchObject({
+			user: { email: 'ada@example.com' },
+			emailConfirmationRequired: true,
+		});
+	});
+
+	it.each([
+		[{}, 'body vacío'],
+		[{ name: '' }, 'nombre vacío'],
+		[{ name: '   ' }, 'nombre en blanco'],
+		[{ name: 'x'.repeat(51) }, 'nombre de 51'],
+		[{ email: 'no-es-email' }, 'email inválido'],
+		[{ name: 'Ada', nickname: 'x' }, 'campo desconocido'],
+	])('400 ante body inválido: %s', async (body) => {
+		wireProfile();
+
+		const res = await client
+			.patch('/api/auth/profile')
+			.set('Authorization', 'Bearer access-token-abc')
+			.send(body);
+
+		expect(res.status).toBe(400);
+		expect(apiError(res).code).toBe('BAD_REQUEST');
+		expect(updateUserById).not.toHaveBeenCalled();
+	});
+
+	it('409 si el correo es de otra cuenta', async () => {
+		wireProfile();
+		listUsers.mockResolvedValue({
+			data: {
+				users: [
+					{
+						...supabaseUserFixture,
+						id: '22222222-2222-4222-8222-222222222222',
+						email: 'ajeno@example.com',
+					},
+				],
+			},
+			error: null,
+		});
+
+		const res = await client
+			.patch('/api/auth/profile')
+			.set('Authorization', 'Bearer access-token-abc')
+			.send({ email: 'ajeno@example.com' });
+
+		expect(res.status).toBe(409);
+		expect(updateUserById).not.toHaveBeenCalled();
+	});
+
+	it('503 si el proveedor no contesta al comprobar el correo', async () => {
+		wireProfile();
+		listUsers.mockResolvedValue({
+			data: { users: [] },
+			error: { message: 'down' },
+		});
+
+		const res = await client
+			.patch('/api/auth/profile')
+			.set('Authorization', 'Bearer access-token-abc')
+			.send({ email: 'nuevo@example.com' });
+
+		expect(res.status).toBe(503);
+		expect(updateUserById).not.toHaveBeenCalled();
 	});
 });
 

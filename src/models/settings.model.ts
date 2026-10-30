@@ -55,6 +55,9 @@ export const avatarEyesSchema = z.enum([
 export const avatarSchema = z.object({
 	shape: avatarShapeSchema,
 	eyes: avatarEyesSchema,
+	// Color solo del avatar: no toca `theme` (la interfaz completa).
+	// Reutiliza la paleta sin ser un tema.
+	color: themeSchema,
 });
 
 export type Avatar = z.infer<typeof avatarSchema>;
@@ -71,8 +74,10 @@ export interface UserSettings {
 
 /**
  * Body de `PATCH /api/auth/settings`. Todo opcional pero al menos un
- * campo: el avatar, si viene, debe venir completo (`shape` + `eyes`),
- * porque Supabase sustituye el objeto anidado en vez de fusionarlo.
+ * campo: el avatar, si viene, debe venir completo (`shape` + `eyes` +
+ * `color`), porque Supabase sustituye el objeto anidado en vez de
+ * fusionarlo. `level` no se acepta del cliente: solo lo sube el
+ * servidor (el `strict()` lo rechaza con 400).
  */
 export const updateSettingsSchema = z
 	.object({

@@ -25,6 +25,7 @@ import {
 	updateSettings,
 } from './auth.service';
 import { loginErrorCodes } from '../models';
+import { emptyProfileView } from '../profiles/profiles.repository';
 
 jest.mock('../supabase/supabase.client', () => ({
 	getSupabaseClient: jest.fn(),
@@ -110,6 +111,8 @@ describe('auth.service', () => {
 					name: null,
 					theme: null,
 					avatar: null,
+					level: 1,
+					avatarUrl: null,
 					createdAt: '2024-01-01T00:00:00.000Z',
 					lastSignInAt: '2024-06-01T10:00:00.000Z',
 				},
@@ -137,7 +140,7 @@ describe('auth.service', () => {
 
 			expect(result.user).toMatchObject({
 				theme: 'violet',
-				avatar: { shape: 'Hex flat', eyes: 'Stars' },
+				avatar: { shape: 'Hex flat', eyes: 'Stars', color: 'mono' },
 			});
 		});
 
@@ -374,13 +377,15 @@ describe('auth.service', () => {
 					email: 'ada@example.com',
 					name: 'Ada',
 					theme: 'acid',
-					avatar: { shape: 'Ghost', eyes: 'Sparkles' },
+					avatar: { shape: 'Ghost', eyes: 'Sparkles', color: 'violet' },
+					level: 3,
+					avatarUrl: null,
 					createdAt: '2024-01-01T00:00:00.000Z',
 					lastSignInAt: null,
 				}),
 			).toEqual({
 				theme: 'acid',
-				avatar: { shape: 'Ghost', eyes: 'Sparkles' },
+				avatar: { shape: 'Ghost', eyes: 'Sparkles', color: 'violet' },
 			});
 		});
 	});
@@ -409,7 +414,7 @@ describe('auth.service', () => {
 			]);
 			expect(result).toEqual({
 				theme: 'magenta',
-				avatar: { shape: 'Hex flat', eyes: 'Stars' },
+				avatar: { shape: 'Hex flat', eyes: 'Stars', color: 'mono' },
 			});
 		});
 
@@ -462,16 +467,18 @@ describe('auth.service', () => {
 
 	describe('toPublicUser', () => {
 		it('never leaks supabase auth metadata', () => {
-			const user = toPublicUser(supabaseUserFixture, {
-				theme: null,
-				avatar: null,
-			}) as Record<string, unknown>;
+			const user = toPublicUser(
+				supabaseUserFixture,
+				emptyProfileView(),
+			) as Record<string, unknown>;
 			expect(Object.keys(user).sort()).toEqual([
 				'avatar',
+				'avatarUrl',
 				'createdAt',
 				'email',
 				'id',
 				'lastSignInAt',
+				'level',
 				'name',
 				'theme',
 			]);
@@ -485,7 +492,7 @@ describe('auth.service', () => {
 					...supabaseUserFixture,
 					email: undefined,
 				},
-				{ theme: null, avatar: null },
+				emptyProfileView(),
 			);
 			expect(user.email).toBe('');
 		});
@@ -496,7 +503,7 @@ describe('auth.service', () => {
 					...supabaseUserFixture,
 					last_sign_in_at: undefined,
 				},
-				{ theme: null, avatar: null },
+				emptyProfileView(),
 			);
 			expect(user.lastSignInAt).toBeNull();
 		});
@@ -507,14 +514,14 @@ describe('auth.service', () => {
 					...supabaseUserFixture,
 					user_metadata: { name: 'Ada Lovelace' },
 				},
-				{ theme: null, avatar: null },
+				emptyProfileView(),
 			);
 			expect(user.name).toBe('Ada Lovelace');
 		});
 
 		it('maps a missing name to null', () => {
 			expect(
-				toPublicUser(supabaseUserFixture, { theme: null, avatar: null }).name,
+				toPublicUser(supabaseUserFixture, emptyProfileView()).name,
 			).toBeNull();
 		});
 
@@ -525,7 +532,7 @@ describe('auth.service', () => {
 						...supabaseUserFixture,
 						user_metadata: { name },
 					},
-					{ theme: null, avatar: null },
+					emptyProfileView(),
 				);
 				expect(user.name).toBeNull();
 			}
@@ -533,11 +540,16 @@ describe('auth.service', () => {
 
 		it('attaches the settings from the profiles table', () => {
 			const user = toPublicUser(supabaseUserFixture, {
+				...emptyProfileView(),
 				theme: 'violet',
-				avatar: { shape: 'Hex flat', eyes: 'Stars' },
+				avatar: { shape: 'Hex flat', eyes: 'Stars', color: 'mono' },
 			});
 			expect(user.theme).toBe('violet');
-			expect(user.avatar).toEqual({ shape: 'Hex flat', eyes: 'Stars' });
+			expect(user.avatar).toEqual({
+				shape: 'Hex flat',
+				eyes: 'Stars',
+				color: 'mono',
+			});
 		});
 
 		it('maps an absent user_metadata to a null name, never a 500', () => {
@@ -546,7 +558,7 @@ describe('auth.service', () => {
 					...supabaseUserFixture,
 					user_metadata: undefined,
 				},
-				{ theme: null, avatar: null },
+				emptyProfileView(),
 			);
 			expect(user.name).toBeNull();
 		});

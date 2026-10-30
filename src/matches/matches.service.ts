@@ -11,7 +11,31 @@ import {
 	upsertProgress,
 	type AchievementRow,
 } from '../achievements/achievements.repository';
+import { findProfile, setLevel } from '../profiles/profiles.repository';
 import { insertMatch } from './matches.repository';
+
+/**
+ * Umbrales de `totalScore` por nivel (posición 0 = nivel 1). Fuente
+ * única y ajustable sin migración: subir de nivel solo reordena la
+ * próxima respuesta de perfil. Se evalúan en `recordMatch`, que es el
+ * único que mueve `totalScore`.
+ */
+export const LEVEL_THRESHOLDS = [
+	0, 100_000, 300_000, 750_000, 1_500_000, 3_000_000,
+];
+
+/**
+ * Nivel para un `totalScore`: 1 + nº de umbrales (desde el segundo)
+ * cumplidos. Siempre >= 1.
+ */
+export function levelForTotalScore(totalScore: number): number {
+	let level = 1;
+	for (let i = 1; i < LEVEL_THRESHOLDS.length; i++) {
+		if (totalScore >= LEVEL_THRESHOLDS[i]) level = i + 1;
+		else break;
+	}
+	return level;
+}
 
 /**
  * `POST /api/matches` — registra la partida y actualiza el progreso.
@@ -76,7 +100,10 @@ function tierIndex(value: number, tiers: number[]): number {
 
 /**
  * Registra la partida, suma los globales, compara con los `tiers` de la
- * tabla y responde con lo desbloqueado **en esta llamada**.
+ * tabla y responde con lo desbloqueado **en esta llamada**. Además
+ * recalcula el nivel desde el `totalScore` nuevo y lo persiste si sube:
+ * es la única vía por la que el nivel cambia (el cliente nunca lo
+ * envía).
  */
 export async function recordMatch(
 	accessToken: string,
@@ -91,6 +118,7 @@ export async function recordMatch(
 		const recorded = await insertMatch(db, me.id, input);
 
 		const unlocked: UnlockedTier[] = [];
+		let totalScore: number | null = null;
 		for (const entry of catalog) {
 			const contribution = contributionFor(entry, input);
 			if (contribution === null) continue;
@@ -103,9 +131,15 @@ export async function recordMatch(
 			// guarda filas de ceros y `updated_at` no se toca en falso.
 			if (next === previous) continue;
 			await upsertProgress(db, me.id, entry.code, next);
+			if (entry.metric === 'totalScore') totalScore = next;
 			if (tierIndex(next, entry.tiers) > tierIndex(previous, entry.tiers)) {
 				unlocked.push({ code: entry.code, tier: tierIndex(next, entry.tiers) });
 			}
+		}
+		if (totalScore !== null) {
+			const level = levelForTotalScore(totalScore);
+			const view = await findProfile(db, me.id);
+			if (level > view.level) await setLevel(db, me.id, level);
 		}
 		unlocked.sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
 
