@@ -263,6 +263,35 @@ describe('loginRequestSchema', () => {
 			}).success,
 		).toBe(false);
 	});
+
+	it('accepts a username instead of an email', () => {
+		expect(
+			loginRequestSchema.parse({ username: 'Ada', password: 'x' }),
+		).toEqual({ username: 'Ada', password: 'x' });
+	});
+
+	it('rejects an empty username', () => {
+		expect(
+			loginRequestSchema.safeParse({ username: '   ', password: 'x' }).success,
+		).toBe(false);
+	});
+
+	it('rejects a username longer than 50 characters', () => {
+		expect(
+			loginRequestSchema.safeParse({ username: 'a'.repeat(51), password: 'x' })
+				.success,
+		).toBe(false);
+	});
+
+	it('rejects both identifier fields at once', () => {
+		expect(
+			loginRequestSchema.safeParse({
+				email: 'ada@example.com',
+				username: 'Ada',
+				password: 'x',
+			}).success,
+		).toBe(false);
+	});
 });
 
 describe('registerRequestSchema', () => {

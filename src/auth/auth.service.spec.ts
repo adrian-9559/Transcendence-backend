@@ -38,6 +38,7 @@ const signInWithPassword = jest.fn();
 const getUser = jest.fn();
 const signUp = jest.fn();
 const deleteUser = jest.fn();
+const listUsers = jest.fn();
 
 describe('auth.service', () => {
 	let testDb: TestDatabase;
@@ -76,12 +77,14 @@ describe('auth.service', () => {
 			auth: { signInWithPassword, getUser, signUp },
 		} as never);
 		jest.mocked(getSupabaseAdminClient).mockReturnValue({
-			auth: { admin: { deleteUser } },
+			auth: { admin: { deleteUser, listUsers } },
 		} as never);
 		signInWithPassword.mockReset();
 		getUser.mockReset();
 		signUp.mockReset();
 		deleteUser.mockReset();
+		listUsers.mockReset();
+		listUsers.mockResolvedValue({ data: { users: [] }, error: null });
 	});
 
 	describe('login', () => {
@@ -167,6 +170,68 @@ describe('auth.service', () => {
 				status: 500,
 			});
 		});
+
+		it('resolves a username to its email, case-insensitively', async () => {
+			listUsers.mockResolvedValue({
+				data: {
+					users: [
+						{
+							...supabaseUserFixture,
+							email: 'ada@example.com',
+							user_metadata: { name: 'Ada Lovelace' },
+						},
+					],
+				},
+				error: null,
+			});
+			signInWithPassword.mockResolvedValue({
+				data: { user: supabaseUserFixture, session: supabaseSessionFixture },
+				error: null,
+			});
+
+			const result = await login({ username: 'ADA LOVELACE', password: 'x' });
+
+			expect(signInWithPassword).toHaveBeenCalledWith({
+				email: 'ada@example.com',
+				password: 'x',
+			});
+			expect(result.session?.accessToken).toBe('access-token-abc');
+		});
+
+		it('throws 401 for an unknown username without calling sign-in', async () => {
+			await expect(
+				login({ username: 'nadie', password: 'x' }),
+			).rejects.toMatchObject({
+				status: 401,
+				code: 'INVALID_CREDENTIALS',
+			});
+			expect(signInWithPassword).not.toHaveBeenCalled();
+		});
+
+		it('throws 401 for an ambiguous username (legacy duplicates)', async () => {
+			listUsers.mockResolvedValue({
+				data: {
+					users: [
+						{
+							...supabaseUserFixture,
+							email: 'ada@example.com',
+							user_metadata: { name: 'Ada' },
+						},
+						{
+							...supabaseUserFixture,
+							id: '22222222-2222-4222-8222-222222222222',
+							email: 'otra@example.com',
+							user_metadata: { name: 'ada' },
+						},
+					],
+				},
+				error: null,
+			});
+			await expect(
+				login({ username: 'ada', password: 'x' }),
+			).rejects.toMatchObject({ status: 401 });
+			expect(signInWithPassword).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('register', () => {
@@ -228,6 +293,43 @@ describe('auth.service', () => {
 				error: null,
 			});
 			await expect(register(input)).rejects.toMatchObject({ status: 500 });
+		});
+
+		it('throws 409 when the name belongs to another account', async () => {
+			listUsers.mockResolvedValue({
+				data: {
+					users: [
+						{
+							...supabaseUserFixture,
+							id: '22222222-2222-4222-8222-222222222222',
+							user_metadata: { name: 'ada lovelace' },
+						},
+					],
+				},
+				error: null,
+			});
+			await expect(register(input)).rejects.toMatchObject({
+				status: 409,
+				code: 'CONFLICT',
+			});
+			expect(signUp).not.toHaveBeenCalled();
+		});
+
+		it('throws 409 when the name is in the profiles table', async () => {
+			await createAuthUser(testDb.sql, '22222222-2222-4222-8222-222222222222');
+			await testDb.sql`insert into profiles (user_id, name)
+				values ('22222222-2222-4222-8222-222222222222', 'Ada Lovelace')`;
+			await expect(register(input)).rejects.toMatchObject({ status: 409 });
+			expect(signUp).not.toHaveBeenCalled();
+		});
+
+		it('allows reusing the casing variant of no other name', async () => {
+			signUp.mockResolvedValue({
+				data: { user: namedUser, session: supabaseSessionFixture },
+				error: null,
+			});
+			const result = await register({ ...input, email: 'otra@example.com' });
+			expect(result.user.name).toBe('Ada Lovelace');
 		});
 	});
 

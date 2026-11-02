@@ -81,6 +81,7 @@ export {
 	logoutRequestSchema,
 	registerRequestSchema,
 	updateProfileSchema,
+	usernameSchema,
 	loginErrorCodes,
 	type DeleteAccountResponse,
 	type LoginErrorCode,

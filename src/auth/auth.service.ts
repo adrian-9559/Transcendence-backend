@@ -29,6 +29,7 @@ import {
 	emptyProfileView,
 	ensureProfileRow,
 	findProfile,
+	findProfileNameOwner,
 	saveProfileName,
 	saveSettings,
 	type ProfileView,
@@ -40,17 +41,21 @@ import {
 } from '../supabase/supabase.client';
 
 /**
- * `POST /api/auth/login` — autentica email + contraseña contra Supabase
- * Auth y devuelve la sesión (access + refresh token) junto al usuario.
+ * `POST /api/auth/login` — autentica email o nombre de usuario +
+ * contraseña contra Supabase Auth y devuelve la sesión (access +
+ * refresh token) junto al usuario.
  *
- * Regla de seguridad: nunca se filtra si el email existe. Todo fallo de
- * credenciales responde el mismo 401 genérico; el código real de Supabase
- * solo va al log del servidor.
+ * Regla de seguridad: nunca se filtra si el identificador existe. Todo
+ * fallo de credenciales responde el mismo 401 genérico; el código real
+ * de Supabase solo va al log del servidor.
  */
 export async function login(credentials: LoginRequest): Promise<LoginResponse> {
 	const supabase = getSupabaseClient();
+	const email =
+		credentials.email ??
+		(await resolveEmailForUsername(credentials.username ?? ''));
 	const { data, error } = await supabase.auth.signInWithPassword({
-		email: credentials.email,
+		email,
 		password: credentials.password,
 	});
 
@@ -76,12 +81,16 @@ export async function login(credentials: LoginRequest): Promise<LoginResponse> {
  *
  * A diferencia del login, aquí sí se dice si el email ya existe (409):
  * ocultarlo impediría al usuario saber que debe iniciar sesión en vez
- * de registrarse. Si el proyecto exige confirmar el email, Supabase no
- * devuelve sesión y se indica con `emailConfirmationRequired`.
+ * de registrarse. El nombre visible también es único (409 si lo tiene
+ * otro piloto, insensible a mayúsculas). Si el proyecto exige confirmar
+ * el email, Supabase no devuelve sesión y se indica con
+ * `emailConfirmationRequired`.
  */
 export async function register(
 	input: RegisterRequest,
 ): Promise<RegisterResponse> {
+	const admin = getSupabaseAdminClient();
+	await ensureNameAvailable(admin, null, input.name);
 	const supabase = getSupabaseClient();
 	const { data, error } = await supabase.auth.signUp({
 		email: input.email,
@@ -276,7 +285,8 @@ export async function updateSettings(
  * del portador del token.
  *
  * El nombre se escribe en `user_metadata` (fuente de identidad, vía
- * Admin API) y en la copia de lectura de `profiles`, en ese orden. El
+ * Admin API) y en la copia de lectura de `profiles`, en ese orden, tras
+ * comprobar que ningún otro piloto lo tiene (409 si está cogido). El
  * correo se cambia con la Admin API y se normaliza a minúsculas; si el
  * proyecto exige confirmar el cambio, el proveedor no lo aplica hasta
  * la confirmación y se responde `emailConfirmationRequired: true` (el
@@ -308,6 +318,7 @@ export async function updateProfile(
 	}
 
 	if (input.name !== undefined) {
+		await ensureNameAvailable(admin, me.id, input.name);
 		const { data, error } = await admin.auth.admin.updateUserById(me.id, {
 			user_metadata: { ...(me.user_metadata ?? {}), name: input.name },
 		});
@@ -352,6 +363,46 @@ async function ensureEmailAvailable(
 		if (taken) throw ApiError.conflict('This email is already registered');
 		if (users.length < perPage) return;
 		page += 1;
+	}
+}
+
+/**
+ * Comprueba que el nombre visible no lo tiene otro piloto, en los dos
+ * sitios donde vive: el `user_metadata` de Auth (fuente de identidad)
+ * y la columna `name` de `profiles` (copia de lectura, cubre filas
+ * escritas a mano o desincronizadas). Comparación insensible a
+ * mayúsculas para evitar suplantaciones por confusión ("Ada" bloquea
+ * "ada"). Falla cerrado: si el proveedor o la base no contestan, 503
+ * en vez de arriesgar un duplicado.
+ */
+async function ensureNameAvailable(
+	admin: ReturnType<typeof getSupabaseAdminClient>,
+	userId: string | null,
+	name: string,
+): Promise<void> {
+	const wanted = name.toLowerCase();
+	const perPage = 100;
+	let page = 1;
+	for (;;) {
+		const { data, error } = await admin.auth.admin.listUsers({ page, perPage });
+		if (error) {
+			logger.warn(`Profile name check failed: ${error.message}`);
+			throw ApiError.serviceUnavailable(
+				'The authentication service is unavailable',
+			);
+		}
+		const users = data.users ?? [];
+		const taken = users.some(
+			(user) =>
+				user.id !== userId && metadataName(user).toLowerCase() === wanted,
+		);
+		if (taken) throw ApiError.conflict('This name is already taken');
+		if (users.length < perPage) break;
+		page += 1;
+	}
+	const owner = await withAdminDb((db) => findProfileNameOwner(db, wanted));
+	if (owner !== null && owner !== userId) {
+		throw ApiError.conflict('This name is already taken');
 	}
 }
 
@@ -404,6 +455,47 @@ export async function getCurrentUser(accessToken: string): Promise<User> {
 	const user = await fetchAuthUser(accessToken);
 	const view = await withUserDb(user.id, (db) => findProfile(db, user.id));
 	return toPublicUser(user, view);
+}
+
+/**
+ * Resuelve un nombre de usuario a su email para el login. Comparación
+ * exacta insensible a mayúsculas sobre el `user_metadata` de Auth
+ * (fuente de identidad). Un nombre desconocido o ambiguo (duplicado
+ * heredado) responde igual que una contraseña mala: 401 genérico sin
+ * filtrar si existe. Si el proveedor no contesta, 503.
+ */
+async function resolveEmailForUsername(username: string): Promise<string> {
+	const wanted = username.toLowerCase();
+	const admin = getSupabaseAdminClient();
+	const perPage = 100;
+	let page = 1;
+	const hits: string[] = [];
+	for (;;) {
+		const { data, error } = await admin.auth.admin.listUsers({ page, perPage });
+		if (error) {
+			logger.warn(`Username login lookup failed: ${error.message}`);
+			throw ApiError.serviceUnavailable(
+				'The authentication service is unavailable',
+			);
+		}
+		const users = data.users ?? [];
+		for (const user of users) {
+			if (metadataName(user).toLowerCase() === wanted && user.email) {
+				hits.push(user.email);
+			}
+		}
+		if (users.length < perPage) break;
+		page += 1;
+	}
+	if (hits.length !== 1 || !hits[0])
+		throw mapLoginError({ code: 'invalid_credentials' });
+	return hits[0];
+}
+
+/** Nombre visible del `user_metadata` del proveedor ('' si no hay). */
+function metadataName(user: { user_metadata: unknown }): string {
+	const metadata = user.user_metadata as Record<string, unknown> | null;
+	return typeof metadata?.name === 'string' ? metadata.name : '';
 }
 
 /**

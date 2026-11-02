@@ -77,12 +77,18 @@ const EXPECTED_SESSION = {
 };
 
 describe('POST /api/auth/login', () => {
+	const listUsers = jest.fn();
 	beforeEach(async () => {
 		jest.mocked(getSupabaseClient).mockReturnValue({
 			auth: { signInWithPassword, getUser },
 		} as never);
+		jest.mocked(getSupabaseAdminClient).mockReturnValue({
+			auth: { admin: { listUsers } },
+		} as never);
 		signInWithPassword.mockReset();
 		getUser.mockReset();
+		listUsers.mockReset();
+		listUsers.mockResolvedValue({ data: { users: [] }, error: null });
 		await withEmptyProfile();
 	});
 
@@ -182,12 +188,58 @@ describe('POST /api/auth/login', () => {
 		expect(res.status).toBe(503);
 	});
 
+	it('200 con nombre de usuario y contraseña', async () => {
+		listUsers.mockResolvedValue({
+			data: {
+				users: [
+					{
+						...supabaseUserFixture,
+						email: 'ada@example.com',
+						user_metadata: { name: 'Ada Lovelace' },
+					},
+				],
+			},
+			error: null,
+		});
+		signInWithPassword.mockResolvedValue({
+			data: { user: supabaseUserFixture, session: supabaseSessionFixture },
+			error: null,
+		});
+
+		const res = await client
+			.post('/api/auth/login')
+			.send({ username: 'ada lovelace', password: 'secreto' });
+
+		expect(res.status).toBe(200);
+		expect(signInWithPassword).toHaveBeenCalledWith({
+			email: 'ada@example.com',
+			password: 'secreto',
+		});
+	});
+
+	it('401 con nombre desconocido, sin filtrar si existe', async () => {
+		const res = await client
+			.post('/api/auth/login')
+			.send({ username: 'nadie', password: 'x' });
+
+		expect(res.status).toBe(401);
+		expect(apiError(res)).toMatchObject({
+			code: 'INVALID_CREDENTIALS',
+			message: 'Invalid email or password',
+		});
+		expect(signInWithPassword).not.toHaveBeenCalled();
+	});
+
 	it.each([
 		[{ password: 'secreto' }, 'falta el email'],
 		[{ email: 'ada@example.com' }, 'falta la contraseña'],
 		[{ email: 'no-es-un-email', password: 'x' }, 'email malformado'],
 		[{ email: 'ada@example.com', password: '' }, 'contraseña vacía'],
 		[{ ...VALID_BODY, role: 'admin' }, 'campo desconocido'],
+		[
+			{ email: 'ada@example.com', username: 'ada', password: 'x' },
+			'email y nombre a la vez',
+		],
 	])('400 ante body inválido: %s', async (body) => {
 		const res = await client.post('/api/auth/login').send(body);
 
@@ -209,9 +261,16 @@ describe('POST /api/auth/login', () => {
 });
 
 describe('POST /api/auth/register', () => {
-	beforeEach(() => {
+	const listUsers = jest.fn();
+	beforeEach(async () => {
+		await withEmptyProfile();
+		listUsers.mockReset();
+		listUsers.mockResolvedValue({ data: { users: [] }, error: null });
 		jest.mocked(getSupabaseClient).mockReturnValue({
 			auth: { signInWithPassword, getUser, signUp },
+		} as never);
+		jest.mocked(getSupabaseAdminClient).mockReturnValue({
+			auth: { admin: { listUsers } },
 		} as never);
 		signUp.mockReset();
 	});
@@ -289,6 +348,54 @@ describe('POST /api/auth/register', () => {
 			session: null,
 			emailConfirmationRequired: true,
 		});
+	});
+
+	it('409 cuando el nombre lo tiene otro piloto', async () => {
+		listUsers.mockResolvedValue({
+			data: {
+				users: [
+					{
+						...supabaseUserFixture,
+						id: '22222222-2222-4222-8222-222222222222',
+						user_metadata: { name: 'Ada Lovelace' },
+					},
+				],
+			},
+			error: null,
+		});
+
+		const res = await client
+			.post('/api/auth/register')
+			.send(VALID_REGISTER_BODY);
+
+		expect(res.status).toBe(409);
+		expect(apiError(res)).toMatchObject({
+			code: 'CONFLICT',
+			message: 'This name is already taken',
+		});
+		expect(signUp).not.toHaveBeenCalled();
+	});
+
+	it('409 con el nombre en distinta caja (insensible a mayúsculas)', async () => {
+		listUsers.mockResolvedValue({
+			data: {
+				users: [
+					{
+						...supabaseUserFixture,
+						id: '22222222-2222-4222-8222-222222222222',
+						user_metadata: { name: 'ada lovelace' },
+					},
+				],
+			},
+			error: null,
+		});
+
+		const res = await client
+			.post('/api/auth/register')
+			.send(VALID_REGISTER_BODY);
+
+		expect(res.status).toBe(409);
+		expect(signUp).not.toHaveBeenCalled();
 	});
 
 	it('409 cuando el email ya está registrado', async () => {
@@ -820,6 +927,59 @@ describe('PATCH /api/auth/profile', () => {
 		expect(res.status).toBe(400);
 		expect(apiError(res).code).toBe('BAD_REQUEST');
 		expect(updateUserById).not.toHaveBeenCalled();
+	});
+
+	it('409 si el nombre lo tiene otro piloto', async () => {
+		wireProfile();
+		listUsers.mockResolvedValue({
+			data: {
+				users: [
+					{
+						...supabaseUserFixture,
+						id: '22222222-2222-4222-8222-222222222222',
+						user_metadata: { name: 'Nuevo Nombre' },
+					},
+				],
+			},
+			error: null,
+		});
+
+		const res = await client
+			.patch('/api/auth/profile')
+			.set('Authorization', 'Bearer access-token-abc')
+			.send({ name: 'nuevo nombre' });
+
+		expect(res.status).toBe(409);
+		expect(apiError(res)).toMatchObject({
+			code: 'CONFLICT',
+			message: 'This name is already taken',
+		});
+		expect(updateUserById).not.toHaveBeenCalled();
+		const rows = await testDb.sql`select 1 from profiles`;
+		expect(rows).toHaveLength(0);
+	});
+
+	it('200 al conservar el propio nombre', async () => {
+		wireProfile();
+		listUsers.mockResolvedValue({
+			data: {
+				users: [
+					{
+						...supabaseUserFixture,
+						user_metadata: { name: 'Ada' },
+					},
+				],
+			},
+			error: null,
+		});
+
+		const res = await client
+			.patch('/api/auth/profile')
+			.set('Authorization', 'Bearer access-token-abc')
+			.send({ name: 'Ada' });
+
+		expect(res.status).toBe(200);
+		expect(updateUserById).toHaveBeenCalled();
 	});
 
 	it('409 si el correo es de otra cuenta', async () => {
