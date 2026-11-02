@@ -15,32 +15,47 @@ import {
 	type LoginResponse,
 	type LogoutResponse,
 	type LogoutScope,
+	type PublicUser,
 	type RegisterRequest,
 	type RegisterResponse,
 	type Session,
+	type UpdateProfileRequest,
+	type UpdateProfileResponse,
 	type UpdateSettingsRequest,
 	type User,
 	type UserSettings,
 } from '../models';
-import { findSettings, saveSettings } from '../profiles/profiles.repository';
-import { withUserDb } from '../database/client';
+import {
+	emptyProfileView,
+	ensureProfileRow,
+	findProfile,
+	findProfileNameOwner,
+	saveProfileName,
+	saveSettings,
+	type ProfileView,
+} from '../profiles/profiles.repository';
+import { withAdminDb, withUserDb } from '../database/client';
 import {
 	getSupabaseAdminClient,
 	getSupabaseClient,
 } from '../supabase/supabase.client';
 
 /**
- * `POST /api/auth/login` — autentica email + contraseña contra Supabase
- * Auth y devuelve la sesión (access + refresh token) junto al usuario.
+ * `POST /api/auth/login` — autentica email o nombre de usuario +
+ * contraseña contra Supabase Auth y devuelve la sesión (access +
+ * refresh token) junto al usuario.
  *
- * Regla de seguridad: nunca se filtra si el email existe. Todo fallo de
- * credenciales responde el mismo 401 genérico; el código real de Supabase
- * solo va al log del servidor.
+ * Regla de seguridad: nunca se filtra si el identificador existe. Todo
+ * fallo de credenciales responde el mismo 401 genérico; el código real
+ * de Supabase solo va al log del servidor.
  */
 export async function login(credentials: LoginRequest): Promise<LoginResponse> {
 	const supabase = getSupabaseClient();
+	const email =
+		credentials.email ??
+		(await resolveEmailForUsername(credentials.username ?? ''));
 	const { data, error } = await supabase.auth.signInWithPassword({
-		email: credentials.email,
+		email,
 		password: credentials.password,
 	});
 
@@ -51,11 +66,11 @@ export async function login(credentials: LoginRequest): Promise<LoginResponse> {
 
 	// Los ajustes viajan dentro del User: al loguearse la configuración
 	// queda lista sin peticiones extra.
-	const settings = await withUserDb(data.user.id, (db) =>
-		findSettings(db, data.user.id),
+	const view = await withUserDb(data.user.id, (db) =>
+		findProfile(db, data.user.id),
 	);
 	return {
-		user: toPublicUser(data.user, settings),
+		user: toPublicUser(data.user, view),
 		session: toSession(data.session),
 	};
 }
@@ -66,12 +81,16 @@ export async function login(credentials: LoginRequest): Promise<LoginResponse> {
  *
  * A diferencia del login, aquí sí se dice si el email ya existe (409):
  * ocultarlo impediría al usuario saber que debe iniciar sesión en vez
- * de registrarse. Si el proyecto exige confirmar el email, Supabase no
- * devuelve sesión y se indica con `emailConfirmationRequired`.
+ * de registrarse. El nombre visible también es único (409 si lo tiene
+ * otro piloto, insensible a mayúsculas). Si el proyecto exige confirmar
+ * el email, Supabase no devuelve sesión y se indica con
+ * `emailConfirmationRequired`.
  */
 export async function register(
 	input: RegisterRequest,
 ): Promise<RegisterResponse> {
+	const admin = getSupabaseAdminClient();
+	await ensureNameAvailable(admin, null, input.name);
 	const supabase = getSupabaseClient();
 	const { data, error } = await supabase.auth.signUp({
 		email: input.email,
@@ -86,13 +105,50 @@ export async function register(
 		);
 	}
 
-	// Cuenta recién creada: aún no hay fila en profiles (se crea con el
-	// primer PATCH), así que los ajustes son nulos sin consultar nada.
+	// El alta deja la fila de perfil creada (con el nombre del registro):
+	// así el nivel y el perfil público existen desde el primer día. Si no
+	// se puede (p. ej. sin sesión ni service_role), no se bloquea el
+	// registro: la fila se crea de forma perezosa al primer PATCH.
+	await ensureProfileRowBestEffort(data.user.id, input.name, data.session);
+
 	return {
-		user: toPublicUser(data.user, { theme: null, avatar: null }),
+		user: toPublicUser(data.user, await readProfileView(data.user.id)),
 		session: data.session ? toSession(data.session) : null,
 		emailConfirmationRequired: !data.session,
 	};
+}
+
+/**
+ * Crea la fila de `profiles` tras el registro sin romper el alta si no
+ * hay cómo (cuenta pendiente de confirmar sin service_role). Con sesión
+ * se inserta como el propio usuario (RLS `profiles_insert_own`); sin
+ * ella, con `service_role` si la key está configurada.
+ */
+async function ensureProfileRowBestEffort(
+	userId: string,
+	name: string,
+	session: SupabaseSession | null,
+): Promise<void> {
+	try {
+		if (session) {
+			await withUserDb(userId, (db) => ensureProfileRow(db, userId, name));
+			return;
+		}
+		if (validateEnv().SUPABASE_SERVICE_ROLE_KEY) {
+			await withAdminDb((db) => ensureProfileRow(db, userId, name));
+		}
+	} catch (error) {
+		logger.warn(`Profile row creation skipped for ${userId}: ${String(error)}`);
+	}
+}
+
+/** Perfil de lectura: el del usuario si hay sesión, o valores por defecto. */
+async function readProfileView(userId: string): Promise<ProfileView> {
+	try {
+		return await withUserDb(userId, (db) => findProfile(db, userId));
+	} catch {
+		return emptyProfileView();
+	}
 }
 
 /**
@@ -225,16 +281,221 @@ export async function updateSettings(
 }
 
 /**
+ * `PATCH /api/auth/profile` — cambia el nombre visible y/o el correo
+ * del portador del token.
+ *
+ * El nombre se escribe en `user_metadata` (fuente de identidad, vía
+ * Admin API) y en la copia de lectura de `profiles`, en ese orden, tras
+ * comprobar que ningún otro piloto lo tiene (409 si está cogido). El
+ * correo se cambia con la Admin API y se normaliza a minúsculas; si el
+ * proyecto exige confirmar el cambio, el proveedor no lo aplica hasta
+ * la confirmación y se responde `emailConfirmationRequired: true` (el
+ * `user` trae entonces el correo anterior). Cambiar el correo no
+ * invalida la sesión: el `sub` del token no cambia.
+ */
+export async function updateProfile(
+	accessToken: string,
+	input: UpdateProfileRequest,
+): Promise<UpdateProfileResponse> {
+	const me = await fetchAuthUser(accessToken);
+	const admin = getSupabaseAdminClient();
+	let emailConfirmationRequired = false;
+
+	if (
+		input.email !== undefined &&
+		input.email !== (me.email ?? '').toLowerCase()
+	) {
+		await ensureEmailAvailable(admin, me.id, input.email);
+		const { data, error } = await admin.auth.admin.updateUserById(me.id, {
+			email: input.email,
+		});
+		if (error) throw mapProfileEmailError(error);
+		if (!data.user) throw ApiError.internal('Profile update failed');
+		// Con confirmación de cambio exigida, el proveedor conserva el
+		// correo anterior hasta que se confirma el nuevo.
+		emailConfirmationRequired =
+			(data.user.email ?? '').toLowerCase() !== input.email;
+	}
+
+	if (input.name !== undefined) {
+		await ensureNameAvailable(admin, me.id, input.name);
+		const { data, error } = await admin.auth.admin.updateUserById(me.id, {
+			user_metadata: { ...(me.user_metadata ?? {}), name: input.name },
+		});
+		if (error) throw mapProfileEmailError(error);
+		if (!data.user) throw ApiError.internal('Profile update failed');
+		await withUserDb(me.id, (db) =>
+			saveProfileName(db, me.id, input.name as string),
+		);
+	}
+
+	const { data, error } = await admin.auth.admin.getUserById(me.id);
+	if (error || !data.user) throw ApiError.internal('Profile update failed');
+	const view = await withUserDb(me.id, (db) => findProfile(db, me.id));
+	return { user: toPublicUser(data.user, view), emailConfirmationRequired };
+}
+
+/**
+ * Comprueba que el correo no pertenece a otra cuenta, paginando la
+ * lista del proveedor. Falla cerrado: si el proveedor no contesta, 503
+ * en vez de arriesgar un duplicado.
+ */
+async function ensureEmailAvailable(
+	admin: ReturnType<typeof getSupabaseAdminClient>,
+	userId: string,
+	email: string,
+): Promise<void> {
+	const perPage = 100;
+	let page = 1;
+	for (;;) {
+		const { data, error } = await admin.auth.admin.listUsers({ page, perPage });
+		if (error) {
+			logger.warn(`Profile email check failed: ${error.message}`);
+			throw ApiError.serviceUnavailable(
+				'The authentication service is unavailable',
+			);
+		}
+		const users = data.users ?? [];
+		const taken = users.some(
+			(user) =>
+				user.id !== userId && (user.email ?? '').toLowerCase() === email,
+		);
+		if (taken) throw ApiError.conflict('This email is already registered');
+		if (users.length < perPage) return;
+		page += 1;
+	}
+}
+
+/**
+ * Comprueba que el nombre visible no lo tiene otro piloto, en los dos
+ * sitios donde vive: el `user_metadata` de Auth (fuente de identidad)
+ * y la columna `name` de `profiles` (copia de lectura, cubre filas
+ * escritas a mano o desincronizadas). Comparación insensible a
+ * mayúsculas para evitar suplantaciones por confusión ("Ada" bloquea
+ * "ada"). Falla cerrado: si el proveedor o la base no contestan, 503
+ * en vez de arriesgar un duplicado.
+ */
+async function ensureNameAvailable(
+	admin: ReturnType<typeof getSupabaseAdminClient>,
+	userId: string | null,
+	name: string,
+): Promise<void> {
+	const wanted = name.toLowerCase();
+	const perPage = 100;
+	let page = 1;
+	for (;;) {
+		const { data, error } = await admin.auth.admin.listUsers({ page, perPage });
+		if (error) {
+			logger.warn(`Profile name check failed: ${error.message}`);
+			throw ApiError.serviceUnavailable(
+				'The authentication service is unavailable',
+			);
+		}
+		const users = data.users ?? [];
+		const taken = users.some(
+			(user) =>
+				user.id !== userId && metadataName(user).toLowerCase() === wanted,
+		);
+		if (taken) throw ApiError.conflict('This name is already taken');
+		if (users.length < perPage) break;
+		page += 1;
+	}
+	const owner = await withAdminDb((db) => findProfileNameOwner(db, wanted));
+	if (owner !== null && owner !== userId) {
+		throw ApiError.conflict('This name is already taken');
+	}
+}
+
+/**
+ * Errores del cambio de email/nombre en la Admin API. El duplicado que
+ * se cuela hasta aquí (carrera con la comprobación previa) sale como
+ * 409, igual que en el registro.
+ */
+function mapProfileEmailError(error: {
+	code?: string;
+	status?: number;
+	message?: string;
+}): ApiError {
+	const { code, status, message } = error;
+	logger.warn(
+		`Profile update rejected by Supabase (code=${code ?? 'unknown'}, status=${status ?? '-'})`,
+	);
+	if (
+		code === 'email_exists' ||
+		code === 'user_already_exists' ||
+		(status === 422 &&
+			/already (been )?registered|already exists|already in use/i.test(
+				message ?? '',
+			))
+	) {
+		return ApiError.conflict('This email is already registered');
+	}
+	if (code === 'too_many_requests' || status === 429) {
+		return ApiError.tooManyRequests('Too many attempts. Try again later');
+	}
+	if (status && status >= 500) {
+		return ApiError.serviceUnavailable(
+			'The authentication service is unavailable',
+		);
+	}
+	if (message && status && status >= 400 && status < 500) {
+		return ApiError.badRequest(message);
+	}
+	return ApiError.badRequest('Profile update failed');
+}
+
+/**
  * `GET /api/auth/me` — resuelve el usuario del access token Bearer.
  * `getUser(token)` valida contra el servidor de Auth (no solo el JWT),
- * así que un token caducado o revocado se rechaza aquí. Los ajustes se
- * leen de la tabla `profiles`, así que el login los trae sin llamadas
+ * así que un token caducado o revocado se rechaza aquí. El perfil se
+ * lee de la tabla `profiles`, así que el login lo trae sin llamadas
  * extra del cliente.
  */
 export async function getCurrentUser(accessToken: string): Promise<User> {
 	const user = await fetchAuthUser(accessToken);
-	const settings = await withUserDb(user.id, (db) => findSettings(db, user.id));
-	return toPublicUser(user, settings);
+	const view = await withUserDb(user.id, (db) => findProfile(db, user.id));
+	return toPublicUser(user, view);
+}
+
+/**
+ * Resuelve un nombre de usuario a su email para el login. Comparación
+ * exacta insensible a mayúsculas sobre el `user_metadata` de Auth
+ * (fuente de identidad). Un nombre desconocido o ambiguo (duplicado
+ * heredado) responde igual que una contraseña mala: 401 genérico sin
+ * filtrar si existe. Si el proveedor no contesta, 503.
+ */
+async function resolveEmailForUsername(username: string): Promise<string> {
+	const wanted = username.toLowerCase();
+	const admin = getSupabaseAdminClient();
+	const perPage = 100;
+	let page = 1;
+	const hits: string[] = [];
+	for (;;) {
+		const { data, error } = await admin.auth.admin.listUsers({ page, perPage });
+		if (error) {
+			logger.warn(`Username login lookup failed: ${error.message}`);
+			throw ApiError.serviceUnavailable(
+				'The authentication service is unavailable',
+			);
+		}
+		const users = data.users ?? [];
+		for (const user of users) {
+			if (metadataName(user).toLowerCase() === wanted && user.email) {
+				hits.push(user.email);
+			}
+		}
+		if (users.length < perPage) break;
+		page += 1;
+	}
+	if (hits.length !== 1 || !hits[0])
+		throw mapLoginError({ code: 'invalid_credentials' });
+	return hits[0];
+}
+
+/** Nombre visible del `user_metadata` del proveedor ('' si no hay). */
+function metadataName(user: { user_metadata: unknown }): string {
+	const metadata = user.user_metadata as Record<string, unknown> | null;
+	return typeof metadata?.name === 'string' ? metadata.name : '';
 }
 
 /**
@@ -255,20 +516,43 @@ export async function fetchAuthUser(
 /**
  * Mapea el usuario de Supabase al modelo público y lo valida con su
  * esquema: si algún día Supabase cambia una forma, falla aquí y no se
- * cuela un objeto raro por la API. Los ajustes llegan de la tabla
- * `profiles` (null cuando la cuenta aún no tiene fila).
+ * cuela un objeto raro por la API. El perfil llega de la tabla
+ * `profiles` (valores por defecto cuando la cuenta aún no tiene fila).
+ * El nombre prefiere la copia de `profiles` y cae a `user_metadata`.
  */
-export function toPublicUser(user: SupabaseUser, settings: UserSettings): User {
+export function toPublicUser(user: SupabaseUser, view: ProfileView): User {
 	const metadata = (user.user_metadata ?? {}) as Record<string, unknown>;
 	return userSchema.parse({
 		id: user.id,
 		email: user.email ?? '',
-		name: metadataText(metadata.name),
-		theme: settings.theme,
-		avatar: settings.avatar,
+		name: view.name ?? metadataText(metadata.name),
+		theme: view.theme,
+		avatar: view.avatar,
+		level: view.level,
+		avatarUrl: view.avatarUrl,
 		createdAt: user.created_at,
 		lastSignInAt: user.last_sign_in_at ?? null,
 	});
+}
+
+/**
+ * Perfil público de otro piloto: identidad de Auth sin correo ni fechas
+ * de sesión, más el perfil de `profiles`.
+ */
+export function toPublicPilot(
+	user: SupabaseUser,
+	view: ProfileView,
+): PublicUser {
+	const metadata = (user.user_metadata ?? {}) as Record<string, unknown>;
+	return {
+		id: user.id,
+		name: view.name ?? metadataText(metadata.name),
+		theme: view.theme,
+		avatar: view.avatar,
+		level: view.level,
+		avatarUrl: view.avatarUrl,
+		createdAt: user.created_at,
+	};
 }
 
 /** Texto recortado no vacío, o null (requisito del nombre visible). */

@@ -1,6 +1,8 @@
 export {
+	userIdParamSchema,
 	userSchema,
 	userSearchQuerySchema,
+	type PublicUser,
 	type User,
 	type UserSearchQuery,
 	type UserSearchResponse,
@@ -78,6 +80,8 @@ export {
 	loginRequestSchema,
 	logoutRequestSchema,
 	registerRequestSchema,
+	updateProfileSchema,
+	usernameSchema,
 	loginErrorCodes,
 	type DeleteAccountResponse,
 	type LoginErrorCode,
@@ -88,4 +92,6 @@ export {
 	type LogoutScope,
 	type RegisterRequest,
 	type RegisterResponse,
+	type UpdateProfileRequest,
+	type UpdateProfileResponse,
 } from './auth.model';

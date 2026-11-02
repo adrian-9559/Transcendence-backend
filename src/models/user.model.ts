@@ -22,11 +22,39 @@ export const userSchema = z.object({
 	// ajustes: el frontend cae a sus valores locales.
 	theme: themeSchema.nullable(),
 	avatar: avatarSchema.nullable(),
+	// Nivel del piloto. Entero >= 1; siempre presente: las cuentas sin
+	// fila en `profiles` leen 1 por defecto.
+	level: z.number().int().min(1),
+	// URL pública de la foto (`null` si usa avatar generado). Se valida
+	// como cadena y no como URL para que un valor editado a mano nunca
+	// rompa la respuesta con un 500.
+	avatarUrl: z.string().nullable(),
 	createdAt: z.iso.datetime(),
 	lastSignInAt: z.iso.datetime().nullable(),
 });
 
 export type User = z.infer<typeof userSchema>;
+
+/**
+ * Perfil público de un piloto (`GET /api/users/:id`): lo mismo que
+ * `User` sin correo ni fechas de sesión, que son datos privados.
+ */
+export const publicUserSchema = z.object({
+	id: z.string().uuid(),
+	name: z.string().nullable(),
+	theme: themeSchema.nullable(),
+	avatar: avatarSchema.nullable(),
+	level: z.number().int().min(1),
+	avatarUrl: z.string().nullable(),
+	createdAt: z.iso.datetime(),
+});
+
+export type PublicUser = z.infer<typeof publicUserSchema>;
+
+/** Parámetro `:id` de las rutas con un piloto objetivo. */
+export const userIdParamSchema = z.object({
+	id: z.string().uuid('id must be a valid UUID'),
+});
 
 /**
  * Query de `GET /api/users`: búsqueda de texto sobre nombre y email,

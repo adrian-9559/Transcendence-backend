@@ -38,6 +38,8 @@ function authUser(id: string, email: string, name: string | null = null) {
 	};
 }
 
+const getUserById = jest.fn();
+
 function wireDirectory(
 	users: { id: string; email: string; name: string | null }[],
 ) {
@@ -55,7 +57,7 @@ function wireDirectory(
 		auth: { getUser },
 	} as never);
 	jest.mocked(getSupabaseAdminClient).mockReturnValue({
-		auth: { admin: { listUsers } },
+		auth: { admin: { listUsers, getUserById } },
 	} as never);
 }
 
@@ -75,6 +77,129 @@ beforeAll(async () => {
 afterAll(async () => {
 	await closeTestDatabase();
 	await testDb.close();
+});
+
+describe('GET /api/users/:id', () => {
+	beforeEach(async () => {
+		getUser.mockReset();
+		getUserById.mockReset();
+		await testDb.sql`delete from profiles`;
+		jest.mocked(getSupabaseClient).mockReturnValue({
+			auth: { getUser },
+		} as never);
+		jest.mocked(getSupabaseAdminClient).mockReturnValue({
+			auth: { admin: { getUserById } },
+		} as never);
+	});
+
+	function wirePilot(id: string, email: string, name: string | null) {
+		const named = { ...supabaseUserFixture, user_metadata: { name } };
+		getUser.mockResolvedValue({
+			data: { user: { ...named, id: ME } },
+			error: null,
+		});
+		getUserById.mockResolvedValue({
+			data: {
+				user: { ...named, id, email },
+			},
+			error: null,
+		});
+	}
+
+	it('401 sin cabecera Authorization', async () => {
+		const res = await client.get(`/api/users/${THEM}`);
+
+		expect(res.status).toBe(401);
+		expect(getUserById).not.toHaveBeenCalled();
+	});
+
+	it('400 con un UUID inválido', async () => {
+		wirePilot(THEM, 'grace@example.com', 'Grace');
+
+		const res = await client.get('/api/users/no-uuid').set(AUTH);
+
+		expect(res.status).toBe(400);
+		expect(getUserById).not.toHaveBeenCalled();
+	});
+
+	it('404 si el piloto no existe', async () => {
+		getUser.mockResolvedValue({
+			data: { user: { ...supabaseUserFixture, id: ME } },
+			error: null,
+		});
+		getUserById.mockResolvedValue({
+			data: { user: null },
+			error: { message: 'not found' },
+		});
+
+		const res = await client.get(`/api/users/${THEM}`).set(AUTH);
+
+		expect(res.status).toBe(404);
+		expect(apiError(res).code).toBe('NOT_FOUND');
+	});
+
+	it('200 con el perfil público completo', async () => {
+		wirePilot(THEM, 'grace@example.com', null);
+		await testDb.sql`insert into profiles
+			(user_id, name, theme, avatar_shape, avatar_eyes, avatar_color, avatar_url, level)
+			values (${THEM}, 'Grace', 'violet', 'Hex flat', 'Stars', 'magenta', ${THEM.concat('/foto.png')}, 3)`;
+
+		const res = await client.get(`/api/users/${THEM}`).set(AUTH);
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toEqual({
+			id: THEM,
+			name: 'Grace',
+			theme: 'violet',
+			avatar: { shape: 'Hex flat', eyes: 'Stars', color: 'magenta' },
+			level: 3,
+			avatarUrl: expect.stringContaining(`/avatars/${THEM}/foto.png`),
+			createdAt: '2024-01-01T00:00:00.000Z',
+		});
+	});
+
+	it('200 con valores por defecto si no hay fila y sin datos privados', async () => {
+		wirePilot(THEM, 'grace@example.com', 'Grace Hopper');
+
+		const res = await client.get(`/api/users/${THEM}`).set(AUTH);
+
+		expect(res.status).toBe(200);
+		const body = data(res);
+		expect(body).toEqual({
+			id: THEM,
+			name: 'Grace Hopper',
+			theme: null,
+			avatar: null,
+			level: 1,
+			avatarUrl: null,
+			createdAt: '2024-01-01T00:00:00.000Z',
+		});
+		expect(body).not.toHaveProperty('email');
+		expect(body).not.toHaveProperty('lastSignInAt');
+	});
+
+	it('el perfil propio coincide con /me sin el correo', async () => {
+		wirePilot(ME, 'ada@example.com', 'Ada');
+		await testDb.sql`insert into profiles
+			(user_id, theme, avatar_shape, avatar_eyes, avatar_color, level)
+			values (${ME}, 'lime', 'Star', 'Rings', 'cyan', 2)`;
+
+		const mine = await client.get('/api/auth/me').set(AUTH);
+		const pub = await client.get(`/api/users/${ME}`).set(AUTH);
+
+		expect(mine.status).toBe(200);
+		expect(pub.status).toBe(200);
+		expect(data(mine)).toMatchObject({ email: 'ada@example.com' });
+		expect(data(pub)).toEqual({
+			id: ME,
+			name: 'Ada',
+			theme: 'lime',
+			avatar: { shape: 'Star', eyes: 'Rings', color: 'cyan' },
+			level: 2,
+			avatarUrl: null,
+			createdAt: '2024-01-01T00:00:00.000Z',
+		});
+	});
 });
 
 describe('GET /api/users', () => {

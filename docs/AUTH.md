@@ -65,6 +65,10 @@ const body = await res.json();
 			"id": "33b8726c-…",
 			"email": "ada@example.com",
 			"name": "Ada Lovelace",
+			"theme": null,
+			"avatar": null,
+			"level": 1,
+			"avatarUrl": null,
 			"createdAt": "2026-10-06T14:42:00.456Z",
 			"lastSignInAt": "2026-10-06T14:42:00.478Z"
 		},
@@ -94,21 +98,25 @@ por hecha.
 | 400    | `BAD_REQUEST`        | `Invalid request data` (+ `details` por campo) | El body no valida: falta un campo, el email no tiene formato, la contraseña no cumple la política | Pintar el error junto a cada campo del formulario |
 | 400    | `BAD_REQUEST`        | El del proveedor (p. ej. `Password should be at least 6 characters`) | La contraseña no cumple la política de Supabase | Pintarlo tal cual: ya dice qué falta |
 | 409    | `CONFLICT`           | `This email is already registered`            | Ya hay una cuenta con ese email                            | Ofrecer "¿ya tienes cuenta? Inicia sesión"        |
+| 409    | `CONFLICT`           | `This name is already taken`                  | El nombre lo tiene otro piloto (da igual mayúsculas)      | Pedir otro nombre                                 |
 | 429    | `TOO_MANY_REQUESTS`  | `Too many attempts. Try again later`           | Rate limit de Supabase                                     | Pedir que espere y reintente                      |
 | 503    | `SERVICE_UNAVAILABLE`| `The authentication service is unavailable`    | Supabase caído                                              | Aviso genérico + reintentar más tarde             |
 
 El 409 **sí** dice que el email existe (no hay otra forma de guiar al
-usuario al login). Es el comportamiento estándar.
+usuario al login). Es el comportamiento estándar. El del nombre
+también dice la causa para que el formulario pida otro.
 
 ---
 
 ## 3. Login — `POST /api/auth/login`
 
-**Enviar:**
+**Enviar:** email **o** nombre de usuario (exactamente uno), más la
+contraseña:
 
 | Campo      | Reglas                                                                                                       |
 | ---------- | ------------------------------------------------------------------------------------------------------------ |
-| `email`    | Email válido (se normaliza)                                                                                  |
+| `email`    | Email válido (se normaliza). Obligatorio si no hay `username`                                                 |
+| `username` | Nombre visible, 1–50 caracteres. Obligatorio si no hay `email`                                               |
 | `password` | La que puso al registrarse. **Aquí no se aplica la política** (una contraseña anterior debe seguir entrando) |
 
 ```ts
@@ -116,11 +124,13 @@ const res = await fetch(`${API}/api/auth/login`, {
 	method: 'POST',
 	headers: { 'Content-Type': 'application/json' },
 	body: JSON.stringify({ email, password }),
+	// o body: JSON.stringify({ username, password }),
 });
 ```
 
 **Recibir** (200): `{ user, session }` con la misma forma que en el
-registro (sin `emailConfirmationRequired`).
+registro (sin `emailConfirmationRequired`). Sin ninguno de los dos
+identificadores, o con los dos a la vez: 400.
 
 **Si falla:**
 
@@ -132,7 +142,7 @@ el frontend.
 | Status | `error.code`         | Qué significa                | Qué hacer en la UI                                                                                                            |
 | ------ | -------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | 400    | `BAD_REQUEST`        | Body mal formado             | Error de formulario; `error.details` trae el detalle por campo (`{ field, message }`)                                            |
-| 401    | `INVALID_CREDENTIALS`| Email o contraseña no cuadran | "Email o contraseña incorrectos". **Nunca distingas** si el email existe: es el mismo código y el mismo mensaje en ambos casos a propósito |
+| 401    | `INVALID_CREDENTIALS`| Identificador o contraseña no cuadran | "Email o contraseña incorrectos". **Nunca distingas** si el email existe: es el mismo código y el mismo mensaje en ambos casos a propósito |
 | 403    | `EMAIL_NOT_CONFIRMED`| La cuenta existe, falta confirmar el email | "Confirma tu email y vuelve a entrar" (ofrece reenviar la confirmación si lo hay)                                |
 | 403    | `ACCOUNT_DISABLED`   | La cuenta está deshabilitada | "Esta cuenta está deshabilitada" (no reintentes: no va a pasar)                                                                 |
 | 429    | `TOO_MANY_REQUESTS`  | Rate limit                   | "Demasiados intentos, espera un momento"                                                                                        |
@@ -145,7 +155,7 @@ const body = await res.json();
 if (!body.success) {
   switch (body.error.code) {
     case 'INVALID_CREDENTIALS':
-      return 'Email o contraseña incorrectos';
+      return 'Email, nombre o contraseña incorrectos';
     case 'EMAIL_NOT_CONFIRMED':
       return 'Confirma tu email para entrar';
     case 'ACCOUNT_DISABLED':
@@ -202,7 +212,8 @@ const res = await fetch(`${API}/api/auth/me`, {
 });
 ```
 
-- **200** → devuelve el `user` (id, email, `name`, fechas). Sesión válida.
+- **200** → devuelve el `user` completo (id, email, `name`, `theme`,
+  `avatar` con `color`, `level`, `avatarUrl`, fechas). Sesión válida.
 - **401** → token muerto. Borra lo guardado y pide login.
 
 ---
@@ -293,11 +304,11 @@ const res = await fetch(`${API}/api/auth/settings`, {
 	headers: { Authorization: `Bearer ${accessToken}` },
 });
 const { theme, avatar } = (await res.json()).data;
-// theme: "cyan" | … | null · avatar: { shape, eyes } | null
+// theme: "cyan" | … | null · avatar: { shape, eyes, color } | null
 ```
 
 Si vienen `null` (cuentas anteriores a los ajustes), cae a los valores
-locales: `cyan` / `Cube` / `Slant`.
+locales: `cyan` / `Cube` / `Slant` / `mono`.
 
 **Guardar** (`PATCH /api/auth/settings`): envía solo lo que cambie, al
 menos un campo.
@@ -309,7 +320,7 @@ await fetch(`${API}/api/auth/settings`, {
 		Authorization: `Bearer ${accessToken}`,
 		'Content-Type': 'application/json',
 	},
-	body: JSON.stringify({ theme, avatar: { shape, eyes } }),
+	body: JSON.stringify({ theme, avatar: { shape, eyes, color } }),
 });
 ```
 
@@ -320,15 +331,106 @@ Correspondencia con el frontend (`src/data/themes.ts`, `src/data/eye.ts`):
 | `theme`        | `ThemeId` (`ll.theme`)      | `cyan`, `magenta`, `lime`, `amber`, `crimson`, `violet`, `acid`, `mono`                                      |
 | `avatar.shape` | `EyeShape` (`ll.eye.shape`) | `Circle`, `Cube`, `Pill`, `Hexagon`, `Hex flat`, `Star`, `Heart`, `Flower`, `Sun`, `Diamond`, `Egg`, `Ghost` |
 | `avatar.eyes`  | `EyeLook` (`ll.eye.look`)   | `Slant`, `Dots`, `Squares`, `Almonds`, `Rings`, `Hearts`, `Sparkles`, `Stars`, `Diamonds`                    |
+| `avatar.color` | `ThemeId` (solo el avatar)  | Los mismos 8 de `theme`: pinta el avatar **sin** cambiar el tema de la página                                  |
 
 ⚠️ Los identificadores distinguen mayúsculas (`Hex flat` lleva espacio)
-y el avatar debe ir **completo** (`shape` + `eyes`): un `avatar` a
-medias es 400. Y "reducción de movimiento" (`ll.motion`) **no** pasa
-por aquí a propósito: vive solo en el frontend.
+y el avatar debe ir **completo** (`shape` + `eyes` + `color`): un
+`avatar` a medias es 400. Y "reducción de movimiento" (`ll.motion`)
+**no** pasa por aquí a propósito: vive solo en el frontend.
+
+El `level` no se envía nunca por aquí (400): lo calcula el servidor
+al registrar cada partida (§12) y el perfil solo lo lee.
 
 ---
 
-## 9. Amigos
+## 9. Perfil público — `GET /api/users/:id`
+
+Perfil de cualquier piloto sin exponer su correo: `id`, `name`,
+`theme`, `avatar` (con `color`), `level`, `avatarUrl` y `createdAt`.
+Sin fila en `profiles`, valores por defecto (`theme`/`avatar` a null,
+`level: 1`).
+
+```ts
+const res = await fetch(`${API}/api/users/${pilotId}`, {
+  headers: { Authorization: `Bearer ${accessToken}` },
+});
+// 200: { id, name, theme, avatar, level, avatarUrl, createdAt }
+// 404 si el piloto no existe · 401 sin sesión válida
+```
+
+Es lo que abre el frontend al pulsar un nombre en el chat, el ranking
+o la lista de amigos. Para el propio piloto coincide con `/me` sin el
+correo ni `lastSignInAt`.
+
+---
+
+## 10. Editar perfil — `PATCH /api/auth/profile`
+
+Cambia el nombre visible y/o el correo del portador del token. Al
+menos un campo; objeto estricto.
+
+```ts
+await fetch(`${API}/api/auth/profile`, {
+  method: 'PATCH',
+  headers: {
+    Authorization: `Bearer ${accessToken}`,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({ name, email }), // name: 1–50 · email válido
+});
+// 200: { user, emailConfirmationRequired }
+```
+
+Reglas:
+
+- `name` es **único** entre pilotos (409 `This name is already taken`
+  si lo tiene otro; la comparación ignora mayúsculas).
+- `email` se normaliza a minúsculas; duplicado de otra cuenta → 409.
+- Si el proyecto exige confirmar el cambio de email, el correo no se
+  aplica hasta la confirmación: la respuesta trae
+  `emailConfirmationRequired: true` y el `user` conserva el anterior.
+  No pintes el nuevo como confirmado antes de tiempo.
+- Cambiar el correo **no** invalida la sesión.
+
+---
+
+## 11. Foto de avatar — `POST` / `DELETE /api/auth/avatar`
+
+La foto vive en el bucket `avatars` de Storage (lectura pública) y la
+subida la media el backend. `multipart/form-data` con el campo `file`:
+JPEG, PNG o WebP de 2 MB como máximo. Al reemplazar se borra la
+anterior; al borrar (`DELETE`) se responde `{ avatarUrl: null }`.
+
+```ts
+const form = new FormData();
+form.append('file', file); // File/Blob del <input type="file">
+const res = await fetch(`${API}/api/auth/avatar`, {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${accessToken}` },
+  body: form, // sin Content-Type manual: lo pone el navegador con el boundary
+});
+const { avatarUrl } = (await res.json()).data; // URL pública y estable
+```
+
+- 400 sin fichero o con MIME no permitido · 413 si pasa de 2 MB.
+- Comprime en el cliente antes de enviar.
+- `user.avatarUrl` (en `/me` y en el perfil público) es `null` cuando
+  el piloto usa avatar generado.
+
+---
+
+## 12. Nivel del piloto
+
+El `user.level` (entero ≥ 1) lo calcula el servidor al registrar cada
+partida (`totalScore` acumulado contra umbrales fijos): el cliente
+**solo lo lee y lo pinta** (`LEVEL 01`, …). Nunca se envía en
+`PATCH /api/auth/settings` (400) ni se calcula en el frontend. Una
+cuenta nueva empieza en `1`; tras recargar el perfil se refleja la
+subida.
+
+---
+
+## 13. Amigos
 
 Las amistades funcionan **con solicitud**: enviar no hace amigos al
 instante, deja un pendiente que la otra parte acepta (o rechaza). Los
@@ -387,11 +489,11 @@ await fetch(`${API}/api/friends/${friendId}`, {
 
 Los mensajes exactos de cada uno (`You are already friends with this
 user`, `No pending friend request from this user`, …) y **por qué**
-ocurren, en [API.md](API.md) §29 (catálogo de errores).
+ocurren, en [API.md](API.md) §35 (catálogo de errores).
 
 ---
 
-## 10. Grupos
+## 14. Grupos
 
 Los grupos son conversaciones de varios: se crean con un nombre y una
 lista de invitados, sin solicitud previa. Cualquiera puede crear uno
@@ -470,11 +572,11 @@ con ese UUID. El historial se lee con
 
 Los mensajes exactos de cada error de grupo (`Group not found`,
 `Only the group admin can delete the group`, …) y **por qué** ocurren,
-en [API.md](API.md) §29 (catálogo de errores).
+en [API.md](API.md) §35 (catálogo de errores).
 
 ---
 
-## 11. Chat con un amigo
+## 15. Chat con un amigo
 
 > Guía completa (arquitectura, protocolo, reconexión, historial y
 > límites de producción) en [CHAT.md](CHAT.md). Aquí el resumen.
@@ -513,7 +615,7 @@ ws.onmessage = (event) => {
 
 ---
 
-## 12. Caducidad y refresco
+## 16. Caducidad y refresco
 
 `session.expiresIn` dice en segundos cuánto vive el `accessToken`
 (hoy 3600) y `expiresAt` el instante Unix de caducidad.
@@ -524,7 +626,7 @@ ws.onmessage = (event) => {
 
 ---
 
-## 13. Dónde guardar los tokens
+## 17. Dónde guardar los tokens
 
 - **Nunca** en código, logs ni URLs.
 - Mínimo aceptable: `localStorage` (persiste entre visitas; vulnerable a
@@ -536,7 +638,7 @@ ws.onmessage = (event) => {
 
 ---
 
-## 14. Desarrollo local
+## 18. Desarrollo local
 
 1. Levanta el backend: `npm run start:dev` en `backend/` (puerto 3000).
 2. Tu frontend ya está permitido: el `.env` local incluye
@@ -555,7 +657,7 @@ sin llegar a la API.
 
 ---
 
-## 15. Notas de Supabase (para que nada sorprenda)
+## 19. Notas de Supabase (para que nada sorprenda)
 
 - La autenticación la provee Supabase Auth; este backend es un proxy con
   validación, modelos propios y mensajes unificados. El frontend **nunca**

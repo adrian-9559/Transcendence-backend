@@ -193,11 +193,14 @@ ahí salen los tipos que usan los repositorios y de ahí calcula
 
 | Tabla | Columnas | Notas |
 | --- | --- | --- |
-| `profiles` | `user_id` (PK), `theme`, `avatar_shape`, `avatar_eyes`, `created_at`, `updated_at` | Ajustes por usuario. `user_id` → `auth.users(id)`. |
+| `profiles` | `user_id` (PK), `name`, `theme`, `avatar_shape`, `avatar_eyes`, `avatar_color`, `avatar_url`, `level` (≥ 1, defecto 1), `created_at`, `updated_at` | Perfil por usuario. `user_id` → `auth.users(id)`. |
 | `friendships` | `requester_id`, `addressee_id` (PK compuesta), `status`, `created_at`, `updated_at` | La fila es dirigida. `status` ∈ {`pending`, `accepted`}. |
 | `groups` | `id` (PK), `name`, `created_by`, `created_at` | `created_by` es el administrador. |
 | `group_members` | `group_id`, `user_id` (PK compuesta), `joined_at` | `group_id` → `groups(id)`. |
 | `messages` | `id` (PK), `sender_id`, `recipient_id`, `group_id`, `body`, `created_at` | 1:1 (`recipient_id`) o grupo (`group_id`), nunca ambos. |
+| `achievements` | `code` (PK), `title`, `description`, `tiers` (`jsonb`), `unit`, `scope`, `mode`, `metric`, `active`, `created_at`, `updated_at` | Catálogo de logros (fuente única de umbrales). |
+| `achievement_progress` | `user_id`, `code` (PK compuesta), `value`, `updated_at` | Progreso por piloto: acumulado (`global`) o mejor marca (`match`). |
+| `matches` | `id` (PK), `user_id`, `mode`, contadores de la partida, `created_at` | Una fila por `POST /api/matches`. |
 
 ### 5.2 Índices
 
@@ -228,8 +231,9 @@ invertido: con el par ordenado, el índice resuelve la página sin escanear.
 
 ## 6. RLS
 
-Las políticas viven en la migración (`drizzle/0000_baseline.sql`), en
-SQL explícito, y son **las mismas 13** que tiene producción:
+Las políticas viven en las migraciones (`drizzle/0000_baseline.sql` y
+`drizzle/0001_abandoned_the_enforcers.sql`), en SQL explícito, y son
+**19** en total (las 13 de producción más 6 de logros y partidas):
 
 | Tabla | Política | Operación | Predicado |
 | --- | --- | --- | --- |
@@ -246,6 +250,12 @@ SQL explícito, y son **las mismas 13** que tiene producción:
 | `group_members` | `group_members_select_member` | SELECT | `auth.uid() = user_id` |
 | `messages` | `messages_select_involved` | SELECT | es emisor o receptor, o es miembro del grupo |
 | | `messages_insert_sender` | INSERT | `auth.uid() = sender_id` y (destino = grupo → es miembro) |
+| `achievements` | `achievements_select_all` | SELECT | catálogo público de solo lectura |
+| `achievement_progress` | `achievement_progress_select_own` | SELECT | `auth.uid() = user_id` |
+| | `achievement_progress_insert_own` | INSERT | `auth.uid() = user_id` |
+| | `achievement_progress_update_own` | UPDATE | `auth.uid() = user_id` |
+| `matches` | `matches_select_own` | SELECT | `auth.uid() = user_id` |
+| | `matches_insert_own` | INSERT | `auth.uid() = user_id` |
 
 **Por qué el SQL va aparte y no en el esquema de Drizzle**: las
 políticas usan `auth.uid()` y `EXISTS` anidados sobre `group_members`;
@@ -289,6 +299,13 @@ El orden importa: primero **todas** las tablas (las políticas de
 `groups` y `messages` consultan `group_members` en un `EXISTS`, y una
 política no puede referenciar una tabla que aún no existe) y después
 **todas** las políticas.
+
+Las migraciones `0001` (logros y partidas: tablas + RLS + semilla de
+9 logros con `ON CONFLICT DO NOTHING`) y `0002` (columnas de perfil:
+`name`, `level`, `avatar_color`, `avatar_url` + `CHECK`s) siguen el
+mismo formato, generadas con `npm run db:generate` y revisadas a mano.
+El bucket de fotos (`avatars`) queda fuera: su SQL vive en
+`supabase/storage-avatars.sql` y se aplica una vez en el proyecto.
 
 ### 7.3 Estado: `drizzle.__drizzle_migrations`
 
@@ -580,7 +597,7 @@ Todo lo de este documento está comprobado contra el proyecto real
    transacción con `ROLLBACK`: la base de datos real queda intacta.
 4. **PGlite**: crea roles, aplica políticas y resuelve `auth.uid()`
    (verificado: 2 mensajes insertados → el usuario ve 1, el otro 0).
-5. **Suite completa**: 478 tests en 33 ficheros, sin fallos.
+5. **Suite completa**: 554 tests en 36 ficheros, sin fallos.
 
 ## 14. Troubleshooting
 

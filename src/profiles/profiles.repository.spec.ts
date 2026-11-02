@@ -7,11 +7,16 @@ import {
 import type { TestDatabase } from '../testing/pglite';
 import { logger } from '../common/logger';
 import {
-	findSettings,
-	findSettingsMany,
+	DEFAULT_LEVEL,
+	ensureProfileRow,
+	findProfile,
+	findProfilesMany,
 	mapProfileError,
+	saveProfileName,
 	saveSettings,
-	toUserSettings,
+	setAvatarUrl,
+	setLevel,
+	toProfileView,
 } from './profiles.repository';
 
 const ME = '11111111-1111-4111-8111-111111111111';
@@ -45,86 +50,157 @@ describe('profiles.repository', () => {
 		jest.restoreAllMocks();
 	});
 
-	describe('findSettings', () => {
+	describe('findProfile', () => {
 		it('reads the stored row through RLS scoping', async () => {
-			await testDb.sql`insert into profiles (user_id, theme, avatar_shape, avatar_eyes)
-				values (${ME}, 'violet', 'Hex flat', 'Stars')`;
+			await testDb.sql`insert into profiles
+				(user_id, name, theme, avatar_shape, avatar_eyes, avatar_color, level)
+				values (${ME}, 'Ada', 'violet', 'Hex flat', 'Stars', 'magenta', 3)`;
 
-			const settings = await asUser(testDb, ME, (db) => findSettings(db, ME));
+			const view = await asUser(testDb, ME, (db) => findProfile(db, ME));
 
-			expect(settings).toEqual({
+			expect(view).toEqual({
+				name: 'Ada',
 				theme: 'violet',
-				avatar: { shape: 'Hex flat', eyes: 'Stars' },
+				avatar: { shape: 'Hex flat', eyes: 'Stars', color: 'magenta' },
+				avatarUrl: null,
+				level: 3,
 			});
 		});
 
-		it('returns nulls when the account has no row yet', async () => {
-			const settings = await asUser(testDb, ME, (db) => findSettings(db, ME));
+		it('returns defaults when the account has no row yet', async () => {
+			const view = await asUser(testDb, ME, (db) => findProfile(db, ME));
 
-			expect(settings).toEqual({ theme: null, avatar: null });
+			expect(view).toEqual({
+				name: null,
+				theme: null,
+				avatar: null,
+				avatarUrl: null,
+				level: DEFAULT_LEVEL,
+			});
 		});
 
 		it('does not see the row of another user (RLS)', async () => {
 			await testDb.sql`insert into profiles (user_id, theme, avatar_shape, avatar_eyes)
 				values (${THEM}, 'violet', 'Hex flat', 'Stars')`;
 
-			const settings = await asUser(testDb, ME, (db) => findSettings(db, ME));
+			const view = await asUser(testDb, ME, (db) => findProfile(db, ME));
 
-			expect(settings).toEqual({ theme: null, avatar: null });
+			expect(view.theme).toBeNull();
+			expect(view.level).toBe(DEFAULT_LEVEL);
+		});
+
+		it('reads the avatar photo as a public URL', async () => {
+			await testDb.sql`insert into profiles (user_id, avatar_url)
+				values (${ME}, ${ME.concat('/foto.png')})`;
+
+			const view = await asUser(testDb, ME, (db) => findProfile(db, ME));
+
+			expect(view.avatarUrl).toContain(`/avatars/${ME}/foto.png`);
 		});
 	});
 
-	describe('toUserSettings', () => {
+	describe('toProfileView', () => {
 		it('nulls out values outside the contract instead of failing', () => {
 			expect(
-				toUserSettings({
+				toProfileView({
+					name: 'Ada',
 					theme: 'infrared',
 					avatarShape: 'Octagon',
 					avatarEyes: 'Dots',
+					avatarColor: 'infrared',
+					avatarUrl: null,
+					level: 2,
 				}),
-			).toEqual({ theme: null, avatar: null });
+			).toEqual({
+				name: 'Ada',
+				theme: null,
+				avatar: null,
+				avatarUrl: null,
+				level: 2,
+			});
 		});
 
 		it('drops the avatar when only one half is present', () => {
 			expect(
-				toUserSettings({
+				toProfileView({
+					name: null,
 					theme: 'lime',
 					avatarShape: 'Cube',
 					avatarEyes: null,
+					avatarColor: null,
+					avatarUrl: null,
+					level: 1,
 				}),
-			).toEqual({ theme: 'lime', avatar: null });
+			).toEqual({
+				name: null,
+				theme: 'lime',
+				avatar: null,
+				avatarUrl: null,
+				level: 1,
+			});
+		});
+
+		it('defaults the color of old rows without one', () => {
+			expect(
+				toProfileView({
+					name: null,
+					theme: null,
+					avatarShape: 'Cube',
+					avatarEyes: 'Slant',
+					avatarColor: null,
+					avatarUrl: null,
+					level: 1,
+				}).avatar,
+			).toEqual({ shape: 'Cube', eyes: 'Slant', color: 'mono' });
+		});
+
+		it('clamps an invalid level to the default', () => {
+			expect(
+				toProfileView({
+					name: null,
+					theme: null,
+					avatarShape: null,
+					avatarEyes: null,
+					avatarColor: null,
+					avatarUrl: null,
+					level: 0,
+				}).level,
+			).toBe(DEFAULT_LEVEL);
 		});
 	});
 
-	describe('findSettingsMany', () => {
-		it('returns an empty map without ids and without querying', async () => {
-			const settings = await asUser(testDb, ME, (db) =>
-				findSettingsMany(db, []),
+	describe('findProfilesMany', () => {
+		it('returns defaults for every id without querying', async () => {
+			const views = await asUser(testDb, ME, (db) =>
+				findProfilesMany(db, [ME]),
 			);
 
-			expect(settings.size).toBe(0);
+			expect(views.size).toBe(1);
+			expect(views.get(ME)?.level).toBe(DEFAULT_LEVEL);
 		});
 
 		it('maps rows by user id, deduplicating the filter', async () => {
-			await testDb.sql`insert into profiles (user_id, theme, avatar_shape, avatar_eyes)
-				values (${ME}, 'cyan', 'Circle', 'Dots')`;
+			await testDb.sql`insert into profiles (user_id, theme, avatar_shape, avatar_eyes, avatar_color)
+				values (${ME}, 'cyan', 'Circle', 'Dots', 'lime')`;
 			await testDb.sql`insert into profiles (user_id, theme, avatar_shape, avatar_eyes)
 				values (${THEM}, 'lime', 'Star', 'Rings')`;
 
 			// Con `service_role`: la RLS solo deja leer la fila propia y
 			// esta consulta se usa para enriquecer el perfil de otros.
-			const settings = await asAdmin(testDb, (db) =>
-				findSettingsMany(db, [ME, THEM, ME]),
+			const views = await asAdmin(testDb, (db) =>
+				findProfilesMany(db, [ME, THEM, ME]),
 			);
 
-			expect(settings.size).toBe(2);
-			expect(settings.get(ME)).toEqual({
-				theme: 'cyan',
-				avatar: { shape: 'Circle', eyes: 'Dots' },
+			expect(views.size).toBe(2);
+			expect(views.get(ME)?.avatar).toEqual({
+				shape: 'Circle',
+				eyes: 'Dots',
+				color: 'lime',
 			});
-			expect(settings.get(THEM)).toEqual({
-				theme: 'lime',
-				avatar: { shape: 'Star', eyes: 'Rings' },
+			expect(views.get(THEM)?.avatar).toEqual({
+				shape: 'Star',
+				eyes: 'Rings',
+				color: 'mono',
 			});
 		});
 	});
@@ -147,7 +223,7 @@ describe('profiles.repository', () => {
 			await asUser(testDb, ME, (db) =>
 				saveSettings(db, ME, {
 					theme: 'amber',
-					avatar: { shape: 'Cube', eyes: 'Rings' },
+					avatar: { shape: 'Cube', eyes: 'Rings', color: 'lime' },
 				}),
 			);
 
@@ -157,7 +233,7 @@ describe('profiles.repository', () => {
 
 			expect(settings).toEqual({
 				theme: 'crimson',
-				avatar: { shape: 'Cube', eyes: 'Rings' },
+				avatar: { shape: 'Cube', eyes: 'Rings', color: 'lime' },
 			});
 			const rows = await testDb.sql<{ theme: string }[]>`
 				select theme from profiles where user_id = ${ME}
@@ -166,12 +242,74 @@ describe('profiles.repository', () => {
 			expect(rows).toHaveLength(1);
 		});
 
+		it('keeps name, level and photo when only settings arrive', async () => {
+			await asUser(testDb, ME, (db) => saveProfileName(db, ME, 'Ada'));
+			await asUser(testDb, ME, (db) => setLevel(db, ME, 4));
+			await asUser(testDb, ME, (db) => setAvatarUrl(db, ME, `${ME}/foto.png`));
+
+			await asUser(testDb, ME, (db) =>
+				saveSettings(db, ME, { theme: 'amber' }),
+			);
+
+			const view = await asUser(testDb, ME, (db) => findProfile(db, ME));
+			expect(view.name).toBe('Ada');
+			expect(view.level).toBe(4);
+			expect(view.avatarUrl).toContain('foto.png');
+		});
+
 		it('rejects a value outside the enum (CHECK de la tabla)', async () => {
 			await expect(
 				asUser(testDb, ME, (db) =>
 					saveSettings(db, ME, { theme: 'infrared' as never }),
 				),
 			).rejects.toThrow();
+		});
+	});
+
+	describe('name, level and photo writers', () => {
+		it('saveProfileName stores the name without touching settings', async () => {
+			await asUser(testDb, ME, (db) =>
+				saveSettings(db, ME, { theme: 'amber' }),
+			);
+			await asUser(testDb, ME, (db) => saveProfileName(db, ME, 'Ada'));
+
+			const view = await asUser(testDb, ME, (db) => findProfile(db, ME));
+			expect(view.name).toBe('Ada');
+			expect(view.theme).toBe('amber');
+		});
+
+		it('setLevel stores the level without touching settings', async () => {
+			await asUser(testDb, ME, (db) =>
+				saveSettings(db, ME, { theme: 'amber' }),
+			);
+			expect(await asUser(testDb, ME, (db) => setLevel(db, ME, 5))).toBe(5);
+
+			const view = await asUser(testDb, ME, (db) => findProfile(db, ME));
+			expect(view.level).toBe(5);
+			expect(view.theme).toBe('amber');
+		});
+
+		it('setAvatarUrl stores and clears the photo path', async () => {
+			await asUser(testDb, ME, (db) => setAvatarUrl(db, ME, `${ME}/foto.png`));
+			let view = await asUser(testDb, ME, (db) => findProfile(db, ME));
+			expect(view.avatarUrl).toContain('foto.png');
+
+			await asUser(testDb, ME, (db) => setAvatarUrl(db, ME, null));
+			view = await asUser(testDb, ME, (db) => findProfile(db, ME));
+			expect(view.avatarUrl).toBeNull();
+		});
+
+		it('ensureProfileRow creates the row and never overwrites it', async () => {
+			await asUser(testDb, ME, (db) => ensureProfileRow(db, ME, 'Ada'));
+			let view = await asUser(testDb, ME, (db) => findProfile(db, ME));
+			expect(view.name).toBe('Ada');
+			expect(view.level).toBe(DEFAULT_LEVEL);
+
+			await asUser(testDb, ME, (db) => setLevel(db, ME, 5));
+			await asUser(testDb, ME, (db) => ensureProfileRow(db, ME, 'Otro'));
+			view = await asUser(testDb, ME, (db) => findProfile(db, ME));
+			expect(view.level).toBe(5);
+			expect(view.name).toBe('Ada');
 		});
 	});
 

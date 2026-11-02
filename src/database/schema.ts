@@ -103,15 +103,32 @@ export const profiles = pgTable(
 	'profiles',
 	{
 		userId: uuid('user_id').primaryKey(),
+		// Nombre visible. Fuente gemela de `user_metadata.name` de Auth:
+		// el servicio de perfil las mantiene juntas (ver Paso 1 del
+		// plan de perfil). Null en cuentas que aún no lo fijan.
+		name: text('name'),
 		theme: text('theme'),
 		avatarShape: text('avatar_shape'),
 		avatarEyes: text('avatar_eyes'),
+		// Color solo del avatar: no toca `theme` (la interfaz completa).
+		avatarColor: text('avatar_color'),
+		// Ruta del objeto en el bucket `avatars` (`<userId>/<uuid>.ext`).
+		// La URL pública se construye al responder (ver `avatarPublicUrl`).
+		avatarUrl: text('avatar_url'),
+		// Nivel del piloto. Solo lo sube el servidor (p. ej. `recordMatch`
+		// por umbrales de `totalScore`): el cliente nunca lo envía.
+		level: integer('level').notNull().default(1),
 		createdAt: createdAt(),
 		updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
 			.notNull()
 			.defaultNow(),
 	},
 	(t) => [
+		check(
+			'profiles_name_check',
+			sql`${t.name} is null or char_length(${t.name}) between 1 and 50`,
+		),
+		check('profiles_level_check', sql`${t.level} >= 1`),
 		check(
 			'profiles_theme_check',
 			sql`${t.theme} is null or ${t.theme} in (${sql.raw(
@@ -128,6 +145,13 @@ export const profiles = pgTable(
 			'profiles_avatar_eyes_check',
 			sql`${t.avatarEyes} is null or ${t.avatarEyes} in (${sql.raw(
 				literalList(AVATAR_EYES),
+			)})`,
+		),
+		// El color del avatar reutiliza la paleta de temas sin ser un tema.
+		check(
+			'profiles_avatar_color_check',
+			sql`${t.avatarColor} is null or ${t.avatarColor} in (${sql.raw(
+				literalList(THEMES),
 			)})`,
 		),
 		// Forma y ojos van juntos: si llega uno, llega el otro.

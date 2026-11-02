@@ -13,8 +13,11 @@ por separado y el padre solo guarda un puntero a su commit.
 **Sí:** código backend, tests del backend, su `package.json`/`Dockerfile`,
 docs propias del backend.
 
-**No:** código de frontend (va en `Transcendence-frontend`), SQL suelto
-(va en `database/` del padre), secretos (`.env` nunca se commitea).
+**No:** código de frontend (va en `Transcendence-frontend`), secretos
+(`.env` nunca se commitea). El SQL relacional lo genera Drizzle
+(`drizzle/`); el único SQL a mano del repo es el de Storage
+(`supabase/storage-avatars.sql`), que Drizzle no puede gestionar.
+Otro SQL suelto va en `database/` del padre.
 
 ## 2. Mapa de ramas
 

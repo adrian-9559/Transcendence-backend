@@ -198,7 +198,7 @@ cada uno:
 | `INTERNAL_ERROR` | Fallo al guardar                                      | La BD o el proveedor fallaron al persistir o entregar el mensaje | Reintentar el envío más tarde                                  |
 
 Los errores de la API HTTP (historial, grupos, etc.) van por su cuenta
-con el sobre `{ success, data, error }`: ver [API.md](API.md) §29
+con el sobre `{ success, data, error }`: ver [API.md](API.md) §35
 (catálogo de errores).
 
 ---

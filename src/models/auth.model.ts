@@ -1,27 +1,41 @@
 import { z } from 'zod';
 
 /**
- * Body de `POST /api/auth/login`. El email se normaliza (trim +
- * minúsculas) antes de validar el formato, porque el usuario escribe
- * "  Ada@Example.COM " y debe funcionar igual.
+ * Body de `POST /api/auth/login`. Acepta email **o** nombre de usuario
+ * (exactamente uno) más la contraseña: `{ email, password }` sigue
+ * valiendo igual que antes y `{ username, password }` entra por la
+ * misma puerta. El email se normaliza (trim + minúsculas) antes de
+ * validar el formato, porque el usuario escribe "  Ada@Example.COM "
+ * y debe funcionar igual.
  *
  * La longitud mínima de la contraseña es laxa a propósito: la política
  * real (6+ caracteres) la aplica Supabase. Validarla aquí revelaría las
  * reglas del proveedor antes de tiempo.
  */
+export const usernameSchema = z
+	.string({ error: 'Username is required' })
+	.trim()
+	.min(1, 'Username must not be empty')
+	.max(50, 'Username is too long (max 50 characters)');
+
 export const loginRequestSchema = z
 	.object({
 		email: z
 			.string({ error: 'Email is required' })
 			.trim()
 			.toLowerCase()
-			.pipe(z.email({ error: 'Email is not a valid email address' })),
+			.pipe(z.email({ error: 'Email is not a valid email address' }))
+			.optional(),
+		username: usernameSchema.optional(),
 		password: z
 			.string({ error: 'Password is required' })
 			.min(1, 'Password must not be empty')
 			.max(200, 'Password is too long'),
 	})
-	.strict();
+	.strict()
+	.refine((v) => (v.email === undefined) !== (v.username === undefined), {
+		message: 'Provide either email or username',
+	});
 
 export type LoginRequest = z.infer<typeof loginRequestSchema>;
 
@@ -35,7 +49,7 @@ export type LoginRequest = z.infer<typeof loginRequestSchema>;
  * un login; son los de la tabla de API.md §2.
  */
 export const loginErrorCodes = [
-	/** El email o la contraseña no cuadran (o el email no existe). */
+	/** El identificador o la contraseña no cuadran (o no existe la cuenta). */
 	'INVALID_CREDENTIALS',
 	/** La cuenta existe pero el email aún no está confirmado. */
 	'EMAIL_NOT_CONFIRMED',
@@ -128,4 +142,42 @@ export interface LogoutResponse {
 export interface DeleteAccountResponse {
 	deleted: true;
 	userId: string;
+}
+
+/**
+ * Body de `PATCH /api/auth/profile`. Todo opcional pero al menos un
+ * campo: nombre visible (1–50) y/o correo (se normaliza a minúsculas).
+ * El backend valida, comprueba duplicados y delega el cambio de email
+ * en el proveedor, con su política de confirmación.
+ */
+export const updateProfileSchema = z
+	.object({
+		name: z
+			.string({ error: 'Name must be a string' })
+			.trim()
+			.min(1, 'Name must not be empty')
+			.max(50, 'Name is too long (max 50 characters)')
+			.optional(),
+		email: z
+			.string({ error: 'Email must be a string' })
+			.trim()
+			.toLowerCase()
+			.pipe(z.email({ error: 'Email is not a valid email address' }))
+			.optional(),
+	})
+	.strict()
+	.refine((v) => v.name !== undefined || v.email !== undefined, {
+		message: 'At least one field must be provided',
+	});
+
+export type UpdateProfileRequest = z.infer<typeof updateProfileSchema>;
+
+/**
+ * Respuesta 200 de `PATCH /api/auth/profile`: el usuario final y si el
+ * correo nuevo quedó pendiente de confirmación (el proveedor no lo
+ * aplica hasta que se confirma: el `user` trae entonces el anterior).
+ */
+export interface UpdateProfileResponse {
+	user: import('./user.model').User;
+	emailConfirmationRequired: boolean;
 }

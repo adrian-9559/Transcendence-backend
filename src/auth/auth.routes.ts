@@ -11,11 +11,13 @@ import {
 	loginRequestSchema,
 	logoutRequestSchema,
 	registerRequestSchema,
+	updateProfileSchema,
 	updateSettingsSchema,
 	type DeleteAccountResponse,
 	type LoginResponse,
 	type LogoutResponse,
 	type RegisterResponse,
+	type UpdateProfileResponse,
 	type User,
 	type UserSettings,
 } from '../models';
@@ -25,6 +27,7 @@ import {
 	login,
 	logout,
 	register,
+	updateProfile,
 	updateSettings,
 } from './auth.service';
 
@@ -111,6 +114,21 @@ authRouter.patch(
 		const token = parseBearerToken(req);
 		const input = parseOrThrow(updateSettingsSchema, req.body ?? {});
 		sendOk<UserSettings>(res, await updateSettings(token, input));
+	}),
+);
+
+/**
+ * `PATCH /api/auth/profile` — cambia el nombre visible y/o el correo
+ * del portador del token. Responde 200 con el usuario final y si el
+ * correo nuevo quedó pendiente de confirmación. 400 si el cuerpo no
+ * valida, 409 si el correo es de otra cuenta.
+ */
+authRouter.patch(
+	'/profile',
+	asyncHandler(async (req, res) => {
+		const token = parseBearerToken(req);
+		const input = parseOrThrow(updateProfileSchema, req.body ?? {});
+		sendOk<UpdateProfileResponse>(res, await updateProfile(token, input));
 	}),
 );
 

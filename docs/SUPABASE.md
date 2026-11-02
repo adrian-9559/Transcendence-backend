@@ -59,21 +59,25 @@ Para leer o escribir datos **nunca** se usa `supabase-js`: se usa
 
 ## 3. Política de keys
 
-- Hoy solo existe la **anon key**: respeta RLS y vale para cliente
-  y servidor.
-- La **service_role** (bypass RLS) solo se añadirá cuando un caso lo
-  exija (p. ej. tareas admin), vivirá solo en el `.env` del servidor
-  y jamás saldrá de ahí.
+- La **anon key** respeta RLS y vale para cliente y servidor.
+- La **service_role** (bypass RLS + Admin API) es **obligatoria**: sin
+  ella responden 500 el borrado de cuenta, la búsqueda de usuarios, el
+  enriquecimiento de perfiles, el registro (comprueba el nombre), el
+  login con nombre y la subida de fotos. Vive solo en el `.env` del
+  servidor y jamás sale de ahí.
 - Rotación: genera la nueva en Supabase Dashboard → actualiza tu
   `.env` local → avisa al equipo. Las keys nunca van en código,
   ni en PRs, ni en capturas.
 
 ## 4. Tabla `profiles` y RLS
 
-`public.profiles` guarda los ajustes de cada usuario (`theme`,
-`avatar_shape`, `avatar_eyes`), referenciada a `auth.users(id)` con
-`ON DELETE CASCADE`. Los valores válidos los imponen `CHECK`s gemelos
-de los enums de `src/models/settings.model.ts`.
+`public.profiles` guarda el perfil de cada usuario (`name`,
+`theme`, `avatar_shape`, `avatar_eyes`, `avatar_color`, `avatar_url`
+—ruta de la foto en el bucket—, `level` con `DEFAULT 1`),
+referenciada a `auth.users(id)` con `ON DELETE CASCADE`. Los valores
+válidos los imponen `CHECK`s gemelos de los enums de
+`src/models/settings.model.ts` (`name` admite `NULL` para cuentas
+anteriores; `level >= 1`).
 
 RLS activada con tres políticas (definidas en
 `drizzle/0000_baseline.sql`): cada usuario solo puede leer,
@@ -166,7 +170,45 @@ service_role tras comprobar la membresía con el token del usuario.
 >
 > En un entorno nuevo, lo mismo: la migración crea todo.
 
-## 8. Troubleshooting
+## 8. Tablas `achievements`, `achievement_progress` y `matches`
+
+El catálogo de logros vive en la base de datos (una sola fuente para
+los umbrales):
+
+- `public.achievements` (`code` PK estable, `title`, `description`,
+  `tiers` `jsonb`, `unit`, `scope` ∈ {`global`, `match`}, `mode`
+  anulable, `metric` documental, `active`, `created_at`). Añadir un
+  logro es un `INSERT`; los inactivos se ocultan sin borrar progreso.
+- `public.achievement_progress` (`user_id`, `code`, PK compuesta, ambas
+  FK con `ON DELETE CASCADE`, `value` `numeric`, `updated_at`). Semántica
+  por `scope`: `global` = acumulado de siempre, `match` = mejor marca
+  en una sola partida (solo sube). Sin fila no hay progreso (se lee 0).
+- `public.matches` (una fila por `POST /api/matches`: `user_id`, `mode`,
+  contadores de la partida, `created_at`).
+
+Las tres van con RLS (`authenticated` solo lee catálogo y toca sus
+filas propias; sin `DELETE`). Ver [ORM.md](ORM.md) §6. Los umbrales
+que comparan el frontend y el backend salen de aquí: no duplicarlos
+en código.
+
+## 9. Storage: bucket `avatars`
+
+Las fotos de perfil viven en el bucket **`avatars`** de Supabase
+Storage (lectura pública, escritura mediada por el backend con
+`service_role`). No lo gestiona Drizzle (`tablesFilter` solo cubre
+`public.*`): el SQL está versionado en
+`supabase/storage-avatars.sql` y se aplica **una vez** en el proyecto
+(Dashboard → SQL editor). Es idempotente (policies con `DROP ... IF
+EXISTS`).
+
+El objeto se nombra `<userId>/<uuid>.<ext>` (nunca con datos del
+usuario) y `profiles.avatar_url` guarda la **ruta**, no la URL: la
+pública se construye al responder (`/storage/v1/object/public/avatars/…`).
+Reemplazar borra el objeto anterior; borrar la foto (`DELETE
+/api/auth/avatar`) borra el objeto y deja `avatar_url` a null.
+
+## 10. Troubleshooting
+
 
 | Síntoma                                            | Causa                                                | Solución                                                     |
 | -------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------ |
@@ -176,7 +218,7 @@ service_role tras comprobar la membresía con el token del usuario.
 | `GET /rest/v1/` → 401 "Only service_role"          | La raíz PostgREST exige service_role                 | Normal: el health usa `/auth/v1/health`, válido con anon key |
 | `permission denied for table X`                    | La consulta va con el rol equivocado                | `withUserDb` (RLS) o `withAdminDb` (bypass), según el caso   |
 
-## 9. Migraciones (Drizzle)
+## 11. Migraciones (Drizzle)
 
 Ver **[ORM.md](ORM.md)**: la capa de datos completa (Drizzle, la
 conexión, la RLS emulada, el esquema, las migraciones y los tests).
