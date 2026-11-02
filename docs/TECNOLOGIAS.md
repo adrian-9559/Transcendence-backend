@@ -69,9 +69,12 @@ Supabase es Postgres gestionado con Auth incorporada (proyecto
 `trascendence`, región `eu-west-1`). Detalle en [SUPABASE.md](SUPABASE.md).
 
 - **Tablas propias** (`public.profiles`, `public.friendships`,
-  `public.messages`, `public.groups`, `public.group_members`):
-  definidas en el esquema de Drizzle (`src/database/schema.ts`) y
-  aplicadas al arrancar por el migrador (ver §6).
+  `public.messages`, `public.groups`, `public.group_members`,
+  `public.achievements`, `public.achievement_progress`,
+  `public.matches`): definidas en el esquema de Drizzle
+  (`src/database/schema.ts`) y aplicadas al arrancar por el migrador
+  (ver §6). Las fotos viven en el bucket `avatars` de Storage, fuera
+  de Drizzle (ver [SUPABASE.md](SUPABASE.md) §9).
 - **Auth**: registro, login, sesiones y borrado van contra Supabase
   Auth; el backend es un proxy con validación y modelos propios. El
   frontend **nunca** habla con Supabase directamente (manual de uso
@@ -83,7 +86,8 @@ Supabase es Postgres gestionado con Auth incorporada (proyecto
   `authenticated` antes de cada transacción (§6).
 - **Keys**: la `anon` respeta RLS y vale en cliente y servidor; la
   `service_role` hace bypass y vive **solo** en el servidor para la
-  Admin API (detalle de perfiles al listar amigos, borrado de cuenta).
+  Admin API (detalle de perfiles al listar amigos, borrado de cuenta,
+  registro y login con nombre, edición de perfil, subida de fotos).
   Jamás sale en una respuesta ni va al repo (`.env` ignorado).
 
 ## 5. WebSockets (chat en tiempo real)

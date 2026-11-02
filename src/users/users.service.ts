@@ -22,11 +22,10 @@ import type {
  * `GET /api/users?search=&limit=` — descubre usuarios por nombre o
  * email para poder añadirlos como amigos.
  *
- * Parada intermedia, no la solución final: el nombre vive en el
- * `user_metadata` de Auth y PostgREST no lo expone, así que se pagina
- * `admin.listUsers` y se filtra en memoria. Vale para salir del paso;
- * si la base crece, lo correcto es un índice de búsqueda propio
- * (tabla `profiles` con columna `name` + índice trigram, por ejemplo).
+ * El nombre vive en el `user_metadata` de Auth (con copia de lectura
+ * en `profiles.name`), así que se pagina `admin.listUsers` y se filtra
+ * en memoria. Vale para salir del paso; si la base crece, lo correcto
+ * es buscar sobre `profiles.name` con un índice trigram.
  */
 const LIST_PAGE_SIZE = 100;
 

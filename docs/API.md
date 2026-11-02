@@ -22,36 +22,43 @@ Formato de todo el tráfico: **JSON UTF-8**.
 | 2   | `GET`    | `/health`                     | —      | Liveness: ¿sigue viva la app?               |
 | 3   | `GET`    | `/health/ready`               | —      | Readiness: ¿responde Supabase?              |
 | 4   | `POST`   | `/api/auth/register`          | —      | Crear cuenta con email, contraseña y nombre |
-| 5   | `POST`   | `/api/auth/login`             | —      | Autenticar y obtener sesión                 |
+| 5   | `POST`   | `/api/auth/login`             | —      | Autenticar con email o nombre y obtener sesión |
 | 6   | `GET`    | `/api/auth/me`                | Bearer | Perfil del portador del token               |
 | 7   | `POST`   | `/api/auth/logout`            | Bearer | Revocar la sesión en Supabase               |
 | 8   | `DELETE` | `/api/auth/account`           | Bearer | Borrar la cuenta (irreversible)             |
 | 9   | `GET`    | `/api/auth/settings`          | Bearer | Leer los ajustes guardados                  |
-| 10  | `PATCH`  | `/api/auth/settings`          | Bearer | Guardar theme y/o avatar                    |
-| 11  | `GET`    | `/api/friends`                | Bearer | Amigos, entrantes y salientes               |
-| 12  | `GET`    | `/api/friends/:userId`        | Bearer | Relación con ese usuario                    |
-| 13  | `POST`   | `/api/friends`                | Bearer | Enviar solicitud de amistad                 |
-| 14  | `POST`   | `/api/friends/:userId/accept` | Bearer | Aceptar solicitud entrante                  |
-| 15  | `DELETE` | `/api/friends/:userId`         | Bearer | Rechazar, cancelar o desfacer amistad       |
-| 16  | `WS`     | `/api/chat`                   | Bearer | Chat 1:1 en tiempo real (frames JSON)       |
-| 17  | `GET`    | `/api/chat/:userId/messages`   | Bearer | Historial de la conversación                |
-| 18  | `GET`    | `/api/chat/conversations`     | Bearer | Resumen por amigo con último mensaje        |
-| 19  | `GET`    | `/api/users`                  | Bearer | Buscar usuarios por nombre o email          |
-| 20  | `POST`   | `/api/groups`                 | Bearer | Crear grupo con invitados                   |
-| 21  | `GET`    | `/api/groups`                 | Bearer | Mis grupos con sus miembros                 |
-| 22  | `POST`   | `/api/groups/:groupId/members` | Bearer | Añadir un miembro                          |
-| 23  | `DELETE` | `/api/groups/:groupId/members/:userId` | Bearer | Sacar a un miembro (o salir)         |
-| 24  | `GET`    | `/api/groups/:groupId/messages` | Bearer | Historial del grupo                       |
-| 25  | `DELETE` | `/api/groups/:groupId`   | Bearer | Eliminar el grupo (solo el administrador) |
-| 17  | `GET`    | `/api/chat/:userId/messages`  | Bearer | Historial de la conversación                |
+| 10  | `PATCH`  | `/api/auth/settings`          | Bearer | Guardar theme y/o avatar (con color)        |
+| 11  | `PATCH`  | `/api/auth/profile`           | Bearer | Cambiar nombre visible y/o correo           |
+| 12  | `POST`   | `/api/auth/avatar`            | Bearer | Subir o reemplazar la foto de perfil        |
+| 13  | `DELETE` | `/api/auth/avatar`            | Bearer | Quitar la foto de perfil                    |
+| 14  | `GET`    | `/api/friends`                | Bearer | Amigos, entrantes y salientes               |
+| 15  | `GET`    | `/api/friends/:userId`        | Bearer | Relación con ese usuario                    |
+| 16  | `POST`   | `/api/friends`                | Bearer | Enviar solicitud de amistad                 |
+| 17  | `POST`   | `/api/friends/:userId/accept` | Bearer | Aceptar solicitud entrante                  |
+| 18  | `DELETE` | `/api/friends/:userId`         | Bearer | Rechazar, cancelar o desfacer amistad       |
+| 19  | `WS`     | `/api/chat`                   | Bearer | Chat 1:1 en tiempo real (frames JSON)       |
+| 20  | `GET`    | `/api/chat/:userId/messages`   | Bearer | Historial de la conversación                |
+| 21  | `GET`    | `/api/chat/conversations`     | Bearer | Resumen por amigo con último mensaje        |
+| 22  | `GET`    | `/api/users`                  | Bearer | Buscar usuarios por nombre o email          |
+| 23  | `GET`    | `/api/users/:id`              | Bearer | Perfil público de un piloto                 |
+| 24  | `POST`   | `/api/groups`                 | Bearer | Crear grupo con invitados                   |
+| 25  | `GET`    | `/api/groups`                 | Bearer | Mis grupos con sus miembros                 |
+| 26  | `POST`   | `/api/groups/:groupId/members` | Bearer | Añadir un miembro                          |
+| 27  | `DELETE` | `/api/groups/:groupId/members/:userId` | Bearer | Sacar a un miembro (o salir)        |
+| 28  | `GET`    | `/api/groups/:groupId/messages` | Bearer | Historial del grupo                       |
+| 29  | `DELETE` | `/api/groups/:groupId`   | Bearer | Eliminar el grupo (solo el administrador) |
+| 30  | `GET`    | `/api/achievements`           | Bearer | Catálogo de logros con el progreso propio   |
+| 31  | `POST`   | `/api/matches`                | Bearer | Registrar una partida y sus desbloqueos     |
 
 Lo que cuelgue de `/api` es el contrato versionado del producto. `/` y
 `/health` son operativos y quedan fuera de ese contrato. Si vienes del
 frontend y prefieres el manual de uso con ejemplos, empieza por
 [AUTH.md](AUTH.md).
 
-**Ninguna ruta acepta hoy parámetros de query ni de ruta.** Los datos de
-entrada solo entran por `body` (JSON) y por cabeceras.
+Los datos de entrada viajan en el `body` (JSON), en la query
+(`GET /api/users?search=…`, historiales con `?before&limit`) o en
+parámetros de ruta (`:userId`, `:groupId`, …); `POST
+/api/auth/avatar`, además, acepta `multipart/form-data`.
 
 ### Requisitos comunes a todas
 
@@ -90,7 +97,7 @@ Toda respuesta, éxito o error, tiene las mismas tres claves:
 > **no** se traducen: son identificadores de contrato. Cómo reacciona
 > el cliente a cada código, en [AUTH.md](AUTH.md).
 
-> **Todos los mensajes y por qué ocurre cada uno**: §29 (catálogo de
+> **Todos los mensajes y por qué ocurre cada uno**: §35 (catálogo de
 > errores). Las tablas de cada ruta resumen los suyos; el catálogo los
 > reúne todos.
 
@@ -224,7 +231,7 @@ no hay login.
 | ---------- | ------ | ------------------------------------------------------------------------------------------------------------------------ | ----------- |
 | `email`    | string | Formato de email válido. Se normaliza igual que en el login (trim + minúsculas)                                          | Sí          |
 | `password` | string | 6 a 200 caracteres, con al menos una minúscula, una mayúscula y un número. Cada regla incumplida se informa por separado | Sí          |
-| `name`     | string | Nombre visible, 1 a 50 caracteres tras recortar espacios. Se guarda en `user_metadata`                                   | Sí          |
+| `name`     | string | Nombre visible, 1 a 50 caracteres tras recortar espacios. Se guarda en `user_metadata` y en `profiles.name`. **Único**: 409 si lo tiene otro piloto (insensible a mayúsculas) | Sí |
 
 El objeto es **estricto**: cualquier clave adicional provoca 400.
 
@@ -244,6 +251,10 @@ curl -X POST http://localhost:3000/api/auth/register \
 			"id": "11111111-1111-4111-8111-111111111111",
 			"email": "ada@example.com",
 			"name": "Ada Lovelace",
+			"theme": null,
+			"avatar": null,
+			"level": 1,
+			"avatarUrl": null,
 			"createdAt": "2024-01-01T00:00:00.000Z",
 			"lastSignInAt": null
 		},
@@ -273,6 +284,7 @@ lugar de dar la sesión por hecha.
 | 400    | `BAD_REQUEST`         | Falta un campo, email mal formado, nombre vacío o clave extra                                       |
 | 400    | `BAD_REQUEST`         | Contraseña débil, con el mensaje del proveedor (p. ej. `Password should be at least 6 characters.`) |
 | 409    | `CONFLICT`            | El email ya está registrado                                                                         |
+| 409    | `CONFLICT`            | El nombre ya lo tiene otro piloto (`This name is already taken`)                                    |
 | 429    | `TOO_MANY_REQUESTS`   | Rate limit de Supabase                                                                              |
 | 503    | `SERVICE_UNAVAILABLE` | Supabase Auth caído                                                                                 |
 
@@ -284,23 +296,28 @@ lugar de dar la sesión por hecha.
 
 ## 7. `POST /api/auth/login`
 
-Autentica contra Supabase Auth con email y contraseña, y devuelve la
-sesión. Es la única vía de entrada al resto de la API autenticada.
+Autentica contra Supabase Auth con email **o** nombre de usuario más
+contraseña, y devuelve la sesión. Es la única vía de entrada al resto
+de la API autenticada.
 
-**Admite — body (JSON), ambos campos obligatorios:**
+**Admite — body (JSON), exactamente uno de los dos identificadores:**
 
-| Campo      | Tipo   | Restricciones                                                                                                              | Obligatorio |
-| ---------- | ------ | -------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| `email`    | string | Formato de email válido. Se normaliza antes: recorta espacios y pasa a minúsculas, así que `"  Ada@Example.COM "` funciona | Sí          |
-| `password` | string | 1 a 200 caracteres                                                                                                         | Sí          |
+| Campo      | Tipo   | Restricciones                                                                                                              | Obligatorio      |
+| ---------- | ------ | -------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `email`    | string | Formato de email válido. Se normaliza antes: recorta espacios y pasa a minúsculas, así que `"  Ada@Example.COM "` funciona | Sí, si no hay `username` |
+| `username` | string | Nombre visible, 1 a 50 caracteres (se compara sin distinguir mayúsculas)                                                   | Sí, si no hay `email`    |
+| `password` | string | 1 a 200 caracteres                                                                                                         | Sí               |
 
-El objeto es **estricto**: cualquier clave adicional (por ejemplo
-`role: "admin"`) provoca 400 en lugar de ignorarse.
+Sin ninguno de los dos, o con los dos a la vez: 400. El objeto es
+**estricto**: cualquier clave adicional (por ejemplo `role: "admin"`)
+provoca 400 en lugar de ignorarse.
 
 ```bash
 curl -X POST http://localhost:3000/api/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"email":"ada@example.com","password":"secreto"}'
+# o con el nombre:
+# -d '{"username":"Ada Lovelace","password":"secreto"}'
 ```
 
 **Devuelve** (200):
@@ -313,6 +330,10 @@ curl -X POST http://localhost:3000/api/auth/login \
 			"id": "11111111-1111-4111-8111-111111111111",
 			"email": "ada@example.com",
 			"name": "Ada Lovelace",
+			"theme": "cyan",
+			"avatar": { "shape": "Cube", "eyes": "Slant", "color": "mono" },
+			"level": 1,
+			"avatarUrl": null,
 			"createdAt": "2024-01-01T00:00:00.000Z",
 			"lastSignInAt": "2024-06-01T10:00:00.000Z"
 		},
@@ -336,7 +357,11 @@ Definido en `src/models/user.model.ts`.
 | -------------- | ----------------- | ------------------------------------------------------------ |
 | `id`           | string (UUID)     | Identificador del usuario en Supabase                        |
 | `email`        | string            | Email; cadena vacía en usuarios de teléfono                  |
-| `name`         | string \| null    | Nombre visible (`user_metadata`); null si la cuenta no tiene |
+| `name`         | string \| null    | Nombre visible (copia de `user_metadata` en `profiles.name`); null si la cuenta no tiene |
+| `theme`        | string \| null    | Tema de la interfaz; null si la cuenta aún no tiene fila     |
+| `avatar`       | object \| null    | `{ shape, eyes, color }`; null si no hay avatar              |
+| `level`        | entero >= 1       | Nivel del piloto (solo lo sube el servidor); 1 por defecto   |
+| `avatarUrl`    | string \| null    | URL pública de la foto; null si usa avatar generado          |
 | `createdAt`    | string (ISO 8601) | Fecha de alta                                                |
 | `lastSignInAt` | string \| null    | Último acceso; `null` si nunca ha entrado                    |
 
@@ -369,7 +394,7 @@ el texto puede cambiar, el código no).
 | Status | `code`                | Causa                                          |
 | ------ | --------------------- | ---------------------------------------------- |
 | 400    | `BAD_REQUEST`         | Falta un campo, email mal formado, clave extra |
-| 401    | `INVALID_CREDENTIALS` | Email o contraseña incorrectos                 |
+| 401    | `INVALID_CREDENTIALS` | Email o nombre o contraseña incorrectos        |
 | 403    | `EMAIL_NOT_CONFIRMED` | Email registrado pero sin confirmar            |
 | 403    | `ACCOUNT_DISABLED`    | Cuenta deshabilitada por un administrador      |
 | 429    | `TOO_MANY_REQUESTS`   | Rate limit de Supabase; reintentar más tarde   |
@@ -387,9 +412,10 @@ el texto puede cambiar, el código no).
 }
 ```
 
-> **El 401 es siempre idéntico** exista o no el email. Responder distinto
-> según el caso permitiría enumerar cuentas registradas. El código real
-> que devuelve Supabase solo se escribe en el log del servidor.
+> **El 401 es siempre idéntico** exista o no el identificador. Responder
+> distinto según el caso permitiría enumerar cuentas registradas. El
+> código real que devuelve Supabase solo se escribe en el log del
+> servidor.
 
 Ejemplo de 400 con detalle por campo:
 
@@ -436,6 +462,10 @@ esquema, o token vacío, se rechaza.
 		"id": "11111111-1111-4111-8111-111111111111",
 		"email": "ada@example.com",
 		"name": "Ada Lovelace",
+		"theme": "cyan",
+		"avatar": { "shape": "Cube", "eyes": "Slant", "color": "mono" },
+		"level": 1,
+		"avatarUrl": null,
 		"createdAt": "2024-01-01T00:00:00.000Z",
 		"lastSignInAt": "2024-06-01T10:00:00.000Z"
 	},
@@ -570,13 +600,13 @@ esta ruta sirve para recargarlos desde la página de ajustes.
 ```json
 {
 	"success": true,
-	"data": { "theme": "cyan", "avatar": { "shape": "Cube", "eyes": "Slant" } },
+	"data": { "theme": "cyan", "avatar": { "shape": "Cube", "eyes": "Slant", "color": "mono" } },
 	"error": null
 }
 ```
 
 En cuentas anteriores a los ajustes, `theme` y `avatar` son `null`: el
-frontend cae a sus valores locales (cyan / Cube / Slant).
+frontend cae a sus valores locales (cyan / Cube / Slant / mono).
 
 **Errores:**
 
@@ -597,21 +627,23 @@ operación: nadie puede tocar ajustes ajenos.
 | Campo    | Tipo                                                                           | Obligatorio    |
 | -------- | ------------------------------------------------------------------------------ | -------------- |
 | `theme`  | Uno de `cyan`, `magenta`, `lime`, `amber`, `crimson`, `violet`, `acid`, `mono` | Uno de los dos |
-| `avatar` | Objeto completo `{ shape, eyes }` (ver valores abajo)                          | Uno de los dos |
+| `avatar` | Objeto completo `{ shape, eyes, color }` (ver valores abajo)                   | Uno de los dos |
 
 Valores de `avatar.shape`: `Circle`, `Cube`, `Pill`, `Hexagon`,
 `Hex flat` (con espacio), `Star`, `Heart`, `Flower`, `Sun`, `Diamond`,
 `Egg`, `Ghost`. Valores de `avatar.eyes`: `Slant`, `Dots`, `Squares`,
-`Almonds`, `Rings`, `Hearts`, `Sparkles`, `Stars`, `Diamonds`. Son los
-identificadores exactos del frontend (`src/data/themes.ts`,
-`src/data/eye.ts`): distinguen mayúsculas y el avatar debe venir
-completo (la BD exige ambas columnas a la vez).
+`Almonds`, `Rings`, `Hearts`, `Sparkles`, `Stars`, `Diamonds`. Valores
+de `avatar.color`: los mismos 8 de `theme` (es solo el color del
+avatar: **no** cambia `theme`). Son los identificadores exactos del
+frontend (`src/data/themes.ts`, `src/data/eye.ts`): distinguen
+mayúsculas y el avatar debe venir completo. `level` nunca se acepta
+por aquí (400): solo lo sube el servidor.
 
 ```bash
 curl -X PATCH http://localhost:3000/api/auth/settings \
   -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"theme":"violet","avatar":{"shape":"Hex flat","eyes":"Stars"}}'
+  -d '{"theme":"violet","avatar":{"shape":"Hex flat","eyes":"Stars","color":"violet"}}'
 ```
 
 **Devuelve** (200) los ajustes actualizados:
@@ -621,7 +653,7 @@ curl -X PATCH http://localhost:3000/api/auth/settings \
 	"success": true,
 	"data": {
 		"theme": "violet",
-		"avatar": { "shape": "Hex flat", "eyes": "Stars" }
+		"avatar": { "shape": "Hex flat", "eyes": "Stars", "color": "violet" }
 	},
 	"error": null
 }
@@ -659,7 +691,7 @@ params, por convención del repo.
 				"email": "grace@example.com",
 				"name": "Grace",
 				"theme": "violet",
-				"avatar": { "shape": "Cube", "eyes": "Slant" },
+				"avatar": { "shape": "Cube", "eyes": "Slant", "color": "mono" },
 				"createdAt": "…",
 				"lastSignInAt": "…"
 			}
@@ -958,7 +990,213 @@ que el resto de la API. **Sin resultados responde 200 con `users:
 
 ---
 
-## 22. `POST /api/groups`
+## 22. `GET /api/users/:id`
+
+Perfil público de un piloto: identidad de Auth sin correo ni fechas
+de sesión, más el perfil de `profiles` (nombre, `theme`, `avatar` con
+su `color`, `level` y `avatarUrl`). Sin fila en `profiles` se
+devuelven los valores por defecto (nombre del `user_metadata`,
+`theme`/`avatar` a null, `level: 1`, `avatarUrl: null`).
+
+```bash
+curl http://localhost:3000/api/users/11111111-1111-4111-8111-111111111111 \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+**Devuelve** (200):
+
+```json
+{
+	"success": true,
+	"data": {
+		"id": "11111111-1111-4111-8111-111111111111",
+		"name": "Ada Lovelace",
+		"theme": "violet",
+		"avatar": { "shape": "Hex flat", "eyes": "Stars", "color": "magenta" },
+		"level": 3,
+		"avatarUrl": null,
+		"createdAt": "2024-01-01T00:00:00.000Z"
+	},
+	"error": null
+}
+```
+
+**Errores:** 400 (UUID inválido), 401 y 404 (el piloto no existe).
+
+---
+
+## 23. `PATCH /api/auth/profile`
+
+Cambia el nombre visible y/o el correo del portador del token.
+
+**Admite — body (JSON), al menos un campo, objeto estricto:**
+
+| Campo   | Tipo   | Restricciones                                                                                                                  |
+| ------- | ------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `name`  | string | 1 a 50 caracteres tras recortar. **Único**: 409 si lo tiene otro piloto (insensible a mayúsculas)                            |
+| `email` | string | Formato de email válido; se normaliza a minúsculas. 409 si es de otra cuenta                                                  |
+
+El nombre se escribe en `user_metadata` y en `profiles.name`, en ese
+orden. El correo lo cambia el proveedor con su política de
+confirmación: si la exige, el correo no se aplica hasta confirmarse y
+la respuesta trae `emailConfirmationRequired: true` (el `user`
+devuelto conserva el anterior). Cambiar el correo no invalida la
+sesión.
+
+```bash
+curl -X PATCH http://localhost:3000/api/auth/profile \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Ada L.","email":"nueva@example.com"}'
+```
+
+**Devuelve** (200):
+
+```json
+{
+	"success": true,
+	"data": {
+		"user": { "id": "…", "email": "…", "name": "Ada L.", "theme": "…", "avatar": null, "level": 1, "avatarUrl": null, "createdAt": "…", "lastSignInAt": "…" },
+		"emailConfirmationRequired": false
+	},
+	"error": null
+}
+```
+
+**Errores:** 400 (body vacío, nombre vacío o de más de 50, email
+malformado, clave extra), 401, 409 (nombre o email de otro piloto) y
+503.
+
+---
+
+## 24. `POST /api/auth/avatar`
+
+Sube (o reemplaza) la foto del portador del token. `multipart/form-data`
+con el campo `file`: JPEG, PNG o WebP de 2 MB como máximo. El backend
+la guarda en el bucket `avatars` como `<userId>/<uuid>.<ext>` (nunca
+con datos del usuario), borra la anterior y responde con la URL
+pública, que es estable y cacheable.
+
+```bash
+curl -X POST http://localhost:3000/api/auth/avatar \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -F "file=@foto.png;type=image/png"
+```
+
+**Devuelve** (200) `{ avatarUrl: "<url pública>" }` y guarda la ruta
+en `profiles.avatar_url` (visible en `/me` y en el perfil público).
+
+**Errores:** 400 (sin fichero o MIME no permitido), 401, 413 (más de
+2 MB: `Avatar file is too large (max 2 MB)`), 500 (fallo de subida) y
+503.
+
+---
+
+## 25. `DELETE /api/auth/avatar`
+
+Quita la foto del portador del token y borra el objeto del bucket.
+Idempotente: sin foto se responde éxito igual.
+
+**Devuelve** (200) `{ avatarUrl: null }`.
+
+**Errores:** 401, 500 y 503.
+
+---
+
+## 26. `GET /api/achievements`
+
+Catálogo de logros con el progreso del piloto encima. La respuesta
+lleva el catálogo **entero** aunque el piloto no tenga nada (con
+`value: 0` donde no hay fila de progreso): eso permite pintar sin
+depender de copias locales y hace que un logro nuevo aparezca sin
+desplegar nada.
+
+**Devuelve** (200):
+
+```json
+{
+	"success": true,
+	"data": {
+		"achievements": [
+			{
+				"code": "ACH-001",
+				"title": "The Fast and the Furious",
+				"description": "Alcanza una velocidad de 1000 / 1500 / 2000.",
+				"tiers": [1000, 1500, 2000],
+				"unit": "U/S",
+				"scope": "global",
+				"mode": null,
+				"metric": "maxSpeed",
+				"value": 1840,
+				"updatedAt": "2026-10-27T18:04:11.000Z"
+			}
+		]
+	},
+	"error": null
+}
+```
+
+`updatedAt` solo viaja cuando hay fila de progreso. Sin logros
+activos responde 200 con `achievements: []`, nunca 404.
+
+**Errores:** 401.
+
+---
+
+## 27. `POST /api/matches`
+
+Registra la partida del portador del token, actualiza el progreso y
+responde con lo desbloqueado **en esta llamada**. Suma los globales
+(`max` para `maxSpeed`, suma el resto), guarda la mejor marca en los
+de `scope='match'` (solo si el `mode` encaja; `null` = ambos modos) y
+recalcula el `level` desde el `totalScore` nuevo con los umbrales de
+`LEVEL_THRESHOLDS` (solo sube; el cliente nunca envía el nivel).
+
+**Admite — body (JSON), `mode` obligatorio, el resto opcional (ausente
+= 0 salvo `timeMs`):**
+
+| Campo                | Tipo              | Cuándo aplica              |
+| -------------------- | ----------------- | -------------------------- |
+| `mode`               | `landing` \| `race` | Siempre                   |
+| `score`              | number ≥ 0        | Puntuación (y `totalScore`) |
+| `maxSpeed`           | number ≥ 0        | Velocidad punta            |
+| `avgSpeed`           | number ≥ 0        | Solo `landing`             |
+| `distance`           | number ≥ 0        | Kilómetros                 |
+| `terrainTons`        | number ≥ 0        | Solo `landing`             |
+| `asteroidsDestroyed` | entero ≥ 0        | Solo `race`                |
+| `playerHits`         | entero ≥ 0        | Golpes a jugadores         |
+| `hitAllPlayers`      | boolean           | Golpeó a todos en la partida |
+| `timeMs`             | number > 0        | Duración (obligatorio; no desbloquea) |
+
+```bash
+curl -X POST http://localhost:3000/api/matches \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"mode":"landing","score":41200,"maxSpeed":1840,"avgSpeed":468,"distance":12400,"terrainTons":3500,"playerHits":14,"hitAllPlayers":true,"timeMs":84200}'
+```
+
+**Devuelve** (201):
+
+```json
+{
+	"success": true,
+	"data": {
+		"match": { "id": "…", "recordedAt": "2026-10-27T18:04:11.000Z" },
+		"unlocked": [{ "code": "ACH-001", "tier": 2 }]
+	},
+	"error": null
+}
+```
+
+`unlocked` lleva solo los niveles recién desbloqueados (`tier` es la
+posición 1-based en `tiers`); vacío si la partida no desbloquea nada
+(la partida sí se registró).
+
+**Errores:** 400 (`mode` desconocido o cuerpo ilegible), 401 y 503.
+
+---
+
+## 28. `POST /api/groups`
 
 Crea un grupo con un nombre y al menos otro invitado. El creador
 queda incluido siempre y es el **administrador** del grupo: es el único
@@ -994,7 +1232,7 @@ existir (si no, 404 y no se crea nada).
 `memberIds` vacío o con UUID inválido, o sin ningún otro miembro),
 401, 404 (invitado inexistente) y 503.
 
-## 23. `GET /api/groups`
+## 29. `GET /api/groups`
 
 Lista los grupos donde el usuario es miembro, cada uno con sus
 miembros enriquecidos. Un usuario solo ve sus propios grupos; si no
@@ -1004,7 +1242,7 @@ pertenece a ninguno responde 200 con `groups: []`.
 
 **Errores:** 401 y 503.
 
-## 24. `POST /api/groups/:groupId/members`
+## 30. `POST /api/groups/:groupId/members`
 
 Añade un miembro al grupo. Solo un miembro puede invitar; no hace
 falta ser administrador para hacerlo. Si el usuario no es miembro
@@ -1032,7 +1270,7 @@ Con una invitación repetida no se manda ningún aviso (ver
 404 (no eres miembro, el grupo no existe o el destino no existe) y
 503.
 
-## 25. `DELETE /api/groups/:groupId/members/:userId`
+## 31. `DELETE /api/groups/:groupId/members/:userId`
 
 Saca a un miembro del grupo. Cualquier miembro puede sacar a
 cualquiera, incluido uno mismo: **salir del grupo es esta misma ruta
@@ -1058,7 +1296,7 @@ reciben `{ type: "member_removed", groupId, name, userId, removedBy }`
 administrador y no lo eres), 404 (no eres miembro o el grupo no existe)
 y 503.
 
-## 26. `GET /api/groups/:groupId/messages`
+## 32. `GET /api/groups/:groupId/messages`
 
 Historial del grupo en orden cronológico (los más antiguos primero),
 con la misma forma que el historial 1:1 pero cada mensaje lleva `to`
@@ -1084,7 +1322,7 @@ acepta `to` con el UUID del grupo además del UUID de amigo.
 
 ---
 
-## 27. `DELETE /api/groups/:groupId`
+## 33. `DELETE /api/groups/:groupId`
 
 Elimina el grupo entero: sus mensajes y sus membresías caen en
 cascada. **Solo el administrador —quien lo creó— puede hacerlo**:
@@ -1111,7 +1349,7 @@ conversación en la UI (ver [CHAT.md](CHAT.md) §3).
 
 ---
 
-## 28. Comportamiento transversal
+## 34. Comportamiento transversal
 
 ### 404
 
@@ -1161,7 +1399,7 @@ permite despliegues sin cortes.
 
 ---
 
-## 29. Catálogo de errores
+## 35. Catálogo de errores
 
 Todos los mensajes que puede devolver la API, con **por qué ocurre**
 cada uno. Cada error tiene tres partes:
@@ -1173,7 +1411,7 @@ cada uno. Cada error tiene tres partes:
 - `error.details` — solo en validaciones (400): lista
   `{ field, message }`.
 
-Las tablas de cada ruta (§4–§27) resumen los errores de esa ruta; este
+Las tablas de cada ruta (§4–§33) resumen los errores de esa ruta; este
 catálogo es la lista completa y el "por qué" de cada uno.
 
 ### Envoltura y middlewares (todas las rutas)
@@ -1190,7 +1428,7 @@ catálogo es la lista completa y el "por qué" de cada uno.
 
 | `code`                  | Status | `message`                                     | Por qué ocurre                                                                                                                     |
 | ----------------------- | ------ | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `INVALID_CREDENTIALS`   | 401    | `Invalid email or password`                   | El email no existe **o** la contraseña no cuadran. Supabase devuelve el mismo código para los dos casos y aquí sale idéntico: distinguirlos permitiría enumerar cuentas. |
+| `INVALID_CREDENTIALS`   | 401    | `Invalid email or password`                   | El email o el nombre no existe **o** la contraseña no cuadra. Supabase devuelve el mismo código para todos los casos y aquí sale idéntico: distinguirlos permitiría enumerar cuentas. |
 | `EMAIL_NOT_CONFIRMED`   | 403    | `Confirm your email before signing in`        | La cuenta existe pero el email aún no está confirmado (Supabase: `email_not_confirmed`). Solo aplica si el proyecto activa la confirmación.  |
 | `ACCOUNT_DISABLED`      | 403    | `This account is disabled`                    | Un administrador ha deshabilitado la cuenta (Supabase: `user_banned`). No reintentes: no va a pasar.                              |
 | `TOO_MANY_REQUESTS`     | 429    | `Too many attempts. Try again later`          | Rate limit de Supabase (demasiados intentos o emails). Esperar y reintentar.                                                      |
@@ -1203,6 +1441,7 @@ catálogo es la lista completa y el "por qué" de cada uno.
 | `UNAUTHORIZED`          | 401    | `Session already closed or token invalid`     | Logout de una sesión que ya no existe (idempotente, pero se avisa).                                                                |
 | `BAD_REQUEST`           | 400    | `Invalid request data`                       | Body de login o registro que no valida (ver `details`).                                                                           |
 | `CONFLICT`              | 409    | `This email is already registered`            | Ya hay una cuenta con ese email. **Sí** lo dice: es la única forma de guiar a quien va a registrarse hacia el login.                 |
+| `CONFLICT`              | 409    | `This name is already taken`                  | El nombre visible ya lo tiene otro piloto (comparación insensible a mayúsculas). Vale en el registro y en `PATCH /api/auth/profile`. |
 | `BAD_REQUEST`           | 400    | *(el del proveedor, p. ej. `Password should be at least 6 characters`)* | El proveedor rechaza el registro: contraseña débil, registro cerrado, etc. Se pasa su mensaje tal cual porque es útil y no sensible. |
 | `BAD_REQUEST`           | 400    | `Registration failed`                        | El registro falló sin un código ni un mensaje utilizable.                                                                         |
 | `INTERNAL_ERROR`        | 500    | `Supabase returned an incomplete register response` | Auth respondió sin usuario tras el registro.                                                                                |
@@ -1253,6 +1492,13 @@ catálogo es la lista completa y el "por qué" de cada uno.
 | `SERVICE_UNAVAILABLE` | 503    | `Supabase is unreachable`                    | El health check no pudo comprobar Supabase: `GET /health/ready` responde 503.             |
 | `INTERNAL_ERROR`      | 500    | `User settings are unavailable`              | Fallo de la base de datos al leer o guardar los ajustes del usuario.                             |
 | `INTERNAL_ERROR`      | 500    | `Supabase returned an empty settings row`    | El guardado de ajustes no devolvió fila.                                                 |
+| `INTERNAL_ERROR`      | 500    | `Profile update failed`                      | El cambio de nombre o email falló en el proveedor tras validar.                                               |
+| `INTERNAL_ERROR`      | 500    | `Supabase returned an empty profile row`     | La escritura del perfil no devolvió fila.                                                                  |
+| `INTERNAL_ERROR`      | 500    | `Avatar upload failed`                       | La subida al bucket `avatars` falló. Aplica también la nota de Storage de `DEPLOY.md` §2.                     |
+| `BAD_REQUEST`         | 400    | `Avatar file is required (JPEG, PNG or WebP)` | `POST /api/auth/avatar` sin campo `file` o con un MIME no permitido.                                       |
+| `BAD_REQUEST`         | 400    | `Invalid avatar upload`                      | La subida multipart falló antes de procesarse.                                                             |
+| `PAYLOAD_TOO_LARGE`   | 413    | `Avatar file is too large (max 2 MB)`        | La foto pasa de 2 MB. Comprimir en el cliente antes de enviar.                                             |
+| `NOT_FOUND`           | 404    | `User not found`                             | `GET /api/users/:id` con un UUID que no es de ningún piloto.                                                |
 
 ### Errores del WebSocket
 
@@ -1268,7 +1514,7 @@ El chat por socket **no** usa el sobre HTTP: manda frames
 
 ---
 
-## 30. Modelos
+## 36. Modelos
 
 Viven en `src/models/` y son la fuente de verdad del contrato. Cada uno
 es un esquema Zod que valida y genera su tipo a la vez (`z.infer`), así
@@ -1276,23 +1522,26 @@ que tipo y validación no pueden desincronizarse.
 
 | Archivo               | Qué define                                                                                                                     |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `user.model.ts`       | `userSchema` / `User` — perfil público                                                                                         |
+| `user.model.ts`       | `userSchema` / `User` (+ `level`, `avatarUrl`), `publicUserSchema` / `PublicUser` (perfil público sin email ni sesiones), `userIdParamSchema` |
 | `session.model.ts`    | `sessionSchema` / `Session` — tokens y caducidad                                                                               |
-| `auth.model.ts`       | login, register y logout: esquemas de entrada, tipos y respuestas                                                              |
+| `auth.model.ts`       | login (email **o** `username`), register, logout y `updateProfileSchema` / `UpdateProfileResponse` (`PATCH /api/auth/profile`) |
 | `friendship.model.ts` | `addFriendSchema`, `friendIdParamSchema`, `friendshipStatusSchema` / `Friendship`, `FriendsListResponse`, `FriendshipResponse` |
 | `chat.model.ts`       | frames `auth`/`send` (`to`: amigo o grupo), `chatHistoryQuerySchema` / `ChatMessage`, `ChatHistoryResponse`, `Conversation`, `ConversationsResponse` |     |
 | `group.model.ts`      | `createGroupSchema` (`name` 1–50, `memberIds` ≥1), `groupIdParamSchema`, `addMemberSchema` / `ChatGroup` (miembros `User[]`, `adminId`), `GroupListResponse`, `CreateGroupRequest`, `AddMemberRequest`, `RemoveMemberResponse`, `DeleteGroupResponse` |
-| `settings.model.ts`   | `themeSchema`, `avatarSchema`, `updateSettingsSchema` / `Theme`, `Avatar`, `UserSettings`                                      |
+| `settings.model.ts`   | `themeSchema`, `avatarSchema` (`shape`, `eyes`, **`color`**), `updateSettingsSchema` / `Theme`, `Avatar`, `UserSettings`       |
+| `achievement.model.ts` | `matchModeSchema`, `recordMatchSchema`, `AchievementWithProgress`, `UnlockedTier`, `RecordMatchResponse` — catálogo y partidas |
 
-El `User` incluye `name` (string o null, en `user_metadata`) más
-`theme` y `avatar` (en la tabla `profiles`; nulos si la cuenta aún no
+El `User` incluye `name` (copia de `user_metadata` en
+`profiles.name`) más `theme`, `avatar` (con `color`), `level` y
+`avatarUrl` (en la tabla `profiles`; nulos o `1` si la cuenta aún no
 tiene fila). El login los devuelve sin peticiones extra del cliente.
+El `PublicUser` es lo mismo sin `email` ni `lastSignInAt`.
 
 Para añadir un campo al perfil se toca el modelo, no la ruta.
 
 ---
 
-## 31. Cómo añadir una ruta nueva
+## 37. Cómo añadir una ruta nueva
 
 1. **Modelo** en `src/models/`: esquema Zod + tipo. Si acepta datos de
    entrada, ese esquema es también su validación.

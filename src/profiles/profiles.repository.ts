@@ -1,4 +1,4 @@
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { ApiError } from '../common/http/api-error';
 import { mapDatabaseError } from '../database/errors';
 import { profiles } from '../database/schema';
@@ -304,6 +304,28 @@ async function readProfileRow(
 		.where(eq(profiles.userId, userId))
 		.limit(1);
 	return rows[0] ?? null;
+}
+
+/**
+ * Dueño de un nombre visible (comparación insensible a mayúsculas), o
+ * null si nadie lo tiene en la tabla. Segunda pata de la unicidad del
+ * nombre junto al `user_metadata` de Auth: cubre filas escritas a mano
+ * o desincronizadas. Quien llama excluye al propio usuario.
+ */
+export async function findProfileNameOwner(
+	db: Db,
+	lowerName: string,
+): Promise<string | null> {
+	try {
+		const rows = await db
+			.select({ userId: profiles.userId })
+			.from(profiles)
+			.where(sql`lower(${profiles.name}) = ${lowerName}`)
+			.limit(1);
+		return rows[0]?.userId ?? null;
+	} catch (error) {
+		throw mapProfileError(error, 'read');
+	}
 }
 
 /**
