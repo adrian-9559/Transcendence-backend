@@ -1,4 +1,12 @@
-CREATE TABLE "achievement_progress" (
+-- Logros y partidas: catálogo en la base de datos (una sola fuente
+-- para los umbrales) + progreso por piloto + registro de partidas.
+--
+-- Idempotente a propósito, como la baseline: `CREATE TABLE IF NOT
+-- EXISTS`, constraints con guarda (`DO ... IF NOT EXISTS`), políticas
+-- con `DROP POLICY IF EXISTS` + `CREATE POLICY` y semilla con
+-- `ON CONFLICT DO NOTHING`. Una aplicación a medias se puede repetir
+-- sin romper nada.
+CREATE TABLE IF NOT EXISTS "achievement_progress" (
 	"user_id" uuid NOT NULL,
 	"code" text NOT NULL,
 	"value" numeric DEFAULT '0' NOT NULL,
@@ -6,7 +14,7 @@ CREATE TABLE "achievement_progress" (
 	CONSTRAINT "achievement_progress_pkey" PRIMARY KEY("user_id","code")
 );
 --> statement-breakpoint
-CREATE TABLE "achievements" (
+CREATE TABLE IF NOT EXISTS "achievements" (
 	"code" text PRIMARY KEY NOT NULL,
 	"title" text NOT NULL,
 	"description" text NOT NULL,
@@ -22,7 +30,7 @@ CREATE TABLE "achievements" (
 	CONSTRAINT "achievements_global_mode_check" CHECK ("achievements"."scope" <> 'global' or "achievements"."mode" is null)
 );
 --> statement-breakpoint
-CREATE TABLE "matches" (
+CREATE TABLE IF NOT EXISTS "matches" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"user_id" uuid NOT NULL,
 	"mode" text NOT NULL,
@@ -39,11 +47,29 @@ CREATE TABLE "matches" (
 	CONSTRAINT "matches_mode_check" CHECK ("matches"."mode" in ('landing', 'race'))
 );
 --> statement-breakpoint
-ALTER TABLE "achievement_progress" ADD CONSTRAINT "achievement_progress_code_fkey" FOREIGN KEY ("code") REFERENCES "public"."achievements"("code") ON DELETE cascade ON UPDATE no action;
+DO $$ BEGIN
+	IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'achievements_global_mode_check') THEN
+		ALTER TABLE "achievements" ADD CONSTRAINT "achievements_global_mode_check" CHECK ("achievements"."scope" <> 'global' or "achievements"."mode" is null);
+	END IF;
+END $$;
 --> statement-breakpoint
-ALTER TABLE "achievement_progress" ADD CONSTRAINT "achievement_progress_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "auth"."users"("id") ON DELETE cascade;
+DO $$ BEGIN
+	IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'achievement_progress_code_fkey') THEN
+		ALTER TABLE "achievement_progress" ADD CONSTRAINT "achievement_progress_code_fkey" FOREIGN KEY ("code") REFERENCES "public"."achievements"("code") ON DELETE cascade ON UPDATE no action;
+	END IF;
+END $$;
 --> statement-breakpoint
-ALTER TABLE "matches" ADD CONSTRAINT "matches_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "auth"."users"("id") ON DELETE cascade;
+DO $$ BEGIN
+	IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'achievement_progress_user_id_fkey') THEN
+		ALTER TABLE "achievement_progress" ADD CONSTRAINT "achievement_progress_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "auth"."users"("id") ON DELETE cascade;
+	END IF;
+END $$;
+--> statement-breakpoint
+DO $$ BEGIN
+	IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'matches_user_id_fkey') THEN
+		ALTER TABLE "matches" ADD CONSTRAINT "matches_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "auth"."users"("id") ON DELETE cascade;
+	END IF;
+END $$;
 --> statement-breakpoint
 ALTER TABLE "achievements" ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
@@ -51,15 +77,35 @@ ALTER TABLE "achievement_progress" ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 ALTER TABLE "matches" ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
+DROP POLICY IF EXISTS "achievements_select_all" ON "achievements";
+--> statement-breakpoint
+DROP POLICY IF EXISTS "catalogo legible" ON "achievements";
+--> statement-breakpoint
 CREATE POLICY "achievements_select_all" ON "achievements" FOR SELECT USING (true);
+--> statement-breakpoint
+DROP POLICY IF EXISTS "achievement_progress_select_own" ON "achievement_progress";
+--> statement-breakpoint
+DROP POLICY IF EXISTS "progreso propio" ON "achievement_progress";
 --> statement-breakpoint
 CREATE POLICY "achievement_progress_select_own" ON "achievement_progress" FOR SELECT USING (auth.uid() = user_id);
 --> statement-breakpoint
+DROP POLICY IF EXISTS "achievement_progress_insert_own" ON "achievement_progress";
+--> statement-breakpoint
+DROP POLICY IF EXISTS "progreso propio insert" ON "achievement_progress";
+--> statement-breakpoint
 CREATE POLICY "achievement_progress_insert_own" ON "achievement_progress" FOR INSERT WITH CHECK (auth.uid() = user_id);
+--> statement-breakpoint
+DROP POLICY IF EXISTS "achievement_progress_update_own" ON "achievement_progress";
+--> statement-breakpoint
+DROP POLICY IF EXISTS "progreso propio update" ON "achievement_progress";
 --> statement-breakpoint
 CREATE POLICY "achievement_progress_update_own" ON "achievement_progress" FOR UPDATE USING (auth.uid() = user_id);
 --> statement-breakpoint
+DROP POLICY IF EXISTS "matches_select_own" ON "matches";
+--> statement-breakpoint
 CREATE POLICY "matches_select_own" ON "matches" FOR SELECT USING (auth.uid() = user_id);
+--> statement-breakpoint
+DROP POLICY IF EXISTS "matches_insert_own" ON "matches";
 --> statement-breakpoint
 CREATE POLICY "matches_insert_own" ON "matches" FOR INSERT WITH CHECK (auth.uid() = user_id);
 --> statement-breakpoint
