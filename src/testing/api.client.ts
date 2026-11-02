@@ -20,7 +20,13 @@ export interface ApiResponse<T = unknown> {
 /** Petición encadenable y awaitable, con los verbos que usamos. */
 export interface ApiCall extends PromiseLike<ApiResponse> {
 	send(body?: unknown): ApiCall;
+	attach(
+		field: string,
+		file: Buffer,
+		options?: string | { filename?: string; contentType?: string },
+	): ApiCall;
 	set(field: string, value: string): ApiCall;
+	set(headers: Record<string, string>): ApiCall;
 	header(field: string, value: string): ApiCall;
 	timeout(ms: number): ApiCall;
 }

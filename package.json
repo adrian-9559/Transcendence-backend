@@ -8,9 +8,6 @@
 	"engines": {
 		"node": "24.x"
 	},
-	"overrides": {
-		"multer": "^2.4.0"
-	},
 	"scripts": {
 		"build": "rm -rf dist && tsc -p tsconfig.build.json",
 		"format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
@@ -36,6 +33,7 @@
 		"drizzle-orm": "^0.45.4",
 		"express": "^5.2.1",
 		"helmet": "^8.3.0",
+		"multer": "2.5.0",
 		"postgres": "^3.4.9",
 		"ws": "^8.22.0",
 		"zod": "^4.6.5"
@@ -48,6 +46,7 @@
 		"@types/cors": "^2.8.19",
 		"@types/express": "^5.0.0",
 		"@types/jest": "^30.0.0",
+		"@types/multer": "^2.3.0",
 		"@types/node": "^24.0.0",
 		"@types/supertest": "^7.2.1",
 		"@types/ws": "^8.18.2",

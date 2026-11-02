@@ -3,8 +3,11 @@ import { logger } from '../common/logger';
 import { fetchAuthUser, toPublicUser } from '../auth/auth.service';
 import { getSupabaseAdminClient } from '../supabase/supabase.client';
 import { withAdminDb, withUserDb } from '../database/client';
-import type { User, UserSettings } from '../models';
-import { findSettingsMany } from '../profiles/profiles.repository';
+import type { User } from '../models';
+import {
+	emptyProfileView,
+	findProfilesMany,
+} from '../profiles/profiles.repository';
 import {
 	acceptAsAddressee,
 	createPending,
@@ -182,7 +185,7 @@ export async function ensureUserExists(userId: string): Promise<void> {
 export async function enrichUsers(ids: string[]): Promise<User[]> {
 	if (ids.length === 0) return [];
 	const admin = getSupabaseAdminClient();
-	const settingsById = await withAdminDb((db) => findSettingsMany(db, ids));
+	const viewsById = await withAdminDb((db) => findProfilesMany(db, ids));
 
 	return Promise.all(
 		ids.map(async (id) => {
@@ -190,11 +193,7 @@ export async function enrichUsers(ids: string[]): Promise<User[]> {
 			if (error || !data.user) {
 				throw ApiError.internal('Could not resolve friend profile');
 			}
-			const settings: UserSettings = settingsById.get(id) ?? {
-				theme: null,
-				avatar: null,
-			};
-			return toPublicUser(data.user, settings);
+			return toPublicUser(data.user, viewsById.get(id) ?? emptyProfileView());
 		}),
 	);
 }

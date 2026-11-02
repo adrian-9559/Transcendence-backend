@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { achievementsRouter } from './achievements/achievements.routes';
 import { authRouter } from './auth/auth.routes';
+import { avatarsRouter } from './avatars/avatars.routes';
 import { chatRouter } from './chat/chat.routes';
 import { friendsRouter } from './friends/friends.routes';
 import { groupsRouter } from './groups/groups.routes';
@@ -15,6 +16,7 @@ import { usersRouter } from './users/users.routes';
 export const apiRouter = Router();
 
 apiRouter.use('/auth', authRouter);
+apiRouter.use('/auth/avatar', avatarsRouter);
 apiRouter.use('/friends', friendsRouter);
 apiRouter.use('/chat', chatRouter);
 apiRouter.use('/users', usersRouter);
