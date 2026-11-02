@@ -53,9 +53,15 @@ describe('profiles.repository', () => {
 	it('does not see the row of another user (RLS)', async () => {
 		await testDb.sql`insert into profiles (user_id, theme) values (${THEM}, 'violet')`;
 
-		const settings = await asUser(testDb, ME, (db) => findSettings(db, ME));
+		const view = await asUser(testDb, ME, (db) => findProfile(db, ME));
 
-		expect(settings).toEqual({ theme: null, avatar: null });
+		expect(view).toEqual({
+			name: null,
+			theme: null,
+			avatar: null,
+			avatarUrl: null,
+			level: 1,
+		});
 	});
 });
 ```
