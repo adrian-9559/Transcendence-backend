@@ -30,6 +30,8 @@ API en producción: <https://transcendence-backend-6pzf.onrender.com>
 
 - **[docs/AUTH.md](docs/AUTH.md)** — qué mandar y qué recibes en cada
   flujo de autenticación, con ejemplos listos para copiar.
+- **[docs/PERFIL.md](docs/PERFIL.md)** — guía de configuración del
+  usuario: nombre, correo, tema, avatar, foto y nivel en una página.
 - **[docs/CHAT.md](docs/CHAT.md)** — cómo funciona el chat (protocolo,
   persistencia, reconexión) y cómo integrarlo desde el frontend.
 - **[docs/API.md](docs/API.md)** — referencia ruta por ruta del contrato
