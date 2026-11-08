@@ -1,7 +1,9 @@
 # Auth — guía de integración para el frontend
 
 Cómo registrar usuarios, iniciar sesión y llamar a la API autenticada.
-Si buscas la referencia ruta por ruta, está en [API.md](API.md); esto es
+Si buscas la referencia ruta por ruta, está en [API.md](API.md); la
+guía de configuración del perfil (nombre, correo, tema, avatar, foto
+y nivel), en [PERFIL.md](PERFIL.md); esto es
 el manual de uso desde el cliente.
 
 URLs base:
