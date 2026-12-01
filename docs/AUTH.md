@@ -172,6 +172,48 @@ if (!body.success) {
 
 ---
 
+## 3b. Entrar con Google — `POST /api/auth/google`
+
+> Guía completa y dedicada (activación en Google Cloud y Supabase,
+> contrato, integración GIS y redirect, seguridad, tests, checklist):
+> [GOOGLE_AUTH.md](GOOGLE_AUTH.md).
+
+Requiere el proveedor Google activado en Supabase (Dashboard →
+Authentication → Providers → Google). El frontend obtiene el `idToken`
+con Google Identity Services (botón "Sign in with Google") y lo envía
+aquí; el backend lo canjea con `signInWithIdToken` y responde 200 con
+`{ user, session }`, igual que el login (sin
+`emailConfirmationRequired`: Google ya verificó el email).
+
+```ts
+const res = await fetch(`${API}/api/auth/google`, {
+	method: 'POST',
+	headers: { 'Content-Type': 'application/json' },
+	body: JSON.stringify({ idToken }), // opcional: { idToken, name }
+});
+const { user, session } = (await res.json()).data;
+```
+
+- `name` solo se usa en la primera entrada (cuando aún no hay fila en
+  `profiles`); después se ignora (el nombre lo manda
+  `PATCH /api/auth/profile`). Si se omite, se usa el nombre que traiga
+  Google (`full_name` / `name`) o el prefijo del email.
+- Si el nombre de Google lo tiene otro piloto, **no** hay 409: se deriva
+  uno libre (`<nombre> <4 del id>`) para no dejar la cuenta sin perfil.
+- Alternativa sin GIS: `GET /api/auth/google/url?redirectTo=<url>`
+  devuelve `{ url }` (consentimiento de Google); el frontend redirige
+  allí y Supabase devuelve al `redirectTo` con la sesión.
+
+**Si falla:**
+
+| Status | Qué significa | Qué hacer en la UI |
+| ------ | ------------- | ------------------- |
+| 400 | Body sin `idToken` | Error de integración (no del usuario) |
+| 401 | `idToken` caducado o falso | "No hemos podido entrar con Google, inténtalo de nuevo" |
+| 503 | Proveedor no activado en Supabase o Supabase caído | Aviso genérico + reintentar |
+
+---
+
 ## 4. Peticiones autenticadas
 
 Todas las rutas privadas piden la cabecera:
