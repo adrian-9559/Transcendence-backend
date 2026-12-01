@@ -10,6 +10,9 @@ import {
 	sessionSchema,
 	userSchema,
 	type DeleteAccountResponse,
+	type GoogleLoginRequest,
+	type GoogleLoginResponse,
+	type GoogleOAuthUrlResponse,
 	type LoginErrorCode,
 	type LoginRequest,
 	type LoginResponse,
@@ -116,6 +119,207 @@ export async function register(
 		session: data.session ? toSession(data.session) : null,
 		emailConfirmationRequired: !data.session,
 	};
+}
+
+/**
+ * `POST /api/auth/google` — entra con Google mediante el `idToken`
+ * que el frontend obtiene de Google Identity Services. Se canjea en
+ * Supabase con `signInWithIdToken({ provider: 'google' })`, que crea
+ * la cuenta si es la primera vez y devuelve la sesión igual que el
+ * login con contraseña.
+ *
+ * Requiere el proveedor Google activado en el proyecto de Supabase
+ * (Dashboard → Authentication → Providers → Google). Sin él, Supabase
+ * rechaza el canje y aquí sale 503/400 según el caso.
+ *
+ * El nombre sigue la misma regla de unicidad que el registro, pero sin
+ * 409: si el nombre de Google lo tiene otro piloto, se deriva uno
+ * libre (`<nombre> <4 del id>`) para no dejar la cuenta recién creada
+ * sin perfil. El usuario puede cambiarlo después en
+ * `PATCH /api/auth/profile`.
+ */
+export async function loginWithGoogle(
+	input: GoogleLoginRequest,
+): Promise<GoogleLoginResponse> {
+	const supabase = getSupabaseClient();
+	const { data, error } = await supabase.auth.signInWithIdToken({
+		provider: 'google',
+		token: input.idToken,
+	});
+
+	if (error) throw mapOAuthError(error);
+	if (!data.user || !data.session) {
+		throw ApiError.internal('Supabase returned an incomplete OAuth response');
+	}
+
+	const preferredName =
+		input.name ?? googleDisplayName(data.user) ?? emailPrefix(data.user);
+	await ensureGoogleProfileRowBestEffort(
+		data.user.id,
+		preferredName,
+		data.session,
+	);
+
+	const view = await readProfileView(data.user.id);
+	return {
+		user: toPublicUser(data.user, view),
+		session: toSession(data.session),
+	};
+}
+
+/**
+ * `GET /api/auth/google/url` — URL de consentimiento de Google para el
+ * flujo redirect clásico (el frontend redirige allí y Supabase devuelve
+ * al `redirectTo` con la sesión en el fragmento). Alternativa al
+ * `idToken` cuando el cliente no usa Google Identity Services.
+ */
+export async function getGoogleOAuthUrl(
+	redirectTo?: string,
+): Promise<GoogleOAuthUrlResponse> {
+	const supabase = getSupabaseClient();
+	const { data, error } = await supabase.auth.signInWithOAuth({
+		provider: 'google',
+		options: {
+			...(redirectTo ? { redirectTo } : {}),
+			skipBrowserRedirect: true,
+		},
+	});
+
+	if (error) throw mapOAuthError(error);
+	if (!data.url) throw ApiError.internal('OAuth provider returned no URL');
+	return { url: data.url };
+}
+
+/** Nombre que trae Google en la metadata (`full_name` o `name`). */
+function googleDisplayName(user: SupabaseUser): string | null {
+	const metadata = (user.user_metadata ?? {}) as Record<string, unknown>;
+	for (const key of ['full_name', 'name']) {
+		const parsed = z.string().trim().min(1).max(50).safeParse(metadata[key]);
+		if (parsed.success) return parsed.data;
+	}
+	return null;
+}
+
+/** Prefijo del email como último recurso para el nombre visible. */
+function emailPrefix(user: SupabaseUser): string | null {
+	const prefix = (user.email ?? '').split('@')[0]?.trim().slice(0, 50);
+	return prefix ? prefix : null;
+}
+
+/**
+ * Crea la fila de `profiles` tras la primera entrada con Google. Si el
+ * nombre preferido lo tiene otro piloto, deriva uno libre antes de
+ * insertar para no romper la unicidad; si aun así no se puede (p. ej.
+ * sin sesión ni service_role), no bloquea el login: la fila se crea de
+ * forma perezosa al primer PATCH, igual que en el registro.
+ */
+async function ensureGoogleProfileRowBestEffort(
+	userId: string,
+	preferredName: string | null,
+	session: SupabaseSession | null,
+): Promise<void> {
+	try {
+		const name = await resolveGoogleName(userId, preferredName);
+		if (session) {
+			await withUserDb(userId, (db) => ensureProfileRow(db, userId, name));
+			return;
+		}
+		if (validateEnv().SUPABASE_SERVICE_ROLE_KEY) {
+			await withAdminDb((db) => ensureProfileRow(db, userId, name));
+		}
+	} catch (error) {
+		logger.warn(`Google profile row skipped for ${userId}: ${String(error)}`);
+	}
+}
+
+/**
+ * Nombre libre para la cuenta de Google: el preferido si nadie lo
+ * tiene, o `<preferido> <4 del id>` si está cogido. Sin preferido
+ * (sin nombre de Google ni email), null: la cuenta entra igual y el
+ * nombre se fija después en el perfil.
+ */
+async function resolveGoogleName(
+	userId: string,
+	preferred: string | null,
+): Promise<string | null> {
+	if (!preferred) return null;
+	if (await isNameTaken(userId, preferred)) {
+		const fallback = `${preferred.slice(0, 45)} ${userId.slice(0, 4)}`;
+		if (await isNameTaken(userId, fallback)) return null;
+		return fallback;
+	}
+	return preferred;
+}
+
+/** true si otro piloto tiene el nombre (Auth o tabla `profiles`). */
+async function isNameTaken(userId: string, name: string): Promise<boolean> {
+	try {
+		const admin = getSupabaseAdminClient();
+		const wanted = name.toLowerCase();
+		const perPage = 100;
+		let page = 1;
+		for (;;) {
+			const { data, error } = await admin.auth.admin.listUsers({
+				page,
+				perPage,
+			});
+			if (error) return true;
+			const users = data.users ?? [];
+			if (
+				users.some(
+					(user) =>
+						user.id !== userId &&
+						metadataName(user).toLowerCase() === wanted,
+				)
+			)
+				return true;
+			if (users.length < perPage) break;
+			page += 1;
+		}
+		const owner = await withAdminDb((db) => findProfileNameOwner(db, wanted));
+		return owner !== null && owner !== userId;
+	} catch {
+		return true;
+	}
+}
+
+/**
+ * Traduce los errores del canje OAuth a nuestro formato. Un proveedor
+ * mal configurado en Supabase es un 503 (no es culpa del cliente);
+ * un token caducado o falso, un 401 genérico sin filtrar detalles.
+ */
+export function mapOAuthError(error: {
+	code?: string;
+	status?: number;
+	message?: string;
+}): ApiError {
+	const { code, status, message } = error;
+	logger.warn(
+		`OAuth rejected by Supabase (code=${code ?? 'unknown'}, status=${status ?? '-'})`,
+	);
+
+	if (
+		code === 'provider_disabled' ||
+		code === 'email_provider_disabled' ||
+		code === 'validation_failed' ||
+		(message && /provider (is |not )?(enabled|disabled)/i.test(message))
+	) {
+		return ApiError.serviceUnavailable(
+			'The authentication service is unavailable',
+		);
+	}
+	if (code === 'too_many_requests' || status === 429) {
+		return ApiError.tooManyRequests('Too many attempts. Try again later');
+	}
+	if (status && status >= 500) {
+		return ApiError.serviceUnavailable(
+			'The authentication service is unavailable',
+		);
+	}
+	if (message && /expired/i.test(message)) {
+		return ApiError.unauthorized('Google sign-in expired. Try again');
+	}
+	return ApiError.unauthorized('Google sign-in failed');
 }
 
 /**
