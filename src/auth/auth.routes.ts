@@ -8,12 +8,15 @@ import {
 	requireAuth,
 } from '../common/middleware/require-auth';
 import {
+	googleLoginRequestSchema,
 	loginRequestSchema,
 	logoutRequestSchema,
 	registerRequestSchema,
 	updateProfileSchema,
 	updateSettingsSchema,
 	type DeleteAccountResponse,
+	type GoogleLoginResponse,
+	type GoogleOAuthUrlResponse,
 	type LoginResponse,
 	type LogoutResponse,
 	type RegisterResponse,
@@ -23,8 +26,10 @@ import {
 } from '../models';
 import {
 	deleteAccount,
+	getGoogleOAuthUrl,
 	getSettings,
 	login,
+	loginWithGoogle,
 	logout,
 	register,
 	updateProfile,
@@ -58,6 +63,38 @@ authRouter.post(
 	asyncHandler(async (req, res) => {
 		const input = parseOrThrow(registerRequestSchema, req.body);
 		sendOk<RegisterResponse>(res, await register(input), 201);
+	}),
+);
+
+/**
+ * `POST /api/auth/google`
+ * Body: `{ idToken }` (de Google Identity Services) y opcional
+ * `{ name }` para la primera entrada. Responde 200 con
+ * `{ user, session }`, igual que el login. 401 si el token de Google
+ * no vale, 503 si el proveedor no está activado en Supabase.
+ */
+authRouter.post(
+	'/google',
+	asyncHandler(async (req, res) => {
+		const input = parseOrThrow(googleLoginRequestSchema, req.body);
+		sendOk<GoogleLoginResponse>(res, await loginWithGoogle(input));
+	}),
+);
+
+/**
+ * `GET /api/auth/google/url?redirectTo=<url>`
+ * URL de consentimiento de Google para el flujo redirect clásico.
+ * Responde 200 con `{ url }`; el frontend redirige allí y Supabase
+ * devuelve al `redirectTo` con la sesión.
+ */
+authRouter.get(
+	'/google/url',
+	asyncHandler(async (req, res) => {
+		const redirectTo =
+			typeof req.query.redirectTo === 'string' && req.query.redirectTo
+				? req.query.redirectTo
+				: undefined;
+		sendOk<GoogleOAuthUrlResponse>(res, await getGoogleOAuthUrl(redirectTo));
 	}),
 );
 

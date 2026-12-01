@@ -117,6 +117,52 @@ export const logoutScopes = ['global', 'local'] as const;
 export type LogoutScope = (typeof logoutScopes)[number];
 
 /**
+ * Body de `POST /api/auth/google`. El frontend obtiene el `idToken`
+ * de Google (Google Identity Services, botón "Sign in with Google") y
+ * lo envía aquí; el backend lo canjea en Supabase con
+ * `signInWithIdToken({ provider: 'google' })` y devuelve `{ user,
+ * session }` con la misma forma que el login.
+ *
+ * `name` es opcional y solo se usa en la primera entrada (cuando aún
+ * no hay fila en `profiles`): si se omite se usa el nombre que traiga
+ * Google (`full_name` / `name`) o el prefijo del email como último
+ * recurso. En entradas posteriores se ignora: el nombre lo manda el
+ * perfil (`PATCH /api/auth/profile`).
+ */
+export const googleLoginRequestSchema = z
+	.object({
+		idToken: z
+			.string({ error: 'idToken is required' })
+			.trim()
+			.min(1, 'idToken must not be empty')
+			.max(8000, 'idToken is too long'),
+		name: z
+			.string({ error: 'Name must be a string' })
+			.trim()
+			.min(1, 'Name must not be empty')
+			.max(50, 'Name is too long (max 50 characters)')
+			.optional(),
+	})
+	.strict();
+
+export type GoogleLoginRequest = z.infer<typeof googleLoginRequestSchema>;
+
+/**
+ * Respuesta 200 de `POST /api/auth/google`: idéntica a la del login
+ * (usuario público + sesión). Sin `emailConfirmationRequired`:
+ * Google ya verificó el email.
+ */
+export interface GoogleLoginResponse {
+	user: import('./user.model').User;
+	session: import('./session.model').Session;
+}
+
+/** Respuesta 200 de `GET /api/auth/google/url`: URL de consentimiento. */
+export interface GoogleOAuthUrlResponse {
+	url: string;
+}
+
+/**
  * Body de `POST /api/auth/logout`. Todo opcional: sin body se cierra la
  * sesión actual. Con `scope: "global"` se revocan además todas las demás
  * sesiones del usuario (todos los dispositivos).

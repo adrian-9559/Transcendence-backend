@@ -1023,6 +1023,133 @@ describe('PATCH /api/auth/profile', () => {
 	});
 });
 
+describe('POST /api/auth/google', () => {
+	const signInWithIdToken = jest.fn();
+	const listUsers = jest.fn();
+	beforeEach(async () => {
+		jest.mocked(getSupabaseClient).mockReturnValue({
+			auth: { signInWithPassword, getUser, signInWithIdToken },
+		} as never);
+		jest.mocked(getSupabaseAdminClient).mockReturnValue({
+			auth: { admin: { listUsers } },
+		} as never);
+		signInWithIdToken.mockReset();
+		getUser.mockReset();
+		listUsers.mockReset();
+		listUsers.mockResolvedValue({ data: { users: [] }, error: null });
+		await withEmptyProfile();
+	});
+
+	it('200 con { user, session } al canjear un idToken válido', async () => {
+		signInWithIdToken.mockResolvedValue({
+			data: {
+				user: {
+					...supabaseUserFixture,
+					user_metadata: { full_name: 'Ada Lovelace' },
+				},
+				session: supabaseSessionFixture,
+			},
+			error: null,
+		});
+
+		const res = await client
+			.post('/api/auth/google')
+			.send({ idToken: 'google-id-token' });
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toEqual({
+			user: { ...EXPECTED_USER, name: 'Ada Lovelace' },
+			session: EXPECTED_SESSION,
+		});
+		expect(signInWithIdToken).toHaveBeenCalledWith({
+			provider: 'google',
+			token: 'google-id-token',
+		});
+	});
+
+	it('401 si Supabase rechaza el idToken', async () => {
+		signInWithIdToken.mockResolvedValue({
+			data: { user: null, session: null },
+			error: { message: 'invalid JWT' },
+		});
+
+		const res = await client
+			.post('/api/auth/google')
+			.send({ idToken: 'falso' });
+
+		expect(res.status).toBe(401);
+		expect(signInWithIdToken).toHaveBeenCalled();
+	});
+
+	it('503 si el proveedor Google no está activado en Supabase', async () => {
+		signInWithIdToken.mockResolvedValue({
+			data: { user: null, session: null },
+			error: { code: 'provider_disabled' },
+		});
+
+		const res = await client
+			.post('/api/auth/google')
+			.send({ idToken: 'google-id-token' });
+
+		expect(res.status).toBe(503);
+	});
+
+	it('400 ante body inválido sin llamar al proveedor', async () => {
+		const res = await client.post('/api/auth/google').send({});
+
+		expect(res.status).toBe(400);
+		expect(apiError(res).code).toBe('BAD_REQUEST');
+		expect(signInWithIdToken).not.toHaveBeenCalled();
+	});
+});
+
+describe('GET /api/auth/google/url', () => {
+	const signInWithOAuth = jest.fn();
+	beforeEach(() => {
+		jest.mocked(getSupabaseClient).mockReturnValue({
+			auth: { signInWithOAuth },
+		} as never);
+		signInWithOAuth.mockReset();
+	});
+
+	it('200 con la URL de consentimiento', async () => {
+		signInWithOAuth.mockResolvedValue({
+			data: { url: 'https://accounts.google.com/o/oauth2/auth?x=1' },
+			error: null,
+		});
+
+		const res = await client.get('/api/auth/google/url');
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toEqual({
+			url: 'https://accounts.google.com/o/oauth2/auth?x=1',
+		});
+		expect(signInWithOAuth).toHaveBeenCalledWith({
+			provider: 'google',
+			options: { skipBrowserRedirect: true },
+		});
+	});
+
+	it('propaga redirectTo al proveedor', async () => {
+		signInWithOAuth.mockResolvedValue({
+			data: { url: 'https://accounts.google.com/o/oauth2/auth?x=1' },
+			error: null,
+		});
+
+		await client.get(
+			'/api/auth/google/url?redirectTo=https://app.example.com/callback',
+		);
+
+		expect(signInWithOAuth).toHaveBeenCalledWith({
+			provider: 'google',
+			options: {
+				redirectTo: 'https://app.example.com/callback',
+				skipBrowserRedirect: true,
+			},
+		});
+	});
+});
+
 describe('enrutado de auth', () => {
 	it('404 en una ruta de auth inexistente', async () => {
 		const res = await client.post('/api/auth/registro').send({});
