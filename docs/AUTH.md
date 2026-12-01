@@ -174,6 +174,10 @@ if (!body.success) {
 
 ## 3b. Entrar con Google — `POST /api/auth/google`
 
+> Guía completa y dedicada (activación en Google Cloud y Supabase,
+> contrato, integración GIS y redirect, seguridad, tests, checklist):
+> [GOOGLE_AUTH.md](GOOGLE_AUTH.md).
+
 Requiere el proveedor Google activado en Supabase (Dashboard →
 Authentication → Providers → Google). El frontend obtiene el `idToken`
 con Google Identity Services (botón "Sign in with Google") y lo envía
