@@ -11,12 +11,16 @@ import {
 	googleLoginRequestSchema,
 	loginRequestSchema,
 	logoutRequestSchema,
+	passwordRecoverRequestSchema,
+	passwordResetRequestSchema,
 	registerRequestSchema,
 	updateProfileSchema,
 	updateSettingsSchema,
 	type DeleteAccountResponse,
 	type GoogleLoginResponse,
 	type GoogleOAuthUrlResponse,
+	type PasswordRecoverResponse,
+	type PasswordResetResponse,
 	type LoginResponse,
 	type LogoutResponse,
 	type RegisterResponse,
@@ -32,6 +36,8 @@ import {
 	loginWithGoogle,
 	logout,
 	register,
+	requestPasswordRecovery,
+	resetPassword,
 	updateProfile,
 	updateSettings,
 } from './auth.service';
@@ -95,6 +101,41 @@ authRouter.get(
 				? req.query.redirectTo
 				: undefined;
 		sendOk<GoogleOAuthUrlResponse>(res, await getGoogleOAuthUrl(redirectTo));
+	}),
+);
+
+/**
+ * `POST /api/auth/password/recover`
+ * Body: `{ email }` (+ opcional `redirectTo`, que debe estar en las
+ * Redirect URLs de Supabase). Responde siempre 200 con
+ * `{ sent: true }`, exista o no la cuenta: revelar qué correos están
+ * registrados permitiría enumerarlas. 429 con rate limit, 503 si el
+ * proveedor no responde.
+ */
+authRouter.post(
+	'/password/recover',
+	asyncHandler(async (req, res) => {
+		const input = parseOrThrow(passwordRecoverRequestSchema, req.body);
+		sendOk<PasswordRecoverResponse>(
+			res,
+			await requestPasswordRecovery(input),
+		);
+	}),
+);
+
+/**
+ * `POST /api/auth/password/reset`
+ * Body: `{ token, newPassword }`, donde `token` es el `access_token`
+ * del fragmento del enlace de recuperación y `newPassword` sigue la
+ * misma política que el registro. Responde 200 con `{ reset: true }`
+ * y revoca además todas las demás sesiones del usuario. 401 si el
+ * token no vale o caducó.
+ */
+authRouter.post(
+	'/password/reset',
+	asyncHandler(async (req, res) => {
+		const input = parseOrThrow(passwordResetRequestSchema, req.body);
+		sendOk<PasswordResetResponse>(res, await resetPassword(input));
 	}),
 );
 

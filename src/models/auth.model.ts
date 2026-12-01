@@ -68,14 +68,26 @@ export interface LoginResponse {
 }
 
 /**
- * Body de `POST /api/auth/register`. Reutiliza las reglas del login
- * para el email, exige una contraseña con política propia (mínimo 6
- * caracteres con minúscula, mayúscula y número) y añade el nombre
- * visible, que se guarda en `user_metadata` de Supabase Auth.
+ * Política de contraseña compartida por el registro y el reseteo:
+ * mínimo 6 caracteres con minúscula, mayúscula y número.
  *
- * La política se valida aquí y no solo en Supabase para dar mensajes
- * por regla incumplida en vez de un único "débil" genérico. En el login
- * no se aplica: una contraseña antigua debe seguir entrando.
+ * Se valida aquí y no solo en Supabase para dar mensajes por regla
+ * incumplida en vez de un único "débil" genérico. En el login no se
+ * aplica: una contraseña antigua debe seguir entrando.
+ */
+export const passwordSchema = z
+	.string({ error: 'Password is required' })
+	.min(6, 'Password must be at least 6 characters long')
+	.max(200, 'Password is too long')
+	.regex(/[a-z]/, 'Password must contain at least one lowercase letter')
+	.regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
+	.regex(/[0-9]/, 'Password must contain at least one number');
+
+/**
+ * Body de `POST /api/auth/register`. Reutiliza las reglas del login
+ * para el email, exige la contraseña con política propia (ver
+ * `passwordSchema`) y añade el nombre visible, que se guarda en
+ * `user_metadata` de Supabase Auth.
  */
 export const registerRequestSchema = z
 	.object({
@@ -84,13 +96,7 @@ export const registerRequestSchema = z
 			.trim()
 			.toLowerCase()
 			.pipe(z.email({ error: 'Email is not a valid email address' })),
-		password: z
-			.string({ error: 'Password is required' })
-			.min(6, 'Password must be at least 6 characters long')
-			.max(200, 'Password is too long')
-			.regex(/[a-z]/, 'Password must contain at least one lowercase letter')
-			.regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
-			.regex(/[0-9]/, 'Password must contain at least one number'),
+		password: passwordSchema,
 		name: z
 			.string({ error: 'Name is required' })
 			.trim()
@@ -160,6 +166,70 @@ export interface GoogleLoginResponse {
 /** Respuesta 200 de `GET /api/auth/google/url`: URL de consentimiento. */
 export interface GoogleOAuthUrlResponse {
 	url: string;
+}
+
+/**
+ * Body de `POST /api/auth/password/recover`. Pide el email de
+ * recuperación: Supabase envía el enlace con el token. `redirectTo`
+ * (opcional) es la página de callback del frontend que recibe el
+ * token; debe estar en la lista de Redirect URLs de Supabase
+ * (Dashboard → Authentication → URL Configuration), que es quien la
+ * valida. Sin ella se usa la Site URL del proyecto.
+ *
+ * La respuesta es siempre 200 aunque el email no exista: revelar qué
+ * correos están registrados permitiría enumerar cuentas.
+ */
+export const passwordRecoverRequestSchema = z
+	.object({
+		email: z
+			.string({ error: 'Email is required' })
+			.trim()
+			.toLowerCase()
+			.pipe(z.email({ error: 'Email is not a valid email address' })),
+		redirectTo: z
+			.string({ error: 'redirectTo must be a string' })
+			.trim()
+			.url('redirectTo must be a valid URL')
+			.max(500, 'redirectTo is too long')
+			.optional(),
+	})
+	.strict();
+
+export type PasswordRecoverRequest = z.infer<
+	typeof passwordRecoverRequestSchema
+>;
+
+/** Respuesta 200 de `POST /api/auth/password/recover` (siempre). */
+export interface PasswordRecoverResponse {
+	sent: true;
+}
+
+/**
+ * Body de `POST /api/auth/password/reset`. `token` es el
+ * `access_token` del fragmento del enlace de recuperación
+ * (`#access_token=…&type=recovery`); `newPassword` sigue la misma
+ * política que el registro (ver `passwordSchema`).
+ *
+ * El token demuestra la propiedad del correo, así que no hace falta la
+ * contraseña anterior. Al resetear se revocan además todas las demás
+ * sesiones del usuario (el atacante que tuviera una pierde el acceso).
+ */
+export const passwordResetRequestSchema = z
+	.object({
+		token: z
+			.string({ error: 'Token is required' })
+			.trim()
+			.min(1, 'Token must not be empty')
+			.max(8000, 'Token is too long'),
+		newPassword: passwordSchema,
+	})
+	.strict();
+
+export type PasswordResetRequest = z.infer<typeof passwordResetRequestSchema>;
+
+/** Respuesta 200 de `POST /api/auth/password/reset`. */
+export interface PasswordResetResponse {
+	reset: true;
 }
 
 /**

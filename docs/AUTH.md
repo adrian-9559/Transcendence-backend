@@ -214,6 +214,40 @@ const { user, session } = (await res.json()).data;
 
 ---
 
+## 3c. Recuperar la contraseña
+
+> Guía completa y dedicada (activación en Supabase, contrato,
+> callback del frontend, seguridad, tests, checklist):
+> [PASSWORD_RECOVERY.md](PASSWORD_RECOVERY.md).
+
+Dos pasos: pedir el email y fijar la nueva con el token del enlace.
+
+```ts
+// 1. Pedir el email (siempre 200, exista o no la cuenta: no enumera)
+await fetch(`${API}/api/auth/password/recover`, {
+	method: 'POST',
+	headers: { 'Content-Type': 'application/json' },
+	body: JSON.stringify({ email, redirectTo: 'https://tu-frontend.example.com/callback' }),
+});
+// 2. En el callback, el enlace trae #access_token=…&type=recovery:
+//    se lee el access_token y se fija la nueva (misma política que el registro)
+await fetch(`${API}/api/auth/password/reset`, {
+	method: 'POST',
+	headers: { 'Content-Type': 'application/json' },
+	body: JSON.stringify({ token, newPassword }),
+});
+// 200 { reset: true } + caen las demás sesiones → ir al login
+```
+
+- El recover responde siempre `{ sent: true }`: el mensaje de la UI
+  debe ser genérico ("si ese correo está registrado, te hemos
+  enviado el enlace").
+- El reset no pide la contraseña anterior (el token demuestra la
+  propiedad del correo) y revoca las demás sesiones.
+- 401 en el reset = enlace caducado o inválido: ofrece pedir otro.
+
+---
+
 ## 4. Peticiones autenticadas
 
 Todas las rutas privadas piden la cabecera:
