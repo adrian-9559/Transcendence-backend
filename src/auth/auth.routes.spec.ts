@@ -1150,6 +1150,211 @@ describe('GET /api/auth/google/url', () => {
 	});
 });
 
+describe('POST /api/auth/password/recover', () => {
+	const resetPasswordForEmail = jest.fn();
+	beforeEach(async () => {
+		jest.mocked(getSupabaseClient).mockReturnValue({
+			auth: { resetPasswordForEmail },
+		} as never);
+		resetPasswordForEmail.mockReset();
+		await withEmptyProfile();
+	});
+
+	it('200 con { sent: true } y pide el email a Supabase', async () => {
+		resetPasswordForEmail.mockResolvedValue({ data: {}, error: null });
+
+		const res = await client
+			.post('/api/auth/password/recover')
+			.send({ email: 'ada@example.com' });
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toEqual({ sent: true });
+		expect(resetPasswordForEmail).toHaveBeenCalledWith(
+			'ada@example.com',
+			{},
+		);
+	});
+
+	it('propaga redirectTo al proveedor', async () => {
+		resetPasswordForEmail.mockResolvedValue({ data: {}, error: null });
+
+		await client.post('/api/auth/password/recover').send({
+			email: 'ada@example.com',
+			redirectTo: 'https://app.example.com/callback',
+		});
+
+		expect(resetPasswordForEmail).toHaveBeenCalledWith('ada@example.com', {
+			redirectTo: 'https://app.example.com/callback',
+		});
+	});
+
+	it('200 ante un error genérico del proveedor (sin filtrar si existe)', async () => {
+		resetPasswordForEmail.mockResolvedValue({
+			data: {},
+			error: { message: 'User not found', status: 400 },
+		});
+
+		const res = await client
+			.post('/api/auth/password/recover')
+			.send({ email: 'nadie@example.com' });
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toEqual({ sent: true });
+	});
+
+	it('429 con demasiados intentos', async () => {
+		resetPasswordForEmail.mockResolvedValue({
+			data: {},
+			error: { code: 'too_many_requests', status: 429 },
+		});
+
+		const res = await client
+			.post('/api/auth/password/recover')
+			.send({ email: 'ada@example.com' });
+
+		expect(res.status).toBe(429);
+	});
+
+	it('503 si Supabase Auth está caído', async () => {
+		resetPasswordForEmail.mockResolvedValue({
+			data: {},
+			error: { status: 502 },
+		});
+
+		const res = await client
+			.post('/api/auth/password/recover')
+			.send({ email: 'ada@example.com' });
+
+		expect(res.status).toBe(503);
+	});
+
+	it.each([
+		[{}, 'sin email'],
+		[{ email: 'no-es-un-email' }, 'email malformado'],
+		[
+			{ email: 'ada@example.com', redirectTo: 'no-es-url' },
+			'redirectTo inválido',
+		],
+		[
+			{ email: 'ada@example.com', role: 'admin' },
+			'campo desconocido',
+		],
+	])('400 ante body inválido sin llamar al proveedor: %s', async (body) => {
+		const res = await client.post('/api/auth/password/recover').send(body);
+
+		expect(res.status).toBe(400);
+		expect(apiError(res).code).toBe('BAD_REQUEST');
+		expect(resetPasswordForEmail).not.toHaveBeenCalled();
+	});
+});
+
+describe('POST /api/auth/password/reset', () => {
+	const updateUserById = jest.fn();
+	beforeEach(async () => {
+		jest.mocked(getSupabaseClient).mockReturnValue({
+			auth: { getUser },
+		} as never);
+		jest.mocked(getSupabaseAdminClient).mockReturnValue({
+			auth: { admin: { updateUserById } },
+		} as never);
+		getUser.mockReset();
+		updateUserById.mockReset();
+		getUser.mockResolvedValue({
+			data: { user: supabaseUserFixture },
+			error: null,
+		});
+		updateUserById.mockResolvedValue({ data: {}, error: null });
+		jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true } as Response);
+		await withEmptyProfile();
+	});
+
+	afterEach(() => jest.restoreAllMocks());
+
+	it('200, cambia la contraseña del usuario del token y revoca sesiones', async () => {
+		const res = await client.post('/api/auth/password/reset').send({
+			token: 'recovery-token',
+			newPassword: 'Nueva-Segura1',
+		});
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toEqual({ reset: true });
+		expect(getUser).toHaveBeenCalledWith('recovery-token');
+		expect(updateUserById).toHaveBeenCalledWith(supabaseUserFixture.id, {
+			password: 'Nueva-Segura1',
+		});
+		expect(global.fetch).toHaveBeenCalledWith(
+			expect.stringContaining('/auth/v1/logout?scope=global'),
+			expect.objectContaining({
+				headers: expect.objectContaining({
+					Authorization: 'Bearer recovery-token',
+				}),
+			}),
+		);
+	});
+
+	it('200 aunque falle la revocación de sesiones (best-effort)', async () => {
+		jest.mocked(global.fetch).mockRejectedValue(new Error('down'));
+
+		const res = await client.post('/api/auth/password/reset').send({
+			token: 'recovery-token',
+			newPassword: 'Nueva-Segura1',
+		});
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toEqual({ reset: true });
+		expect(updateUserById).toHaveBeenCalled();
+	});
+
+	it('401 si el token no vale y sin tocar la contraseña', async () => {
+		getUser.mockResolvedValue({
+			data: { user: null },
+			error: { message: 'invalid' },
+		});
+
+		const res = await client.post('/api/auth/password/reset').send({
+			token: 'falso',
+			newPassword: 'Nueva-Segura1',
+		});
+
+		expect(res.status).toBe(401);
+		expect(updateUserById).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		[{ newPassword: 'Nueva-Segura1' }, 'sin token'],
+		[{ token: 'recovery-token' }, 'sin contraseña'],
+		[{ token: 'recovery-token', newPassword: 'corta' }, 'débil'],
+		[
+			{ token: 'recovery-token', newPassword: 'TODO-MAYUSCULAS1' },
+			'sin minúscula',
+		],
+		[
+			{ token: 'recovery-token', newPassword: 'Nueva-Segura1', extra: 1 },
+			'campo desconocido',
+		],
+	])('400 ante body inválido sin llamar al proveedor: %s', async (body) => {
+		const res = await client.post('/api/auth/password/reset').send(body);
+
+		expect(res.status).toBe(400);
+		expect(apiError(res).code).toBe('BAD_REQUEST');
+		expect(updateUserById).not.toHaveBeenCalled();
+	});
+
+	it('503 si el proveedor falla al cambiar la contraseña', async () => {
+		updateUserById.mockResolvedValue({
+			data: {},
+			error: { status: 502 },
+		});
+
+		const res = await client.post('/api/auth/password/reset').send({
+			token: 'recovery-token',
+			newPassword: 'Nueva-Segura1',
+		});
+
+		expect(res.status).toBe(503);
+	});
+});
+
 describe('enrutado de auth', () => {
 	it('404 en una ruta de auth inexistente', async () => {
 		const res = await client.post('/api/auth/registro').send({});
