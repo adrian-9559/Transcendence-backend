@@ -13,6 +13,10 @@ import {
 	type GoogleLoginRequest,
 	type GoogleLoginResponse,
 	type GoogleOAuthUrlResponse,
+	type PasswordRecoverRequest,
+	type PasswordRecoverResponse,
+	type PasswordResetRequest,
+	type PasswordResetResponse,
 	type LoginErrorCode,
 	type LoginRequest,
 	type LoginResponse,
@@ -281,6 +285,129 @@ async function isNameTaken(userId: string, name: string): Promise<boolean> {
 	} catch {
 		return true;
 	}
+}
+
+/**
+ * `POST /api/auth/password/recover` — pide el email de recuperación.
+ * Supabase envía el enlace con el token al correo si la cuenta existe.
+ *
+ * Regla de seguridad: **siempre responde 200 aunque el email no
+ * exista**. Revelar qué correos están registrados permitiría enumerar
+ * cuentas. Solo el rate limit (429) y la caída del proveedor (503) se
+ * revelan, porque hablan del estado del servicio y no del email.
+ */
+export async function requestPasswordRecovery(
+	input: PasswordRecoverRequest,
+): Promise<PasswordRecoverResponse> {
+	const supabase = getSupabaseClient();
+	const { error } = await supabase.auth.resetPasswordForEmail(input.email, {
+		...(input.redirectTo ? { redirectTo: input.redirectTo } : {}),
+	});
+
+	if (error) {
+		const { code, status } = error;
+		logger.warn(
+			`Recovery email rejected by Supabase (code=${code ?? 'unknown'}, status=${status ?? '-'})`,
+		);
+		if (code === 'too_many_requests' || status === 429) {
+			throw ApiError.tooManyRequests('Too many attempts. Try again later');
+		}
+		if (
+			code === 'provider_disabled' ||
+			code === 'email_provider_disabled' ||
+			(status && status >= 500)
+		) {
+			throw ApiError.serviceUnavailable(
+				'The authentication service is unavailable',
+			);
+		}
+		// Cualquier otro error (p. ej. email desconocido) se traga a
+		// propósito: responder 200 es lo que impide enumerar cuentas.
+	}
+
+	return { sent: true };
+}
+
+/**
+ * `POST /api/auth/password/reset` — fija la contraseña nueva con el
+ * token del enlace de recuperación (el `access_token` del fragmento
+ * `#access_token=…&type=recovery`).
+ *
+ * El token se valida contra el servidor de Auth (no solo el JWT) y la
+ * contraseña se cambia con la Admin API sobre el propio usuario del
+ * token, igual que `PATCH /api/auth/profile`. Además se revocan todas
+ * las demás sesiones del usuario: quien tuviera una (p. ej. un atacante
+ * con una sesión robada) pierde el acceso al resetear.
+ */
+export async function resetPassword(
+	input: PasswordResetRequest,
+): Promise<PasswordResetResponse> {
+	const user = await fetchAuthUser(input.token);
+	const admin = getSupabaseAdminClient();
+	const { error } = await admin.auth.admin.updateUserById(user.id, {
+		password: input.newPassword,
+	});
+	if (error) throw mapPasswordResetError(error);
+
+	await revokeSessionsBestEffort(input.token);
+	return { reset: true };
+}
+
+/**
+ * Revoca todas las sesiones del usuario tras el reseteo. Es
+ * best-effort: la contraseña ya cambió, así que un fallo aquí solo se
+ * registra (el token de recuperación caduca igualmente y el login con
+ * la contraseña vieja ya no funciona).
+ */
+async function revokeSessionsBestEffort(accessToken: string): Promise<void> {
+	try {
+		const { SUPABASE_URL, SUPABASE_ANON_KEY } = validateEnv();
+		const res = await fetch(
+			`${SUPABASE_URL}/auth/v1/logout?scope=global`,
+			{
+				method: 'POST',
+				headers: {
+					apikey: SUPABASE_ANON_KEY,
+					Authorization: `Bearer ${accessToken}`,
+				},
+			},
+		);
+		if (!res.ok) {
+			logger.warn(`Post-reset session revoke returned ${res.status}`);
+		}
+	} catch (error) {
+		logger.warn(`Post-reset session revoke skipped: ${String(error)}`);
+	}
+}
+
+/**
+ * Traduce los errores del cambio de contraseña a nuestro formato. Los
+ * 4xx del proveedor son mensajes de validación pensados para el
+ * usuario y se pasan tal cual, como en el registro; el resto colapsa
+ * a un 500 genérico sin filtrar nada.
+ */
+export function mapPasswordResetError(error: {
+	code?: string;
+	status?: number;
+	message?: string;
+}): ApiError {
+	const { code, status, message } = error;
+	logger.warn(
+		`Password reset rejected by Supabase (code=${code ?? 'unknown'}, status=${status ?? '-'})`,
+	);
+
+	if (code === 'too_many_requests' || status === 429) {
+		return ApiError.tooManyRequests('Too many attempts. Try again later');
+	}
+	if (status && status >= 500) {
+		return ApiError.serviceUnavailable(
+			'The authentication service is unavailable',
+		);
+	}
+	if (message && status && status >= 400 && status < 500) {
+		return ApiError.badRequest(message);
+	}
+	return ApiError.internal('Password reset failed');
 }
 
 /**
