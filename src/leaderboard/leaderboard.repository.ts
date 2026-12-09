@@ -1,0 +1,238 @@
+import { sql, type SQL } from 'drizzle-orm';
+import { ApiError } from '../common/http/api-error';
+import { mapDatabaseError } from '../database/errors';
+import type { Db } from '../database/client';
+import type {
+	LeaderboardMetric,
+	LeaderboardMode,
+	LeaderboardScope,
+} from '../models';
+
+/**
+ * Acceso al leaderboard: la agregación que hay detrás de
+ * `GET /api/leaderboard`.
+ *
+ * **Por qué `service_role`** (lo abre el servicio con `withAdminDb`):
+ * la RLS solo deja leer las partidas propias (`matches_select_own`), y
+ * un ranking es, por definición, leer las de los demás. Por eso aquí
+ * solo se devuelven **agregados públicos** —posición, valor, nombre,
+ * nivel y avatar— nunca una partida individual de otro piloto.
+ *
+ * **Por qué en vivo y no una tabla resumen**: los filtros (métrica,
+ * modo, periodo, amigos) se aplican sobre los datos crudos; una tabla
+ * resumen solo precalcularía uno de ellos y se desviaría al fallar una
+ * escritura. El coste se doma con los índices `matches_user_id_idx` y
+ * `matches_created_at_idx`.
+ *
+ * El SQL es crudo (CTE + ventana) porque Drizzle no expone `rank()
+ * over` de forma cómoda: los **valores nunca se interpolan a mano**,
+ * van como parámetros (`${…}`) y la métrica sale de un `Record` cerrado
+ * cuyas claves son el enum validado por Zod.
+ */
+
+/** Filtros ya resueltos (con las fechas convertidas a `Date`). */
+export type LeaderboardFilters = {
+	metric: LeaderboardMetric;
+	mode: LeaderboardMode;
+	/** Límite inferior de `created_at`, inclusive. */
+	from: Date | null;
+	/** Límite superior de `created_at`, exclusivo. */
+	to: Date | null;
+	scope: LeaderboardScope;
+};
+
+/** Fila cruda del ranking, ya con las columnas del perfil. */
+export type LeaderboardRow = {
+	/** `rank()` de Postgres: bigint → string en el driver. */
+	rank: string;
+	userId: string;
+	/** `numeric` → string en el driver. */
+	value: string;
+	matchesPlayed: number;
+	name: string | null;
+	theme: string | null;
+	avatarShape: string | null;
+	avatarEyes: string | null;
+	avatarColor: string | null;
+	avatarUrl: string | null;
+	level: number;
+};
+
+/** Posición del piloto que pide la página (fila cruda). */
+export type LeaderboardPositionRow = {
+	rank: string;
+	value: string;
+	matchesPlayed: number;
+};
+
+/**
+ * Cómo agrega cada métrica. Claves gemelas de `LEADERBOARD_METRICS`:
+ * si se añade una métrica al enum y falta aquí, TypeScript falla en el
+ * `Record`.
+ *
+ * - `sum` → acumulado (lo que pide un ranking "total").
+ * - `max` → mejor marca individual (`bestScore`, `maxSpeed`, `avgSpeed`).
+ * - `count` → nº de partidas.
+ */
+const AGGREGATIONS: Record<LeaderboardMetric, string> = {
+	score: 'sum(m.score)',
+	bestScore: 'max(m.score)',
+	distance: 'sum(m.distance)',
+	terrainTons: 'sum(m.terrain_tons)',
+	playerHits: 'sum(m.player_hits)',
+	asteroidsDestroyed: 'sum(m.asteroids_destroyed)',
+	maxSpeed: 'max(m.max_speed)',
+	avgSpeed: 'max(m.avg_speed)',
+	fuel: 'sum(m.fuel)',
+	timeMs: 'sum(m.time_ms)',
+	matchesPlayed: 'count(*)',
+};
+
+/** Condiciones de filtrado, unidas por `and` (todas entre paréntesis). */
+function conditions(filters: LeaderboardFilters, meId: string): SQL {
+	const parts: SQL[] = [];
+	if (filters.mode !== 'all') parts.push(sql`m.mode = ${filters.mode}`);
+	// Fechas como ISO: el serializador del driver no acepta `Date` como
+	// parámetro (el mismo motivo por el que los tests siembran ISO).
+	if (filters.from)
+		parts.push(sql`m.created_at >= ${filters.from.toISOString()}`);
+	if (filters.to) parts.push(sql`m.created_at < ${filters.to.toISOString()}`);
+	if (filters.scope === 'friends') {
+		// Mis partidas más las de quien tiene amistad aceptada conmigo.
+		// En `friends` el propio piloto sí entra: el ranking debe
+		// mostrarme a mí y a mis amigos, no solo a los amigos.
+		// El `::uuid` es explícito: el parámetro viaja como texto y
+		// Postgres no compara `uuid = text` sin la conversión.
+		parts.push(sql`(
+			m.user_id = ${meId}::uuid
+			or exists (
+				select 1 from friendships fr
+				where fr.status = 'accepted'
+					and (
+						(fr.requester_id = ${meId}::uuid and fr.addressee_id = m.user_id)
+						or (fr.addressee_id = ${meId}::uuid and fr.requester_id = m.user_id)
+					)
+			)
+		)`);
+	}
+	if (parts.length === 0) return sql`true`;
+	return parts.reduce((left, right) => sql`${left} and ${right}`);
+}
+
+/**
+ * CTE compartido por las tres consultas: `agg` agrupa por piloto con la
+ * métrica elegida y `rank` le pone la posición con empates (1, 1, 3).
+ * Usar el mismo CTE garantiza que página, total y posición propia
+ * coincidan aunque entre dos partidas justo entre una fila nueva.
+ */
+function rankedCte(filters: LeaderboardFilters, meId: string): SQL {
+	// `AGGREGATIONS[metric]` es un literal de la tabla cerrada de arriba,
+	// no entrada del usuario: el valor ya validó Zod contra el enum.
+	const aggregation = AGGREGATIONS[filters.metric];
+	return sql`
+		with agg as (
+			select
+				m.user_id as user_id,
+				${sql.raw(aggregation)} as value,
+				count(*)::int as matches_played
+			from matches m
+			where ${conditions(filters, meId)}
+			group by m.user_id
+		),
+		ranked as (
+			select
+				a.user_id,
+				a.value,
+				a.matches_played,
+				rank() over (order by a.value desc) as rank
+			from agg a
+		)
+	`;
+}
+
+/** Página del ranking. Orden estable: valor, nombre, id. */
+export async function findLeaderboardPage(
+	db: Db,
+	meId: string,
+	filters: LeaderboardFilters,
+	limit: number,
+	offset: number,
+): Promise<LeaderboardRow[]> {
+	try {
+		const rows = await db.execute<LeaderboardRow>(sql`
+			${rankedCte(filters, meId)}
+			select
+				r.rank,
+				r.user_id as "userId",
+				r.value,
+				r.matches_played as "matchesPlayed",
+				p.name,
+				p.theme,
+				p.avatar_shape as "avatarShape",
+				p.avatar_eyes as "avatarEyes",
+				p.avatar_color as "avatarColor",
+				p.avatar_url as "avatarUrl",
+				p.level
+			from ranked r
+			left join profiles p on p.user_id = r.user_id
+			order by r.value desc, p.name asc nulls last, r.user_id asc
+			limit ${limit} offset ${offset}
+		`);
+		return rows;
+	} catch (error) {
+		throw mapLeaderboardError(error, 'read');
+	}
+}
+
+/** Cuántos pilotos entran en el ranking con estos filtros. */
+export async function countLeaderboardPilots(
+	db: Db,
+	meId: string,
+	filters: LeaderboardFilters,
+): Promise<number> {
+	try {
+		const rows = await db.execute<{ total: number }>(sql`
+			${rankedCte(filters, meId)}
+			select count(*)::int as total from agg
+		`);
+		return rows[0]?.total ?? 0;
+	} catch (error) {
+		throw mapLeaderboardError(error, 'read');
+	}
+}
+
+/**
+ * Posición del propio piloto dentro del ranking completo (no de la
+ * página): es lo que permite pintar "vas el 7º" aunque la ventana
+ * pedida sea otra. Sin partidas que compute → `null`.
+ */
+export async function findMyPosition(
+	db: Db,
+	meId: string,
+	filters: LeaderboardFilters,
+): Promise<LeaderboardPositionRow | null> {
+	try {
+		const rows = await db.execute<LeaderboardPositionRow>(sql`
+			${rankedCte(filters, meId)}
+			select r.rank, r.value, r.matches_played as "matchesPlayed"
+			from ranked r
+			where r.user_id = ${meId}::uuid
+		`);
+		return rows[0] ?? null;
+	} catch (error) {
+		throw mapLeaderboardError(error, 'read');
+	}
+}
+
+/** Traduce un error de Postgres al formato de la API. */
+export function mapLeaderboardError(
+	error: unknown,
+	operation: 'read' | 'write',
+): ApiError {
+	if (error instanceof ApiError) return error;
+	return mapDatabaseError(error, {
+		label: 'Leaderboard',
+		operation,
+		message: 'Leaderboard is unavailable',
+	});
+}

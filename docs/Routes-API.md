@@ -40,6 +40,7 @@ Base local: `http://localhost:3000` · Producción:
 | 29  | `DELETE` | `/api/groups/:groupId`   | Bearer | Eliminar el grupo (solo el admin)  |
 | 30  | `GET`    | `/api/achievements`           | Bearer | Catálogo de logros con el progreso propio |
 | 31  | `POST`   | `/api/matches`                | Bearer | Registrar una partida y sus desbloqueos   |
+| 32  | `GET`    | `/api/leaderboard`            | Bearer | Ranking de pilotos con filtros           |
 
 ---
 
@@ -355,10 +356,32 @@ Registra la partida del portador del token, actualiza el progreso
 (suma globales, mejor marca en `match`, recalcula el `level` desde el
 `totalScore`) y responde con lo desbloqueado en esta llamada.
 `mode` (`landing` | `race`) obligatorio; el resto de campos ausentes
-cuentan como 0 salvo `timeMs` (obligatorio, no desbloquea).
+cuentan como 0 salvo `timeMs` (obligatorio, no desbloquea). El cuerpo
+acepta además `fuel` (number ≥ 0, defecto 0): no desbloquea nada, se
+guarda para poder rankear por él.
 
 → `201 { success, data: { match: { id, recordedAt }, unlocked: [{ code, tier }] }, error: null }`
 → `400` (`mode` desconocido o cuerpo ilegible) · `401` · `503`
+
+Guía completa con ejemplos: [LEADERBOARD.md](LEADERBOARD.md) §2.
+
+## 32. `GET /api/leaderboard`
+
+Ranking de pilotos calculado en vivo sobre las partidas registradas.
+Query opcional y combinable: `metric` (11 métricas, defecto `score`),
+`mode` (`all` | `landing` | `race`), `period` (`all` | `day` | `week` |
+`month`, ventanas rodantes), `from`/`to` (ISO, `to` exclusivo;
+excluyentes con `period`), `scope` (`all` | `friends`, con los amigos
+aceptados y tú), `limit` (1–100, defecto 50) y `offset` (defecto 0).
+
+Los empates comparten posición (1, 1, 3) y `me` trae tu posición en el
+ranking completo aunque no salgas en la página.
+
+→ `200 { success, data: { entries: [{ rank, pilot, value, matchesPlayed }], total, limit, offset, filters, me }, error: null }`
+→ `400` (query inválida o filtros mal combinados) · `401` · `503`
+
+Contrato completo en [API.md](API.md) §38 y guía en
+[LEADERBOARD.md](LEADERBOARD.md) §3.
 
 ---
 

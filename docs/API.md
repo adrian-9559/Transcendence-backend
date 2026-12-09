@@ -49,6 +49,7 @@ Formato de todo el tráfico: **JSON UTF-8**.
 | 29  | `DELETE` | `/api/groups/:groupId`   | Bearer | Eliminar el grupo (solo el administrador) |
 | 30  | `GET`    | `/api/achievements`           | Bearer | Catálogo de logros con el progreso propio   |
 | 31  | `POST`   | `/api/matches`                | Bearer | Registrar una partida y sus desbloqueos     |
+| 32  | `GET`    | `/api/leaderboard`            | Bearer | Ranking de pilotos con filtros             |
 
 Lo que cuelgue de `/api` es el contrato versionado del producto. `/` y
 `/health` son operativos y quedan fuera de ese contrato. Si vienes del
@@ -1166,13 +1167,14 @@ recalcula el `level` desde el `totalScore` nuevo con los umbrales de
 | `asteroidsDestroyed` | entero ≥ 0        | Solo `race`                |
 | `playerHits`         | entero ≥ 0        | Golpes a jugadores         |
 | `hitAllPlayers`      | boolean           | Golpeó a todos en la partida |
+| `fuel`               | number ≥ 0        | Combustible (no desbloquea; va al leaderboard) |
 | `timeMs`             | number > 0        | Duración (obligatorio; no desbloquea) |
 
 ```bash
 curl -X POST http://localhost:3000/api/matches \
   -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"mode":"landing","score":41200,"maxSpeed":1840,"avgSpeed":468,"distance":12400,"terrainTons":3500,"playerHits":14,"hitAllPlayers":true,"timeMs":84200}'
+  -d '{"mode":"landing","score":41200,"maxSpeed":1840,"avgSpeed":468,"distance":12400,"terrainTons":3500,"playerHits":14,"hitAllPlayers":true,"fuel":37.5,"timeMs":84200}'
 ```
 
 **Devuelve** (201):
@@ -1193,6 +1195,9 @@ posición 1-based en `tiers`); vacío si la partida no desbloquea nada
 (la partida sí se registró).
 
 **Errores:** 400 (`mode` desconocido o cuerpo ilegible), 401 y 503.
+
+Guía paso a paso con ejemplos y buenas prácticas del cliente:
+[LEADERBOARD.md](LEADERBOARD.md) §2.
 
 ---
 
@@ -1530,6 +1535,7 @@ que tipo y validación no pueden desincronizarse.
 | `group.model.ts`      | `createGroupSchema` (`name` 1–50, `memberIds` ≥1), `groupIdParamSchema`, `addMemberSchema` / `ChatGroup` (miembros `User[]`, `adminId`), `GroupListResponse`, `CreateGroupRequest`, `AddMemberRequest`, `RemoveMemberResponse`, `DeleteGroupResponse` |
 | `settings.model.ts`   | `themeSchema`, `avatarSchema` (`shape`, `eyes`, **`color`**), `updateSettingsSchema` / `Theme`, `Avatar`, `UserSettings`       |
 | `achievement.model.ts` | `matchModeSchema`, `recordMatchSchema`, `AchievementWithProgress`, `UnlockedTier`, `RecordMatchResponse` — catálogo y partidas |
+| `leaderboard.model.ts` | `leaderboardQuerySchema` (metric, mode, period, from/to, scope, limit, offset), `LEADERBOARD_METRICS` / `LEADERBOARD_PERIODS` / `LEADERBOARD_SCOPES`, `LeaderboardEntry`, `LeaderboardResponse` — ranking |
 
 El `User` incluye `name` (copia de `user_metadata` en
 `profiles.name`) más `theme`, `avatar` (con `color`), `level` y
@@ -1558,3 +1564,103 @@ Para añadir un campo al perfil se toca el modelo, no la ruta.
    `src/testing/api.client.ts`, mockeando
    `src/supabase/supabase.client` para no salir a la red (plantillas en
    [TESTS.md](TESTS.md)). Luego actualiza el §1 de este documento.
+
+---
+
+## 38. `GET /api/leaderboard`
+
+Ranking de los pilotos calculado **en vivo** sobre `matches`, con
+filtros de métrica, modo, periodo y alcance. Se ejecuta con
+`service_role` (la RLS solo deja leer las partidas propias) y devuelve
+**solo agregados públicos**: posición, valor, nº de partidas, nombre,
+nivel y avatar — nunca una partida individual de otro piloto.
+
+La guía completa (semántica de cada filtro, recetas y flujo del
+frontend) está en [LEADERBOARD.md](LEADERBOARD.md).
+
+**Admite — query string, todo opcional:**
+
+| Parámetro | Valores                                   | Defecto  | Notas                                             |
+| --------- | ----------------------------------------- | -------- | ------------------------------------------------- |
+| `metric`  | `score`, `bestScore`, `distance`, `terrainTons`, `playerHits`, `asteroidsDestroyed`, `maxSpeed`, `avgSpeed`, `fuel`, `timeMs`, `matchesPlayed` | `score` | Ver tabla de agregaciones abajo |
+| `mode`    | `all` \| `landing` \| `race`              | `all`    | Filtra partidas por modo                          |
+| `period`  | `all` \| `day` \| `week` \| `month`       | `all`    | Ventana rodante: 24 h / 7 d / 30 d desde ahora    |
+| `from`    | ISO (`2026-12-01` o datetime)             | —        | Límite inferior **inclusivo**                     |
+| `to`      | ISO                                       | —        | Límite superior **exclusivo**                     |
+| `scope`   | `all` \| `friends`                        | `all`    | `friends` = amistades aceptadas **+ yo**           |
+| `limit`   | entero 1–100                              | `50`     | Tamaño de página                                  |
+| `offset`  | entero 0–100000                           | `0`      | Desplazamiento                                    |
+
+Exclusiones (si se rompen → `400`): `period` no se puede combinar con
+`from`/`to`, y `from` debe ser anterior a `to`.
+
+**Agregación de cada `metric`:**
+
+| `metric`             | Regla                    |
+| -------------------- | ------------------------ |
+| `score`              | suma (es el `totalScore`)|
+| `bestScore`          | máximo de `score`        |
+| `distance`, `terrainTons`, `playerHits`, `asteroidsDestroyed`, `fuel`, `timeMs` | suma |
+| `maxSpeed`, `avgSpeed` | máximo (mejor marca)   |
+| `matchesPlayed`      | recuento de partidas     |
+
+```bash
+curl -H "Authorization: Bearer $ACCESS_TOKEN" \
+  "http://localhost:3000/api/leaderboard?metric=bestScore&mode=race&period=month&limit=10"
+```
+
+**Devuelve** (200):
+
+```json
+{
+	"success": true,
+	"data": {
+		"entries": [
+			{
+				"rank": 1,
+				"pilot": {
+					"id": "22222222-2222-4222-8222-222222222222",
+					"name": "Bravo",
+					"level": 5,
+					"avatar": { "shape": "Hex flat", "eyes": "Stars", "color": "violet" },
+					"avatarUrl": null
+				},
+				"value": 150000,
+				"matchesPlayed": 12
+			}
+		],
+		"total": 37,
+		"limit": 10,
+		"offset": 0,
+		"filters": {
+			"metric": "bestScore",
+			"mode": "race",
+			"period": "month",
+			"from": null,
+			"to": null,
+			"scope": "all"
+		},
+		"me": { "rank": 7, "value": 41200, "matchesPlayed": 3 }
+	},
+	"error": null
+}
+```
+
+Detalles del contrato:
+
+- **Empates**: mismo `value` → misma posición, con sistema 1, 1, 3; el
+  desempate visual es nombre ascendente (`null` al final) y luego `id`,
+  para que la paginación sea estable.
+- **`total`** es el nº de pilotos con estos filtros (para el paginador);
+  con `offset` fuera de rango `entries` viene vacío pero `total` y `me`
+  siguen correctos.
+- **`me`** es tu posición en el ranking **completo** aunque no salgas en
+  la página; `null` si no tienes partidas que compute.
+- Piloto sin fila en `profiles`: `name: null`, `avatar: null`,
+  `avatarUrl: null`, `level: 1`.
+- `filters` es el eco de lo pedido (`from`/`to` normalizados a UTC;
+  `null` cuando se usó `period`).
+
+**Errores:** 400 (métrica/valores de query inválidos, `limit` fuera de
+rango, `period` + `from`/`to`, `from` ≥ `to`, fecha ilegible) · 401 ·
+503.
