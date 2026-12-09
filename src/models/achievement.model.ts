@@ -39,6 +39,9 @@ export const recordMatchSchema = z
 		asteroidsDestroyed: nonNegativeInt.default(0),
 		playerHits: nonNegativeInt.default(0),
 		hitAllPlayers: z.boolean().default(false),
+		// Combustible medido en la partida. No desbloquea nada: se
+		// guarda para poder rankear por él en el leaderboard.
+		fuel: nonNegative.default(0),
 		timeMs: z.number().finite().positive(),
 	})
 	.strict();

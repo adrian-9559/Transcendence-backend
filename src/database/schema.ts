@@ -348,6 +348,10 @@ export const matches = pgTable(
 		playerHits: integer('player_hits').notNull().default(0),
 		hitAllPlayers: boolean('hit_all_players').notNull().default(false),
 		timeMs: numeric('time_ms').notNull().default('0'),
+		// Combustible de la partida tal como lo mide el cliente. No
+		// desbloquea ningún logro: se guarda para el leaderboard
+		// (`GET /api/leaderboard?metric=fuel`).
+		fuel: numeric('fuel').notNull().default('0'),
 		createdAt: createdAt(),
 	},
 	(t) => [
@@ -356,6 +360,10 @@ export const matches = pgTable(
 			sql`${t.mode} in (${sql.raw(literalList(MATCH_MODES))})`,
 		),
 		// La FK hacia `auth.users` vive en la migración SQL (ver arriba).
+		// Índices del leaderboard: el agregado agrupa por piloto y el
+		// filtro de periodo recorta por fecha.
+		index('matches_user_id_idx').on(t.userId),
+		index('matches_created_at_idx').on(t.createdAt),
 	],
 );
 

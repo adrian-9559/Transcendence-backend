@@ -186,6 +186,22 @@ describe('POST /api/matches', () => {
 		expect(data<{ level: number }>(kept).level).toBe(2);
 	});
 
+	it('guarda el fuel que manda el cliente y 0 cuando falta', async () => {
+		wireMe();
+
+		await client
+			.post('/api/matches')
+			.set(AUTH)
+			.send({ mode: 'race', fuel: 12.5, timeMs: 1000 });
+		await client
+			.post('/api/matches')
+			.set(AUTH)
+			.send({ mode: 'race', timeMs: 1000 });
+
+		const rows = await testDb.sql`select fuel from matches order by fuel desc`;
+		expect(rows.map((row) => Number(row.fuel))).toEqual([12.5, 0]);
+	});
+
 	it('201 con unlocked vacío cuando no hay nada nuevo', async () => {
 		wireMe();
 		await client.post('/api/matches').set(AUTH).send({
