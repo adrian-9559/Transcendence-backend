@@ -585,6 +585,7 @@ describe('DELETE /api/auth/account', () => {
 		getUser.mockReset();
 		deleteUser.mockReset();
 		await withEmptyProfile();
+		await testDb.sql`delete from matches`;
 	});
 
 	it('200 y borra la cuenta del portador del token', async () => {
@@ -629,6 +630,66 @@ describe('DELETE /api/auth/account', () => {
 
 		expect(res.status).toBe(500);
 		expect(apiError(res).code).toBe('INTERNAL_ERROR');
+		// Dos intentos: el primero falla y, tras liberar las filas, el
+		// segundo da el veredicto definitivo.
+		expect(deleteUser).toHaveBeenCalledTimes(2);
+	});
+
+	it('libera las filas del piloto y reintenta cuando GoTrue no puede borrar', async () => {
+		getUser.mockResolvedValue({
+			data: { user: supabaseUserFixture },
+			error: null,
+		});
+		deleteUser
+			.mockResolvedValueOnce({
+				data: { user: null },
+				error: {
+					code: 'database_error',
+					status: 500,
+					message: 'Database error deleting user',
+				},
+			})
+			.mockResolvedValueOnce({ data: {}, error: null });
+		await testDb.sql`
+			insert into matches (user_id, mode, score, time_ms)
+			values (${supabaseUserFixture.id}, 'race', 100, 1000)
+		`;
+
+		const res = await client
+			.delete('/api/auth/account')
+			.set('Authorization', 'Bearer access-token-abc');
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toEqual({
+			deleted: true,
+			userId: supabaseUserFixture.id,
+		});
+		expect(deleteUser).toHaveBeenCalledTimes(2);
+		const rows = await testDb.sql`select count(*)::int as n from matches`;
+		expect(rows[0].n).toBe(0);
+	});
+
+	it('sigue siendo idempotente si la cuenta ya no existe', async () => {
+		getUser.mockResolvedValue({
+			data: { user: supabaseUserFixture },
+			error: null,
+		});
+		deleteUser.mockResolvedValue({
+			data: { user: null },
+			error: { code: 'user_not_found', status: 404 },
+		});
+
+		const res = await client
+			.delete('/api/auth/account')
+			.set('Authorization', 'Bearer access-token-abc');
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toEqual({
+			deleted: true,
+			userId: supabaseUserFixture.id,
+		});
+		// Ni un solo reintento: 404 es el estado deseado.
+		expect(deleteUser).toHaveBeenCalledTimes(1);
 	});
 });
 
@@ -1026,19 +1087,30 @@ describe('PATCH /api/auth/profile', () => {
 describe('POST /api/auth/google', () => {
 	const signInWithIdToken = jest.fn();
 	const listUsers = jest.fn();
+	const updateUserById = jest.fn();
+	/** Id del usuario que ya tenía el correo (la cuenta a unificar). */
+	const EXISTING = '99999999-9999-4999-8999-999999999999';
+
 	beforeEach(async () => {
 		jest.mocked(getSupabaseClient).mockReturnValue({
 			auth: { signInWithPassword, getUser, signInWithIdToken },
 		} as never);
 		jest.mocked(getSupabaseAdminClient).mockReturnValue({
-			auth: { admin: { listUsers } },
+			auth: { admin: { listUsers, updateUserById } },
 		} as never);
 		signInWithIdToken.mockReset();
 		getUser.mockReset();
 		listUsers.mockReset();
+		updateUserById.mockReset();
 		listUsers.mockResolvedValue({ data: { users: [] }, error: null });
+		updateUserById.mockResolvedValue({
+			data: { user: supabaseUserFixture },
+			error: null,
+		});
 		await withEmptyProfile();
 	});
+
+	afterEach(() => jest.restoreAllMocks());
 
 	it('200 con { user, session } al canjear un idToken válido', async () => {
 		signInWithIdToken.mockResolvedValue({
@@ -1100,6 +1172,183 @@ describe('POST /api/auth/google', () => {
 		expect(res.status).toBe(400);
 		expect(apiError(res).code).toBe('BAD_REQUEST');
 		expect(signInWithIdToken).not.toHaveBeenCalled();
+	});
+
+	/** Dobla el `tokeninfo` de Google con los claims del test. */
+	function mockGoogleTokeninfo(claims: Record<string, unknown>): void {
+		jest.spyOn(global, 'fetch').mockResolvedValue({
+			ok: true,
+			status: 200,
+			json: () => Promise.resolve(claims),
+		} as Response);
+	}
+
+	/** Dobla Supabase rechazando siempre el canje por correo tomado. */
+	function rejectBecauseEmailExists(): void {
+		signInWithIdToken.mockResolvedValue({
+			data: { user: null, session: null },
+			error: {
+				code: 'email_exists',
+				status: 422,
+				message:
+					'Unverified email with google already belongs to an existing account.',
+			},
+		});
+	}
+
+	it('200 unificando la cuenta existente cuando el correo ya estaba registrado', async () => {
+		mockGoogleTokeninfo({
+			sub: 'google-sub',
+			email: 'ada@example.com',
+			email_verified: 'true',
+		});
+		listUsers.mockResolvedValue({
+			data: {
+				users: [
+					{
+						...supabaseUserFixture,
+						id: EXISTING,
+						email: 'ada@example.com',
+						// Sin confirmar: es lo que impide que Supabase
+						// enlace la identidad de Google.
+						email_confirmed_at: null,
+					},
+				],
+			},
+			error: null,
+		});
+		signInWithIdToken
+			.mockResolvedValueOnce({
+				data: { user: null, session: null },
+				error: {
+					code: 'email_exists',
+					status: 422,
+					message:
+						'Unverified email with google already belongs to an existing account.',
+				},
+			})
+			.mockResolvedValueOnce({
+				data: {
+					user: {
+						...supabaseUserFixture,
+						user_metadata: { full_name: 'Ada Lovelace' },
+					},
+					session: supabaseSessionFixture,
+				},
+				error: null,
+			});
+
+		const res = await client
+			.post('/api/auth/google')
+			.send({ idToken: 'google-id-token' });
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toEqual({
+			user: { ...EXPECTED_USER, name: 'Ada Lovelace' },
+			session: EXPECTED_SESSION,
+		});
+		// Un intento normal y el reintento ya unificado.
+		expect(signInWithIdToken).toHaveBeenCalledTimes(2);
+		// Google verificó el correo: se confirma en la cuenta existente
+		// para que Supabase enlace la identidad.
+		expect(updateUserById).toHaveBeenCalledWith(EXISTING, {
+			email_confirm: true,
+		});
+	});
+
+	it('401 sin tocar la cuenta si Google no puede verificar el token', async () => {
+		jest.spyOn(global, 'fetch').mockResolvedValue({
+			ok: false,
+			status: 400,
+			json: () => Promise.resolve({}),
+		} as Response);
+		rejectBecauseEmailExists();
+
+		const res = await client
+			.post('/api/auth/google')
+			.send({ idToken: 'caducado' });
+
+		expect(res.status).toBe(401);
+		expect(updateUserById).not.toHaveBeenCalled();
+		expect(signInWithIdToken).toHaveBeenCalledTimes(1);
+	});
+
+	it('401 si el correo que trae Google no está verificado', async () => {
+		mockGoogleTokeninfo({
+			sub: 'google-sub',
+			email: 'ada@example.com',
+			email_verified: 'false',
+		});
+		rejectBecauseEmailExists();
+
+		const res = await client
+			.post('/api/auth/google')
+			.send({ idToken: 'google-id-token' });
+
+		expect(res.status).toBe(401);
+		expect(updateUserById).not.toHaveBeenCalled();
+		expect(signInWithIdToken).toHaveBeenCalledTimes(1);
+	});
+
+	it('401 si Google no responde (tokeninfo caído)', async () => {
+		jest.spyOn(global, 'fetch').mockRejectedValue(new Error('down'));
+		rejectBecauseEmailExists();
+
+		const res = await client
+			.post('/api/auth/google')
+			.send({ idToken: 'google-id-token' });
+
+		expect(res.status).toBe(401);
+		expect(updateUserById).not.toHaveBeenCalled();
+	});
+
+	it('401 si ningún piloto tiene ese correo', async () => {
+		mockGoogleTokeninfo({
+			sub: 'google-sub',
+			email: 'nadie@example.com',
+			email_verified: 'true',
+		});
+		rejectBecauseEmailExists();
+
+		const res = await client
+			.post('/api/auth/google')
+			.send({ idToken: 'google-id-token' });
+
+		expect(res.status).toBe(401);
+		expect(updateUserById).not.toHaveBeenCalled();
+		expect(signInWithIdToken).toHaveBeenCalledTimes(1);
+	});
+
+	it('409 si Supabase sigue sin unificar después de reintentar', async () => {
+		mockGoogleTokeninfo({
+			sub: 'google-sub',
+			email: 'ada@example.com',
+			email_verified: 'true',
+		});
+		listUsers.mockResolvedValue({
+			data: {
+				users: [
+					{
+						...supabaseUserFixture,
+						id: EXISTING,
+						email: 'ada@example.com',
+						email_confirmed_at: '2024-01-01T00:00:00.000Z',
+					},
+				],
+			},
+			error: null,
+		});
+		rejectBecauseEmailExists();
+
+		const res = await client
+			.post('/api/auth/google')
+			.send({ idToken: 'google-id-token' });
+
+		expect(res.status).toBe(409);
+		expect(apiError(res).code).toBe('CONFLICT');
+		expect(signInWithIdToken).toHaveBeenCalledTimes(2);
+		// El correo ya estaba confirmado: no se toca nada más.
+		expect(updateUserById).not.toHaveBeenCalled();
 	});
 });
 
@@ -1169,10 +1418,7 @@ describe('POST /api/auth/password/recover', () => {
 
 		expect(res.status).toBe(200);
 		expect(data(res)).toEqual({ sent: true });
-		expect(resetPasswordForEmail).toHaveBeenCalledWith(
-			'ada@example.com',
-			{},
-		);
+		expect(resetPasswordForEmail).toHaveBeenCalledWith('ada@example.com', {});
 	});
 
 	it('propaga redirectTo al proveedor', async () => {
@@ -1235,10 +1481,7 @@ describe('POST /api/auth/password/recover', () => {
 			{ email: 'ada@example.com', redirectTo: 'no-es-url' },
 			'redirectTo inválido',
 		],
-		[
-			{ email: 'ada@example.com', role: 'admin' },
-			'campo desconocido',
-		],
+		[{ email: 'ada@example.com', role: 'admin' }, 'campo desconocido'],
 	])('400 ante body inválido sin llamar al proveedor: %s', async (body) => {
 		const res = await client.post('/api/auth/password/recover').send(body);
 

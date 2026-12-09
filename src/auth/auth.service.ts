@@ -46,6 +46,7 @@ import {
 	getSupabaseAdminClient,
 	getSupabaseClient,
 } from '../supabase/supabase.client';
+import { deleteAllUserData } from './account.repository';
 
 /**
  * `POST /api/auth/login` — autentica email o nombre de usuario +
@@ -146,29 +147,162 @@ export async function loginWithGoogle(
 	input: GoogleLoginRequest,
 ): Promise<GoogleLoginResponse> {
 	const supabase = getSupabaseClient();
-	const { data, error } = await supabase.auth.signInWithIdToken({
+	let result = await supabase.auth.signInWithIdToken({
 		provider: 'google',
 		token: input.idToken,
 	});
 
-	if (error) throw mapOAuthError(error);
-	if (!data.user || !data.session) {
+	// Ese correo ya tiene cuenta: en vez de responder un 401 engañoso,
+	// preparamos la unificación y se reintenta. Si Supabase enlaza la
+	// identidad (lo hace solo cuando el correo existente está
+	// confirmado), la sesión que sale de aquí es la del usuario
+	// **antiguo**: puede entrar con Google y con su contraseña.
+	if (result.error && isEmailAlreadyRegistered(result.error)) {
+		if (await prepareGoogleAccountMerge(input.idToken)) {
+			result = await supabase.auth.signInWithIdToken({
+				provider: 'google',
+				token: input.idToken,
+			});
+			if (result.error && isEmailAlreadyRegistered(result.error)) {
+				// Supabase sigue sin unificar: no se puede enlazar desde
+				// el servidor (no hay endpoint admin para eso). Se dice
+				// claro en vez de fingir un fallo de credenciales.
+				throw ApiError.conflict(
+					'This email already has an account that could not be linked. Sign in with your password.',
+				);
+			}
+		}
+	}
+
+	if (result.error) throw mapOAuthError(result.error);
+	if (!result.data.user || !result.data.session) {
 		throw ApiError.internal('Supabase returned an incomplete OAuth response');
 	}
 
 	const preferredName =
-		input.name ?? googleDisplayName(data.user) ?? emailPrefix(data.user);
+		input.name ??
+		googleDisplayName(result.data.user) ??
+		emailPrefix(result.data.user);
 	await ensureGoogleProfileRowBestEffort(
-		data.user.id,
+		result.data.user.id,
 		preferredName,
-		data.session,
+		result.data.session,
 	);
 
-	const view = await readProfileView(data.user.id);
+	const view = await readProfileView(result.data.user.id);
 	return {
-		user: toPublicUser(data.user, view),
-		session: toSession(data.session),
+		user: toPublicUser(result.data.user, view),
+		session: toSession(result.data.session),
 	};
+}
+
+/** Códigos de Supabase que significan "ese correo ya tiene cuenta". */
+const ALREADY_REGISTERED_CODES = new Set([
+	'user_already_exists',
+	'email_exists',
+]);
+
+/**
+ * true si el fallo de Supabase es "el correo ya está registrado". Se
+ * mira el código y, por si la versión desplegada no lo envía, también
+ * el texto del mensaje.
+ */
+function isEmailAlreadyRegistered(error: {
+	code?: string;
+	message?: string;
+}): boolean {
+	if (error.code && ALREADY_REGISTERED_CODES.has(error.code)) return true;
+	return /already (?:been )?registered|already belongs to an existing account/i.test(
+		error.message ?? '',
+	);
+}
+
+/**
+ * Prepara la unificación de una cuenta existente con la de Google.
+ * Devuelve `true` si se puede reintentar el canje; `false` si no (y
+ * entonces el error original se responde tal cual).
+ *
+ * El orden importa y cada paso es una comprobación de seguridad:
+ *
+ * 1. **Verificar el `idToken` contra Google** (`tokeninfo`). Sin esto
+ *    habría que creerse el correo que decida quien mande el token, y
+ *    enlazar a ciegas es una vía directa de robo de cuenta.
+ * 2. Solo se actúa si Google marca el correo como **verificado**.
+ * 3. Se busca el usuario existente con ese correo; si su correo aún no
+ *    está confirmado en Supabase, se confirma: quien acaba de
+ *    demostrarlo ante Google es el dueño, y sin confirmarlo Supabase
+ *    **no** enlaza identidades (ese es el motivo habitual del fallo).
+ *
+ * No se enlaza nada a mano: el enlace lo hace Supabase al reintentar,
+ * con su propia verificación. Este solo retira el obstáculo.
+ */
+async function prepareGoogleAccountMerge(idToken: string): Promise<boolean> {
+	const claims = await verifyGoogleIdToken(idToken);
+	if (!claims || !claims.emailVerified) {
+		logger.warn(
+			'Google account merge skipped: the id token could not be verified with Google',
+		);
+		return false;
+	}
+
+	const existing = await findAuthUserByEmail(claims.email);
+	if (!existing) return false;
+	if (existing.email_confirmed_at) return true;
+
+	const admin = getSupabaseAdminClient();
+	const { error } = await admin.auth.admin.updateUserById(existing.id, {
+		email_confirm: true,
+	});
+	if (error) {
+		logger.warn(
+			`Google account merge skipped: email confirmation failed for ${existing.id} (${error.message})`,
+		);
+		return false;
+	}
+	logger.log(`Google account merge prepared for existing user ${existing.id}`);
+	return true;
+}
+
+/** Correo y su verificación, leídos de un `idToken` ya validado por Google. */
+interface GoogleIdClaims {
+	email: string;
+	emailVerified: boolean;
+}
+
+/** Cuánto se espera a Google antes de rendirse (ms). */
+const GOOGLE_TOKENINFO_TIMEOUT_MS = 5000;
+
+/**
+ * Valida el `idToken` contra el endpoint `tokeninfo` de Google y
+ * devuelve sus claims de correo. `null` si Google lo rechaza (caducado,
+ * firma inválida, caída): en ese caso no se toca nada.
+ *
+ * No se comprueba `aud` aquí: el Client ID vive en Supabase, no en el
+ * backend. Tampoco hace falta para la seguridad de esta función: un
+ * token válido solo puede llevar el correo de la cuenta de Google que
+ * lo emitió, que es exactamente la cuenta que se está intentando
+ * enlazar.
+ */
+async function verifyGoogleIdToken(
+	idToken: string,
+): Promise<GoogleIdClaims | null> {
+	try {
+		const response = await fetch(
+			`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`,
+			{ signal: AbortSignal.timeout(GOOGLE_TOKENINFO_TIMEOUT_MS) },
+		);
+		if (!response.ok) return null;
+		const payload = (await response.json()) as Record<string, unknown>;
+		const email = typeof payload.email === 'string' ? payload.email.trim() : '';
+		if (!email) return null;
+		return {
+			email,
+			emailVerified: String(payload.email_verified) === 'true',
+		};
+	} catch (error) {
+		logger.warn(`Google tokeninfo rejected the id token: ${String(error)}`);
+		return null;
+	}
 }
 
 /**
@@ -272,8 +406,7 @@ async function isNameTaken(userId: string, name: string): Promise<boolean> {
 			if (
 				users.some(
 					(user) =>
-						user.id !== userId &&
-						metadataName(user).toLowerCase() === wanted,
+						user.id !== userId && metadataName(user).toLowerCase() === wanted,
 				)
 			)
 				return true;
@@ -285,6 +418,41 @@ async function isNameTaken(userId: string, name: string): Promise<boolean> {
 	} catch {
 		return true;
 	}
+}
+
+/** Tope de páginas de `listUsers` en la búsqueda de correo (seguridad). */
+const MAX_USER_LIST_PAGES = 100;
+
+/**
+ * Usuario de Auth con ese correo (insensible a mayúsculas) o `null`.
+ *
+ * Supabase no ofrece búsqueda por correo en la Admin API, así que se
+ * pagina `listUsers` igual que `isNameTaken`. Solo se usa en el camino
+ * de unificación de cuentas, donde el correo viene verificado por
+ * Google.
+ */
+async function findAuthUserByEmail(
+	email: string,
+): Promise<SupabaseUser | null> {
+	const admin = getSupabaseAdminClient();
+	const wanted = email.trim().toLowerCase();
+	const perPage = 100;
+	for (let page = 1; page <= MAX_USER_LIST_PAGES; page += 1) {
+		const { data, error } = await admin.auth.admin.listUsers({ page, perPage });
+		if (error) {
+			logger.warn(
+				`Email lookup failed while merging Google account: ${error.message}`,
+			);
+			return null;
+		}
+		const users = data.users ?? [];
+		const match = users.find(
+			(user) => (user.email ?? '').toLowerCase() === wanted,
+		);
+		if (match) return match;
+		if (users.length < perPage) return null;
+	}
+	return null;
 }
 
 /**
@@ -362,16 +530,13 @@ export async function resetPassword(
 async function revokeSessionsBestEffort(accessToken: string): Promise<void> {
 	try {
 		const { SUPABASE_URL, SUPABASE_ANON_KEY } = validateEnv();
-		const res = await fetch(
-			`${SUPABASE_URL}/auth/v1/logout?scope=global`,
-			{
-				method: 'POST',
-				headers: {
-					apikey: SUPABASE_ANON_KEY,
-					Authorization: `Bearer ${accessToken}`,
-				},
+		const res = await fetch(`${SUPABASE_URL}/auth/v1/logout?scope=global`, {
+			method: 'POST',
+			headers: {
+				apikey: SUPABASE_ANON_KEY,
+				Authorization: `Bearer ${accessToken}`,
 			},
-		);
+		});
 		if (!res.ok) {
 			logger.warn(`Post-reset session revoke returned ${res.status}`);
 		}
@@ -538,23 +703,65 @@ export async function logout(
 
 /**
  * `DELETE /api/auth/account` — borra la cuenta en Supabase Auth con la
- * Admin API (requiere service_role, solo servidor).
+ * Admin API (requiere service_role, solo servidor). Vale para cualquier
+ * proveedor: una cuenta creada con Google tiene la misma ruta y el
+ * mismo tratamiento que una con contraseña.
  *
  * Es idempotente: si el usuario ya no existe se responde éxito igual,
  * porque el estado final deseado (cuenta fuera) ya se cumple. El
  * cliente además debe descartar sus tokens, igual que en el logout.
+ *
+ * Si el primer intento falla (GoTrue puede responder
+ * `Database error deleting user` cuando quedan referencias), se
+ * liberan aquí las filas del piloto —las mismas que borrará la
+ * cascada— y se reintenta **una** vez. Solo entonces se traduce el
+ * error.
  */
 export async function deleteAccount(
 	userId: string,
 ): Promise<DeleteAccountResponse> {
 	const supabase = getSupabaseAdminClient();
-	const { error } = await supabase.auth.admin.deleteUser(userId);
 
-	if (error) {
-		if (isUserNotFound(error)) return { deleted: true, userId };
-		throw mapDeleteError(error);
+	const first = await supabase.auth.admin.deleteUser(userId);
+	if (!first.error || isUserNotFound(first.error)) {
+		return { deleted: true, userId };
 	}
-	return { deleted: true, userId };
+
+	logger.warn(
+		`Account deletion retry for ${userId}: ${describeError(first.error)}`,
+	);
+	await clearUserDataBestEffort(userId);
+
+	const second = await supabase.auth.admin.deleteUser(userId);
+	if (!second.error || isUserNotFound(second.error)) {
+		return { deleted: true, userId };
+	}
+	throw mapDeleteError(second.error);
+}
+
+/**
+ * Borra las filas del piloto en nuestras tablas antes de reintentar el
+ * borrado. Mejor esfuerzo: si esto falla (p. ej. sin service_role) el
+ * reintento dirá la verdad y el error final sigue siendo el de
+ * Supabase, no el de la limpieza.
+ */
+async function clearUserDataBestEffort(userId: string): Promise<void> {
+	try {
+		await withAdminDb((db) => deleteAllUserData(db, userId));
+	} catch (error) {
+		logger.warn(`User data cleanup skipped for ${userId}: ${String(error)}`);
+	}
+}
+
+/** `code`/`status`/mensaje de un error de Supabase, para el log. */
+function describeError(error: {
+	code?: string;
+	status?: number;
+	message?: string;
+}): string {
+	return `code=${error.code ?? 'unknown'}, status=${error.status ?? '-'}${
+		error.message ? `, message=${error.message}` : ''
+	}`;
 }
 
 /** Detecta el "usuario inexistente": por código o por status 404. */
@@ -572,10 +779,8 @@ export function mapDeleteError(error: {
 	status?: number;
 	message?: string;
 }): ApiError {
-	const { code, status } = error;
-	logger.warn(
-		`Delete rejected by Supabase (code=${code ?? 'unknown'}, status=${status ?? '-'})`,
-	);
+	const { status } = error;
+	logger.warn(`Delete rejected by Supabase (${describeError(error)})`);
 
 	if (status === 429) {
 		return ApiError.tooManyRequests('Too many attempts. Try again later');

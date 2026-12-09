@@ -574,6 +574,14 @@ curl -X DELETE http://localhost:3000/api/auth/account \
 Es **idempotente**: si la cuenta ya no existía se responde éxito igual,
 porque el estado final deseado ya se cumple.
 
+Vale para **cualquier proveedor**: una cuenta creada con Google se borra
+por esta misma ruta, con la misma respuesta y las mismas garantías (la
+identidad de Google desaparece con el usuario). Si el primer intento
+del proveedor falla —GoTrue puede responder `Database error deleting
+user` mientras queden referencias—, el backend libera las filas del
+piloto en sus tablas (las mismas que borrará la cascada) y **reintenta
+una sola vez**; solo entonces traduce el error.
+
 **Errores:**
 
 | Status | `code`                | Causa                                                   |

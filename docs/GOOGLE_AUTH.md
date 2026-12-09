@@ -145,6 +145,16 @@ que el login ([AUTH.md](AUTH.md) §3):
 Guarda `user` y `session` igual que tras el login y sigue con el flujo
 normal ([AUTH.md](AUTH.md) §§4–5).
 
+**Mismo correo, misma cuenta.** Si ese correo ya tenía cuenta creada
+con contraseña, Supabase enlaza la identidad de Google a esa cuenta y
+la sesión que devuelve es la del usuario **antiguo**: no se crea una
+cuenta duplicada y a partir de ahí se puede entrar por Google o por
+contraseña ([AUTH.md](AUTH.md) §3). Cuando Supabase no puede unificar
+(p. ej. el correo de la cuenta antigua estaba sin confirmar), el
+backend lo resuelve: verifica el `idToken` contra Google, confirma ese
+correo y reintenta el canje. Solo si aun así no se unifica responde
+`409 CONFLICT` (§3.4) en lugar de un `401` engañoso.
+
 ### 3.2. `GET /api/auth/google/url` — URL de consentimiento
 
 Para el flujo redirect (§5). Query opcional `redirectTo` (a dónde
@@ -190,6 +200,7 @@ Decide el mensaje por el **código** (`error.code`), no por el texto.
 | 400    | `BAD_REQUEST`         | Body sin `idToken`, `idToken` vacío o campo desconocido (`details` trae el detalle) | Error de integración: revisar el envío |
 | 401    | `UNAUTHORIZED` (`Google sign-in failed`) | El `idToken` es falso, manipulado o de otro Client ID | "No hemos podido entrar con Google, inténtalo de nuevo" (pide un token fresco) |
 | 401    | `UNAUTHORIZED` (`Google sign-in expired. Try again`) | El `idToken` caducó (viven ~1 h) | Reintentar el flujo de Google para obtener otro |
+| 409    | `CONFLICT`            | El correo ya tiene una cuenta y Supabase no logró unificarla con Google (§3.1) | "Ese correo ya tiene cuenta: entra con tu contraseña" |
 | 429    | `TOO_MANY_REQUESTS`   | Rate limit de Supabase | "Demasiados intentos, espera un momento" |
 | 503    | `SERVICE_UNAVAILABLE` | Proveedor Google no activado en Supabase, o Supabase caído | Aviso genérico + reintentar; si persiste, avisar al equipo (es configuración) |
 | 500    | `INTERNAL_ERROR`      | Respuesta incompleta del proveedor (sin usuario o sin sesión) | "Algo ha ido mal, inténtalo más tarde" |
@@ -202,6 +213,8 @@ if (!body.success) {
 			return 'Error de integración con Google'; // + body.error.details
 		case 'UNAUTHORIZED':
 			return 'No hemos podido entrar con Google, inténtalo de nuevo';
+		case 'CONFLICT':
+			return 'Ese correo ya tiene cuenta: entra con tu contraseña';
 		case 'TOO_MANY_REQUESTS':
 			return 'Demasiados intentos, espera un momento';
 		default:
@@ -352,7 +365,15 @@ no tocan la red. Casos cubiertos en `auth.routes.spec.ts`:
   `{ provider: 'google', token }`.
 - 401 con token rechazado · 503 con proveedor desactivado · 400 sin
   `idToken` (sin llamar al proveedor).
+- Unificación de cuentas (§3.1): 200 cuando el correo ya tenía cuenta
+  (verifica el token con Google, confirma el correo y reintenta) ·
+  401 si Google no verifica el token, si el correo no está verificado
+  o si no hay nadie con ese correo · 409 si Supabase no unifica
+  aunque se reintente.
 - `GET /google/url`: 200 con `{ url }` y propagación de `redirectTo`.
+
+El `tokeninfo` de Google va doblado con `jest.spyOn(global, 'fetch')`,
+así que tampoco sale a la red.
 
 El e2e real (botón de Google de verdad) se hace a mano: §9.
 
@@ -383,9 +404,22 @@ El e2e real (botón de Google de verdad) se hace a mano: §9.
 ## 10. Preguntas frecuentes
 
 **¿Puedo vincular Google a una cuenta que ya existe con contraseña?**
-Si el email coincide, Supabase devuelve el mismo usuario: la cuenta
-pasa a tener dos formas de entrar (email+contraseña y Google). No hay
-que hacer nada en este backend.
+Sí, y es **el mismo usuario**. Si el correo coincide, Supabase enlaza
+la identidad de Google a la cuenta existente (solo puede si el correo
+está confirmado en ambos lados) y devuelve su sesión: la cuenta pasa a
+tener dos formas de entrar y se conservan nombre, nivel, logros y
+amigos. Cuando Supabase no puede unificar —típicamente porque el correo
+de la cuenta antigua estaba sin confirmar— el backend lo resuelve solo:
+verifica el `idToken` contra Google (`tokeninfo`), confirma ese correo
+(ya lo acaba de verificar Google) y reintenta el canje. Solo si aun
+así no se unifica responde `409 CONFLICT` (§3.4) para que la UI
+ofrezca entrar con contraseña. Nunca se crea una segunda cuenta con el
+mismo correo por esta ruta.
+
+**¿Y si el correo de Google y el de la cuenta no coinciden?**
+Son dos cuentas distintas y siguen siéndolo: el enlace se hace **por
+correo**, que es la única prueba que comparten los dos proveedores.
+Unificar por otro criterio sería una vía de robo de cuenta.
 
 **¿Y si el usuario cambia su nombre o su foto en Google?**
 El nombre solo se lee en la primera entrada; después lo manda
