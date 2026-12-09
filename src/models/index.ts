@@ -66,6 +66,27 @@ export {
 } from './achievement.model';
 export { sessionSchema, type Session } from './session.model';
 export {
+	LEADERBOARD_METRICS,
+	LEADERBOARD_MODES,
+	LEADERBOARD_PERIODS,
+	LEADERBOARD_SCOPES,
+	leaderboardMetricSchema,
+	leaderboardModeSchema,
+	leaderboardPeriodSchema,
+	leaderboardQuerySchema,
+	leaderboardScopeSchema,
+	type LeaderboardEntry,
+	type LeaderboardFilters,
+	type LeaderboardMe,
+	type LeaderboardMetric,
+	type LeaderboardMode,
+	type LeaderboardPeriod,
+	type LeaderboardPilot,
+	type LeaderboardQuery,
+	type LeaderboardResponse,
+	type LeaderboardScope,
+} from './leaderboard.model';
+export {
 	avatarEyesSchema,
 	avatarSchema,
 	avatarShapeSchema,

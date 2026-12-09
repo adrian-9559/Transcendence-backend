@@ -38,6 +38,9 @@ API en producción: <https://transcendence-backend-6pzf.onrender.com>
   HTTP (`{ success, data, error }`) y códigos de error.
 - **[docs/Routes-API.md](docs/Routes-API.md)** — índice rápido de todas
   las rutas (método, auth, request y respuesta en una página).
+- **[docs/LEADERBOARD.md](docs/LEADERBOARD.md)** — cómo registrar una
+  partida con todas sus estadísticas (incluido `fuel`) y cómo leer el
+  ranking con todos sus filtros, con ejemplos listos para copiar.
 
 **Si vas a desarrollar aquí** (backend):
 

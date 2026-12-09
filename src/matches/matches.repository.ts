@@ -36,6 +36,7 @@ export async function insertMatch(
 				asteroidsDestroyed: input.asteroidsDestroyed,
 				playerHits: input.playerHits,
 				hitAllPlayers: input.hitAllPlayers,
+				fuel: String(input.fuel),
 				timeMs: String(input.timeMs),
 			})
 			.returning({ id: matches.id, createdAt: matches.createdAt });
