@@ -134,6 +134,9 @@ al borrado.
 mal configurada) · `503`
 
 Es **idempotente**: si la cuenta ya no existía se responde éxito igual.
+Vale para cualquier proveedor (también una cuenta creada con Google) y,
+si el proveedor no puede borrar al primer intento, el backend libera
+las filas del piloto y reintenta una vez antes de fallar.
 Es **irreversible** e invalida todas las sesiones, así que el cliente
 debe descartar sus tokens igual que en el logout. Requiere
 `SUPABASE_SERVICE_ROLE_KEY` en el servidor; sin ella responde 500.
