@@ -53,19 +53,23 @@ Puntos clave:
 ### 2.1. En Supabase Dashboard
 
 1. **Authentication → URL Configuration**:
-   - **Site URL**: la web del producto (p. ej.
-     `https://tu-frontend.example.com`; en local,
-     `http://localhost:3001`). Es el destino por defecto **solo en
-     desarrollo**: en producción el backend manda siempre su propio
-     `redirectTo` con el origen de la web (§2.2), así que la Site URL
-     deja de importar para los enlaces.
+   - **Site URL**: la página de callback del frontend, **con el path**
+     (p. ej. `https://tu-frontend.example.com/callback`; en local,
+     `http://localhost:3001/callback`). Es el destino de los enlaces
+     que salen **sin** `redirectTo`: los que pide el backend en
+     producción llevan el suyo (§2.2), pero los del dashboard de
+     Supabase y cualquier fallback usan este. Si dejas la Site URL en
+     la raíz, el correo cae en `/#access_token=…` y la página de
+     callback nunca se entera del token.
    - **Redirect URLs**: añade la página de callback del frontend
      (p. ej. `http://localhost:3001/callback`,
      `https://tu-frontend.example.com/callback`). Supabase rechaza
      cualquier `redirectTo` fuera de esta lista: es lo que impide
      usar el email para redirigir a sitios maliciosos. **Los dos**
      (local y producción) deben estar: en local se manda el de
-     localhost y en producción el del dominio.
+     localhost y en producción el del dominio. Si falta el de
+     producción, Supabase rechaza el enlace del backend y **el email
+     no se envía** (el 200 del endpoint lo tapa).
 2. **Authentication → Email Templates → Reset Password**: revisa el
    asunto y el texto (sale el nombre del proyecto). El enlace por
    defecto ya verifica el token y redirige al destino con la sesión
