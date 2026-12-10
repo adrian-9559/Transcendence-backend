@@ -23,9 +23,9 @@ URLs base:
 olvido  →  POST /api/auth/password/recover { email }
         →  200 { sent: true } (siempre, exista o no la cuenta)
         →  Supabase envía el email con el enlace (solo si existe)
-clic en el enlace  →  Supabase verifica y redirige al callback
+clic en el enlace  →  Supabase verifica y redirige a /reset-password
                       con la sesión en el fragmento
-callback  →  lee #access_token  →  formulario de contraseña nueva
+/reset-password →  lee #access_token  →  formulario de contraseña nueva
         →  POST /api/auth/password/reset { token, newPassword }
         →  200 { reset: true } + se revocan las demás sesiones
         →  login normal con la contraseña nueva
@@ -54,16 +54,16 @@ Puntos clave:
 
 1. **Authentication → URL Configuration**:
    - **Site URL**: la página de callback del frontend, **con el path**
-     (p. ej. `https://tu-frontend.example.com/callback`; en local,
-     `http://localhost:3001/callback`). Es el destino de los enlaces
+     (p. ej. `https://tu-frontend.example.com/reset-password`; en local,
+     `http://localhost:3001/reset-password`). Es el destino de los enlaces
      que salen **sin** `redirectTo`: los que pide el backend en
      producción llevan el suyo (§2.2), pero los del dashboard de
      Supabase y cualquier fallback usan este. Si dejas la Site URL en
      la raíz, el correo cae en `/#access_token=…` y la página de
      callback nunca se entera del token.
    - **Redirect URLs**: añade la página de callback del frontend
-     (p. ej. `http://localhost:3001/callback`,
-     `https://tu-frontend.example.com/callback`). Supabase rechaza
+     (p. ej. `http://localhost:3001/reset-password`,
+     `https://tu-frontend.example.com/reset-password`). Supabase rechaza
      cualquier `redirectTo` fuera de esta lista: es lo que impide
      usar el email para redirigir a sitios maliciosos. **Los dos**
      (local y producción) deben estar: en local se manda el de
@@ -118,7 +118,7 @@ responde 500, igual que el borrado de cuenta.
 Dos páginas (pueden ser dos estados de la misma vista):
 
 - **"He olvidado mi contraseña"**: un campo de email → §4.1.
-- **Callback + contraseña nueva**: lee el fragmento del enlace y pide
+- **`/reset-password` + contraseña nueva**: lee el fragmento del enlace y pide
   la contraseña dos veces → §4.2.
 
 ---
@@ -147,11 +147,11 @@ Lo decide el servidor, no el cliente:
 
 | Modo             | `redirectTo` recibido        | Destino que manda Supabase                                  |
 | ---------------- | ---------------------------- | ----------------------------------------------------------- |
-| Producción       | ninguno                      | `<FRONTEND_URL>/callback` (o el primer `CORS_ORIGIN`)        |
+| Producción       | ninguno                      | `<FRONTEND_URL>/reset-password` (o el primer `CORS_ORIGIN`)        |
 | Producción       | `http://localhost:3001/reset` | `https://tu-frontend.example.com/reset` (mismo path)         |
 | Producción       | sin origen configurado **o con origen local** | nada: vale la Site URL + error en el log       |
 | Desarrollo       | ninguno                      | nada: vale la Site URL (localhost en dev)                    |
-| Desarrollo       | `http://localhost:3001/callback` | tal cual, localhost incluido                             |
+| Desarrollo       | `http://localhost:3001/reset-password` | tal cual, localhost incluido                             |
 
 Es decir: **en producción el enlace jamás sale hacia localhost**, sea
 cual sea lo que mande el frontend o lo que haya en el entorno: si el
@@ -234,7 +234,7 @@ async function requestRecovery(email: string) {
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({
 			email,
-			redirectTo: 'https://tu-frontend.example.com/callback',
+			redirectTo: 'https://tu-frontend.example.com/reset-password',
 		}),
 	});
 	// 200 siempre: mismo mensaje exista o no la cuenta.
@@ -245,13 +245,13 @@ async function requestRecovery(email: string) {
 ⚠️ No cambies el mensaje según el caso: un "este correo no existe"
 aquí anularía toda la protección (§3.3).
 
-### 4.2. Callback + contraseña nueva
+### 4.2. `/reset-password` + contraseña nueva
 
 El enlace del email, tras pasar por Supabase, aterriza en tu
 `redirectTo` con la sesión en el **fragmento**:
 
 ```
-https://tu-frontend.example.com/callback#access_token=eyJ…&refresh_token=v1-…&type=recovery
+https://tu-frontend.example.com/reset-password#access_token=eyJ…&refresh_token=v1-…&type=recovery
 ```
 
 ```ts
@@ -322,7 +322,7 @@ la revocación de sesiones se verifica sobre el `fetch` espiado):
   200 ante error genérico del proveedor (documenta la no-enumeración) ·
   429 · 503 · 400 sin llamar al proveedor.
 - destino del enlace (§3.1.1): en producción apunta a
-  `<FRONTEND_URL>/callback` sin `redirectTo` · cambia el origen de un
+  `<FRONTEND_URL>/reset-password` sin `redirectTo` · cambia el origen de un
   `localhost` del frontend y conserva el path · usa el primer
   `CORS_ORIGIN` si falta `FRONTEND_URL` · no manda nada si no hay
   origen configurado · ignora un `redirectTo` sin `http(s)` · en
@@ -385,7 +385,7 @@ ya no puede salir hacia localhost y el path que pida el frontend se
 conserva (§3.1.1). En desarrollo localhost sigue siendo el destino
 correcto.
 
-**¿Y si el frontend pide otra ruta que no sea `/callback`?**
+**¿Y si el frontend pide otra ruta que no sea `/reset-password`?**
 Se respeta: solo se sustituye el origen. Quien pida
 `https://web.example.com/reset-password` acaba ahí (y esa ruta debe
 estar también en las Redirect URLs de Supabase, §2.1).
