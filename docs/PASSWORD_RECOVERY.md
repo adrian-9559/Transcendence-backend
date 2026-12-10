@@ -180,6 +180,14 @@ const body = await res.json(); // 200: { reset: true }
 | `token`       | Obligatorio. El `access_token` del fragmento del enlace (1–8000 caracteres) |
 | `newPassword` | Obligatoria. Misma política que el registro (6+, minúscula, mayúscula y número) |
 
+Al cambiarla, Supabase envía además el aviso de **contraseña
+cambiada**. Su plantilla (asunto `Contraseña actualizada · LUNAR LANDER`)
+está en
+[`supabase/email-templates/password-changed.html`](../supabase/email-templates/password-changed.html);
+como esa plantilla no admite enlace de acción, su botón apunta a la
+web escrito a mano. Reglas comunes de las dos plantillas y cómo
+pegarlas, en [`supabase/email-templates/README.md`](../supabase/email-templates/README.md).
+
 ### 3.3. Catálogo de errores
 
 Decide el mensaje por el **código** (`error.code`), no por el texto.
