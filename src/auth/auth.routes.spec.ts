@@ -1581,7 +1581,7 @@ describe('POST /api/auth/password/recover', () => {
 
 		it('en desarrollo se respeta lo que pida el frontend', async () => {
 			process.env.NODE_ENV = 'development';
-			process.env.FRONTEND_URL = 'https://tu-frontend.example.com';
+			process.env.FRONTEND_URL = '';
 
 			await client.post('/api/auth/password/recover').send({
 				email: 'ada@example.com',
@@ -1590,6 +1590,21 @@ describe('POST /api/auth/password/recover', () => {
 
 			expect(resetPasswordForEmail).toHaveBeenCalledWith('ada@example.com', {
 				redirectTo: 'http://localhost:3001/callback',
+			});
+		});
+
+		it('FRONTEND_URL manda aunque el modo no sea producción', async () => {
+			// La variable es la señal explícita de "esta es la web": no
+			// depende de que el entorno tenga NODE_ENV=production.
+			process.env.NODE_ENV = 'development';
+			process.env.FRONTEND_URL = 'https://tu-frontend.example.com';
+
+			await client
+				.post('/api/auth/password/recover')
+				.send({ email: 'ada@example.com' });
+
+			expect(resetPasswordForEmail).toHaveBeenCalledWith('ada@example.com', {
+				redirectTo: 'https://tu-frontend.example.com/callback',
 			});
 		});
 

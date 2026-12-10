@@ -458,12 +458,6 @@ async function findAuthUserByEmail(
 /** Ruta del frontend que recibe el enlace de recuperación. */
 const RECOVERY_CALLBACK_PATH = '/callback';
 
-/** Origen de la web en producción (sin barra final); '' si no está. */
-function productionWebOrigin(): string {
-	const env = validateEnv();
-	return (env.FRONTEND_URL || env.CORS_ORIGIN[0] || '').replace(/\/+$/, '');
-}
-
 /** URL http(s) parseada, o `null` si no lo es (p. ej. `javascript:`). */
 function parseHttpUrl(value: string): URL | null {
 	try {
@@ -498,38 +492,58 @@ function isLoopbackOrigin(origin: string): boolean {
 	}
 }
 
+/** Origen de CORS_ORIGIN[0] (sin barra final); '' si no está. */
+function corsWebOrigin(): string {
+	return (validateEnv().CORS_ORIGIN[0] ?? '').replace(/\/+$/, '');
+}
+
 /**
  * `redirectTo` del email de recuperación.
  *
- * Regla: **en producción el enlace nunca apunta a localhost**, sea
- * cual sea lo que mande el frontend o lo que haya en el entorno. El
- * origen lo decide el servidor (`FRONTEND_URL`, o el primer
- * `CORS_ORIGIN` si falta) y el *path* lo conserva el cliente: quien
- * pida `http://localhost:3001/reset-password` acaba en
- * `https://tu-frontend.example.com/reset-password`.
+ * Tres pasos, en orden:
  *
- * Si no hay origen válido (sin configurar, o configurado a una
- * dirección local), **no se manda `redirectTo`** y queda constancia en
- * el log: entonces manda la Site URL de Supabase, que es la
- * configuración de la que hay que cuidar en el dashboard.
+ * 1. **`FRONTEND_URL` manda siempre**, sea cual sea el modo: es la
+ *    señal explícita de "esta es la web". Así el enlace sale bien
+ *    aunque el entorno no tenga `NODE_ENV=production`.
+ * 2. Sin ella, **en producción** se usa `CORS_ORIGIN[0]`, pero solo
+ *    si no es local (`localhost`, `127.0.0.1`, `[::1]`): una lista de
+ *    desarrollo copiada a Render jamás sale en un correo. Sin origen
+ *    válido no se manda `redirectTo` —manda la Site URL de Supabase—
+ *    y queda un error en el log.
+ * 3. **En desarrollo** manda lo que pida el cliente (o nada: entonces
+ *    vale la Site URL, que en dev sí apunta a localhost).
  *
- * En desarrollo manda lo que pida el cliente y, si no pide nada, no se
- * manda nada: entonces vale la Site URL, que en dev sí apunta a
- * localhost. `NODE_ENV` lo fija Render en producción; en local
- * (`start:dev`, `test`) no es `production`.
+ * En los pasos 1 y 2 el *path* lo conserva el cliente: quien pida
+ * `http://localhost:3001/reset-password` acaba en
+ * `https://tu-frontend.example.com/reset-password`. Un `redirectTo`
+ * que no sea `http(s)` se ignora y se usa el callback por defecto.
+ *
+ * `NODE_ENV` lo fija Render en producción; en local (`start:dev`,
+ * `test`) no es `production`.
  */
 function recoveryRedirectTo(clientRedirect?: string): string | undefined {
-	if (process.env.NODE_ENV !== 'production') return clientRedirect;
-
-	const origin = productionWebOrigin();
-	if (!origin || isLoopbackOrigin(origin)) {
-		logger.error(
-			`Recovery email sent without a production origin (FRONTEND_URL/CORS_ORIGIN = ${origin || 'empty'}): falling back to the Supabase Site URL. Set FRONTEND_URL to the frontend domain so the link never points at localhost.`,
-		);
-		return undefined;
+	const configured = validateEnv().FRONTEND_URL;
+	if (configured && !isLoopbackOrigin(configured)) {
+		return withOrigin(configured, clientRedirect);
 	}
-	if (!clientRedirect) return `${origin}${RECOVERY_CALLBACK_PATH}`;
 
+	if (process.env.NODE_ENV === 'production') {
+		const origin = corsWebOrigin();
+		if (!origin || isLoopbackOrigin(origin)) {
+			logger.error(
+				`Recovery email sent without a production origin (FRONTEND_URL/CORS_ORIGIN = ${origin || 'empty'}): falling back to the Supabase Site URL. Set FRONTEND_URL to the frontend domain so the link never points at localhost.`,
+			);
+			return undefined;
+		}
+		return withOrigin(origin, clientRedirect);
+	}
+
+	return clientRedirect;
+}
+
+/** Pega el path del cliente (o el callback por defecto) a un origen. */
+function withOrigin(origin: string, clientRedirect?: string): string {
+	if (!clientRedirect) return `${origin}${RECOVERY_CALLBACK_PATH}`;
 	const target = parseHttpUrl(clientRedirect);
 	if (!target) return `${origin}${RECOVERY_CALLBACK_PATH}`;
 	return `${origin}${target.pathname}${target.search}`;
