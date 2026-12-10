@@ -1489,6 +1489,110 @@ describe('POST /api/auth/password/recover', () => {
 		expect(apiError(res).code).toBe('BAD_REQUEST');
 		expect(resetPasswordForEmail).not.toHaveBeenCalled();
 	});
+
+	describe('destino del enlace según el modo', () => {
+		const ORIGINAL = {
+			NODE_ENV: process.env.NODE_ENV,
+			FRONTEND_URL: process.env.FRONTEND_URL,
+			CORS_ORIGIN: process.env.CORS_ORIGIN,
+		};
+
+		beforeEach(() => {
+			resetPasswordForEmail.mockResolvedValue({ data: {}, error: null });
+		});
+
+		afterEach(() => {
+			for (const [key, value] of Object.entries(ORIGINAL)) {
+				if (value === undefined) delete process.env[key];
+				else process.env[key] = value;
+			}
+		});
+
+		it('en producción apunta a la web, nunca a localhost', async () => {
+			process.env.NODE_ENV = 'production';
+			process.env.FRONTEND_URL = 'https://tu-frontend.example.com/';
+
+			const res = await client
+				.post('/api/auth/password/recover')
+				.send({ email: 'ada@example.com' });
+
+			expect(res.status).toBe(200);
+			expect(resetPasswordForEmail).toHaveBeenCalledWith('ada@example.com', {
+				redirectTo: 'https://tu-frontend.example.com/callback',
+			});
+		});
+
+		it('en producción cambia el origen del frontend y conserva el path', async () => {
+			process.env.NODE_ENV = 'production';
+			process.env.FRONTEND_URL = 'https://tu-frontend.example.com';
+
+			await client.post('/api/auth/password/recover').send({
+				email: 'ada@example.com',
+				redirectTo: 'http://localhost:3001/reset-password?from=web',
+			});
+
+			expect(resetPasswordForEmail).toHaveBeenCalledWith('ada@example.com', {
+				redirectTo: 'https://tu-frontend.example.com/reset-password?from=web',
+			});
+		});
+
+		it('en producción usa el primer CORS_ORIGIN si falta FRONTEND_URL', async () => {
+			process.env.NODE_ENV = 'production';
+			process.env.FRONTEND_URL = '';
+			process.env.CORS_ORIGIN =
+				'https://otra.example.com, http://localhost:3001';
+
+			await client
+				.post('/api/auth/password/recover')
+				.send({ email: 'ada@example.com' });
+
+			expect(resetPasswordForEmail).toHaveBeenCalledWith('ada@example.com', {
+				redirectTo: 'https://otra.example.com/callback',
+			});
+		});
+
+		it('en producción no manda redirectTo si no hay ningún origen', async () => {
+			process.env.NODE_ENV = 'production';
+			process.env.FRONTEND_URL = '';
+			process.env.CORS_ORIGIN = '';
+
+			const res = await client
+				.post('/api/auth/password/recover')
+				.send({ email: 'ada@example.com' });
+
+			expect(res.status).toBe(200);
+			expect(resetPasswordForEmail).toHaveBeenCalledWith('ada@example.com', {});
+		});
+
+		it('en desarrollo se respeta lo que pida el frontend', async () => {
+			process.env.NODE_ENV = 'development';
+			process.env.FRONTEND_URL = 'https://tu-frontend.example.com';
+
+			await client.post('/api/auth/password/recover').send({
+				email: 'ada@example.com',
+				redirectTo: 'http://localhost:3001/callback',
+			});
+
+			expect(resetPasswordForEmail).toHaveBeenCalledWith('ada@example.com', {
+				redirectTo: 'http://localhost:3001/callback',
+			});
+		});
+
+		it('en producción ignora un redirectTo que no sea http(s)', async () => {
+			process.env.NODE_ENV = 'production';
+			process.env.FRONTEND_URL = 'https://tu-frontend.example.com';
+
+			await client.post('/api/auth/password/recover').send({
+				email: 'ada@example.com',
+				// Zod lo acepta como URL; el backend no.
+				redirectTo: 'javascript:alert(1)',
+			});
+
+			expect(resetPasswordForEmail).toHaveBeenCalledWith('ada@example.com', {
+				redirectTo: 'https://tu-frontend.example.com/callback',
+			});
+		});
+	});
 });
 
 describe('POST /api/auth/password/reset', () => {
