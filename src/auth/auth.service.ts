@@ -455,8 +455,12 @@ async function findAuthUserByEmail(
 	return null;
 }
 
-/** Ruta del frontend que recibe el enlace de recuperación. */
-const RECOVERY_CALLBACK_PATH = '/callback';
+/**
+ * Ruta del frontend que recibe el enlace de recuperación. Debe estar
+ * además en las **Redirect URLs** de Supabase: si no, Supabase
+ * rechaza el `redirectTo` y el correo no sale (nuestro 200 lo tapa).
+ */
+const RECOVERY_RESET_PATH = '/reset-password';
 
 /** URL http(s) parseada, o `null` si no lo es (p. ej. `javascript:`). */
 function parseHttpUrl(value: string): URL | null {
@@ -541,11 +545,11 @@ function recoveryRedirectTo(clientRedirect?: string): string | undefined {
 	return clientRedirect;
 }
 
-/** Pega el path del cliente (o el callback por defecto) a un origen. */
+/** Pega el path del cliente (o la ruta de reseteo por defecto) a un origen. */
 function withOrigin(origin: string, clientRedirect?: string): string {
-	if (!clientRedirect) return `${origin}${RECOVERY_CALLBACK_PATH}`;
+	if (!clientRedirect) return `${origin}${RECOVERY_RESET_PATH}`;
 	const target = parseHttpUrl(clientRedirect);
-	if (!target) return `${origin}${RECOVERY_CALLBACK_PATH}`;
+	if (!target) return `${origin}${RECOVERY_RESET_PATH}`;
 	return `${origin}${target.pathname}${target.search}`;
 }
 

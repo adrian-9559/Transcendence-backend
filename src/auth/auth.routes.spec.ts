@@ -1518,7 +1518,7 @@ describe('POST /api/auth/password/recover', () => {
 
 			expect(res.status).toBe(200);
 			expect(resetPasswordForEmail).toHaveBeenCalledWith('ada@example.com', {
-				redirectTo: 'https://tu-frontend.example.com/callback',
+				redirectTo: 'https://tu-frontend.example.com/reset-password',
 			});
 		});
 
@@ -1547,7 +1547,7 @@ describe('POST /api/auth/password/recover', () => {
 				.send({ email: 'ada@example.com' });
 
 			expect(resetPasswordForEmail).toHaveBeenCalledWith('ada@example.com', {
-				redirectTo: 'https://otra.example.com/callback',
+				redirectTo: 'https://otra.example.com/reset-password',
 			});
 		});
 
@@ -1604,7 +1604,7 @@ describe('POST /api/auth/password/recover', () => {
 				.send({ email: 'ada@example.com' });
 
 			expect(resetPasswordForEmail).toHaveBeenCalledWith('ada@example.com', {
-				redirectTo: 'https://tu-frontend.example.com/callback',
+				redirectTo: 'https://tu-frontend.example.com/reset-password',
 			});
 		});
 
@@ -1619,7 +1619,7 @@ describe('POST /api/auth/password/recover', () => {
 			});
 
 			expect(resetPasswordForEmail).toHaveBeenCalledWith('ada@example.com', {
-				redirectTo: 'https://tu-frontend.example.com/callback',
+				redirectTo: 'https://tu-frontend.example.com/reset-password',
 			});
 		});
 	});
