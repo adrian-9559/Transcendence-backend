@@ -42,6 +42,7 @@ Detalle de cada variable en [USO.md](USO.md) §5 y política de keys en
 | `SUPABASE_SERVICE_ROLE_KEY` | Service role del Dashboard (obligatoria: sin ella responden 500 el borrado de cuenta, la búsqueda de usuarios y todo lo que enriquezca perfiles —amigos, conversaciones) |
 | `SUPABASE_DB_URL`           | **Obligatoria**: Connection string del **pooler en modo Transaction (6543)**. La usa Drizzle para leer y escribir datos. Sin ella el backend no arranca |
 | `CORS_ORIGIN`               | Dominio del frontend en prod                                             |
+| `FRONTEND_URL`              | Origen del frontend en prod: destino de los enlaces de recuperación. Si falta, se usa el primer `CORS_ORIGIN`; sin ninguno, el correo cae en la Site URL y el log avisa |
 
 **No poner:**
 

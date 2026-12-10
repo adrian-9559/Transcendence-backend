@@ -242,6 +242,11 @@ await fetch(`${API}/api/auth/password/reset`, {
 - El recover responde siempre `{ sent: true }`: el mensaje de la UI
   debe ser genérico ("si ese correo está registrado, te hemos
   enviado el enlace").
+- `redirectTo` es opcional: en producción el backend fija el origen
+  al de la web (`FRONTEND_URL`) y solo conserva el path, así que el
+  frontend puede mandar `localhost` sin miedo; en desarrollo se
+  respeta lo que pida. Detalle en
+  [PASSWORD_RECOVERY.md](PASSWORD_RECOVERY.md) §3.1.1.
 - El reset no pide la contraseña anterior (el token demuestra la
   propiedad del correo) y revoca las demás sesiones.
 - 401 en el reset = enlace caducado o inválido: ofrece pedir otro.
