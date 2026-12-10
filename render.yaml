@@ -24,3 +24,7 @@ services:
         # Connection string del pooler en modo Transaction (6543).
       - key: CORS_ORIGIN
         sync: false # dominio del frontend; vacio = CORS abierto (dev)
+      - key: FRONTEND_URL
+        sync: false # origen del frontend en prod: destino de los enlaces
+        # de recuperacion de contraseña. Manda sin importar NODE_ENV.
+        # Ver docs/PASSWORD_RECOVERY.md §2.2.

@@ -81,15 +81,21 @@ Puntos clave:
 
 ### 2.2. En el backend
 
-**`FRONTEND_URL`** (opcional): origen de la web en producción, p. ej.
-`https://tu-frontend.example.com`. Es lo que decide el destino de los
-enlaces cuando `NODE_ENV=production` (lo fija Render): el correo
-**nunca apunta a localhost** en producción. Si falta, se usa el primer
-origen de `CORS_ORIGIN` **salvo que sea local** (`localhost`,
-`127.0.0.1`, `[::1]`): en ese caso se ignora, no se manda
-`redirectTo` —Supabase cae en su Site URL— y el log deja un error,
-porque una Site URL de desarrollo tampoco sirve. Por eso lo más
-fiable es poner `FRONTEND_URL` en Render.
+**`FRONTEND_URL`** (opcional): origen de la web, p. ej.
+`https://tu-frontend.example.com`. **Manda siempre**, en cualquier
+modo: es la señal explícita de "esta es la web", así que el enlace
+sale bien aunque el entorno no tenga `NODE_ENV=production`. Sin ella,
+solo en producción se usa el primer origen de `CORS_ORIGIN` **salvo
+que sea local** (`localhost`, `127.0.0.1`, `[::1]`): en ese caso se
+ignora, no se manda `redirectTo` —Supabase cae en su Site URL— y el
+log deja un error, porque una Site URL de desarrollo tampoco sirve.
+En desarrollo, sin la variable, manda lo que pida el frontend.
+
+En Render hay que declararla en el entorno **y redesplegar**: los
+cambios de variables se aplican en el siguiente despliegue (Render
+autodespliega con cada push a `main`, o desde *Manual Deploy*).
+También está en `render.yaml` con `sync: false`, para que el blueprint
+la documente sin fijar el valor.
 
 En desarrollo `FRONTEND_URL` no se usa: manda lo que pida el frontend
 o, si no pide nada, la Site URL (localhost).
