@@ -81,9 +81,11 @@ Puntos clave:
 `https://tu-frontend.example.com`. Es lo que decide el destino de los
 enlaces cuando `NODE_ENV=production` (lo fija Render): el correo
 **nunca apunta a localhost** en producción. Si falta, se usa el primer
-origen de `CORS_ORIGIN`; si no hay ninguno, no se manda `redirectTo`
-—Supabase cae en su Site URL— y el log deja un aviso, porque esa Site
-URL suele ser de desarrollo.
+origen de `CORS_ORIGIN` **salvo que sea local** (`localhost`,
+`127.0.0.1`, `[::1]`): en ese caso se ignora, no se manda
+`redirectTo` —Supabase cae en su Site URL— y el log deja un error,
+porque una Site URL de desarrollo tampoco sirve. Por eso lo más
+fiable es poner `FRONTEND_URL` en Render.
 
 En desarrollo `FRONTEND_URL` no se usa: manda lo que pida el frontend
 o, si no pide nada, la Site URL (localhost).
@@ -128,15 +130,18 @@ Lo decide el servidor, no el cliente:
 | ---------------- | ---------------------------- | ----------------------------------------------------------- |
 | Producción       | ninguno                      | `<FRONTEND_URL>/callback` (o el primer `CORS_ORIGIN`)        |
 | Producción       | `http://localhost:3001/reset` | `https://tu-frontend.example.com/reset` (mismo path)         |
-| Producción       | sin origen configurado       | nada: vale la Site URL + aviso en el log                     |
+| Producción       | sin origen configurado **o con origen local** | nada: vale la Site URL + error en el log       |
 | Desarrollo       | ninguno                      | nada: vale la Site URL (localhost en dev)                    |
 | Desarrollo       | `http://localhost:3001/callback` | tal cual, localhost incluido                             |
 
 Es decir: **en producción el enlace jamás sale hacia localhost**, sea
-cual sea lo que mande el frontend, y el path que pida el frontend se
-conserva. Un `redirectTo` que no sea `http(s)` se ignora y se usa el
-callback por defecto. En desarrollo se respeta lo que pida el cliente
-(por eso funciona con `next dev -p 3001`).
+cual sea lo que mande el frontend o lo que haya en el entorno: si el
+único origen disponible es una dirección local (`localhost`,
+`127.0.0.1`, `[::1]`), se ignora y se usa la Site URL, dejándolo
+escrito en el log. El path que pida el frontend se conserva. Un
+`redirectTo` que no sea `http(s)` se ignora y se usa el callback por
+defecto. En desarrollo se respeta lo que pida el cliente (por eso
+funciona con `next dev -p 3001`).
 
 ### 3.2. `POST /api/auth/password/reset` — fijar la nueva
 
