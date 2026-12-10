@@ -1564,6 +1564,21 @@ describe('POST /api/auth/password/recover', () => {
 			expect(resetPasswordForEmail).toHaveBeenCalledWith('ada@example.com', {});
 		});
 
+		it('en producción ignora un origen local heredado de CORS_ORIGIN', async () => {
+			process.env.NODE_ENV = 'production';
+			process.env.FRONTEND_URL = '';
+			// La lista de desarrollo copiada a Render: el primer origen
+			// es el propio backend y nunca debe salir en un correo.
+			process.env.CORS_ORIGIN = 'http://localhost:3000,http://localhost:3001';
+
+			const res = await client
+				.post('/api/auth/password/recover')
+				.send({ email: 'ada@example.com' });
+
+			expect(res.status).toBe(200);
+			expect(resetPasswordForEmail).toHaveBeenCalledWith('ada@example.com', {});
+		});
+
 		it('en desarrollo se respeta lo que pida el frontend', async () => {
 			process.env.NODE_ENV = 'development';
 			process.env.FRONTEND_URL = 'https://tu-frontend.example.com';

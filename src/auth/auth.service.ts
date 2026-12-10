@@ -475,17 +475,43 @@ function parseHttpUrl(value: string): URL | null {
 }
 
 /**
+ * true si el origen es loopback (`localhost`, `127.0.0.1`, `[::1]`).
+ * También true si ni siquiera es una URL: lo que no se pueda leer
+ * como origen no se manda.
+ *
+ * Existe porque en producción `FRONTEND_URL` puede faltar y el
+ * fallback (`CORS_ORIGIN[0]`) puede ser a su vez una dirección local
+ * copiada del `.env` de desarrollo: mandarla sería repetir el bug de
+ * "el enlace del correo apunta a localhost".
+ */
+function isLoopbackOrigin(origin: string): boolean {
+	try {
+		const { hostname } = new URL(origin);
+		return (
+			hostname === 'localhost' ||
+			hostname === '127.0.0.1' ||
+			hostname === '::1' ||
+			hostname === '[::1]'
+		);
+	} catch {
+		return true;
+	}
+}
+
+/**
  * `redirectTo` del email de recuperación.
  *
  * Regla: **en producción el enlace nunca apunta a localhost**, sea
- * cual sea lo que mande el frontend. El origen lo decide el servidor
- * (`FRONTEND_URL`, o el primer `CORS_ORIGIN` si falta) y el *path* lo
- * conserva el cliente: quien pida
- * `http://localhost:3001/reset-password` acaba en
- * `https://tu-frontend.example.com/reset-password`. Sin ningún origen
- * configurado no se manda `redirectTo` (Supabase usa su Site URL) y se
- * avisa en el log, porque el Site URL del dashboard suele ser de
- * desarrollo.
+ * cual sea lo que mande el frontend o lo que haya en el entorno. El
+ * origen lo decide el servidor (`FRONTEND_URL`, o el primer
+ * `CORS_ORIGIN` si falta) y el *path* lo conserva el cliente: quien
+ * pida `http://localhost:3001/reset-password` acaba en
+ * `https://tu-frontend.example.com/reset-password`.
+ *
+ * Si no hay origen válido (sin configurar, o configurado a una
+ * dirección local), **no se manda `redirectTo`** y queda constancia en
+ * el log: entonces manda la Site URL de Supabase, que es la
+ * configuración de la que hay que cuidar en el dashboard.
  *
  * En desarrollo manda lo que pida el cliente y, si no pide nada, no se
  * manda nada: entonces vale la Site URL, que en dev sí apunta a
@@ -496,9 +522,9 @@ function recoveryRedirectTo(clientRedirect?: string): string | undefined {
 	if (process.env.NODE_ENV !== 'production') return clientRedirect;
 
 	const origin = productionWebOrigin();
-	if (!origin) {
-		logger.warn(
-			'Recovery email sent without redirectTo: set FRONTEND_URL (or CORS_ORIGIN) so links never point at localhost',
+	if (!origin || isLoopbackOrigin(origin)) {
+		logger.error(
+			`Recovery email sent without a production origin (FRONTEND_URL/CORS_ORIGIN = ${origin || 'empty'}): falling back to the Supabase Site URL. Set FRONTEND_URL to the frontend domain so the link never points at localhost.`,
 		);
 		return undefined;
 	}
