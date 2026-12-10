@@ -227,9 +227,9 @@ Dos pasos: pedir el email y fijar la nueva con el token del enlace.
 await fetch(`${API}/api/auth/password/recover`, {
 	method: 'POST',
 	headers: { 'Content-Type': 'application/json' },
-	body: JSON.stringify({ email, redirectTo: 'https://tu-frontend.example.com/callback' }),
+	body: JSON.stringify({ email, redirectTo: 'https://tu-frontend.example.com/reset-password' }),
 });
-// 2. En el callback, el enlace trae #access_token=…&type=recovery:
+// 2. En /reset-password, el enlace trae #access_token=…&type=recovery:
 //    se lee el access_token y se fija la nueva (misma política que el registro)
 await fetch(`${API}/api/auth/password/reset`, {
 	method: 'POST',
