@@ -70,11 +70,20 @@ Puntos clave:
      localhost y en producción el del dominio. Si falta el de
      producción, Supabase rechaza el enlace del backend y **el email
      no se envía** (el 200 del endpoint lo tapa).
-2. **Authentication → Email Templates → Reset Password**: revisa el
-   asunto y el texto (sale el nombre del proyecto). El enlace por
-   defecto ya verifica el token y redirige al destino con la sesión
-   en el fragmento (`#access_token=…&type=recovery`): **no cambies la
-   variable del enlace** salvo que sepas lo que haces.
+2. **Authentication → Email Templates → Reset Password**: hay una
+   plantilla lista para pegar en
+   [`supabase/email-templates/reset-password.html`](../supabase/email-templates/reset-password.html)
+   con el aspecto de la web (fondo `#000`, línea `#23282b`, neón
+   `#f2feff`, tipografías Silkscreen y Rajdhani, botón de contraste
+   máximo y aviso de seguridad). Asunto:
+   `Recuperar contraseña · LUNAR LANDER`.
+
+   **No cambies la variable del enlace**: es la que verifica el token
+   y redirige al destino con la sesión en el fragmento
+   (`#access_token=…&type=recovery`). Tampoco imprimas `SiteURL` en el
+   cuerpo (en desarrollo apunta a localhost). Si el editor sale gris,
+   el plan gratuito exige configurar un SMTP propio antes de dejar
+   personalizar las plantillas.
 3. (Opcional) **Authentication → Rate Limits**: ajusta el límite de
    envío de emails si esperas picos (en el plan gratuito hay tope
    diario de SMTP).
