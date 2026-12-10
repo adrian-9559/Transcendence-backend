@@ -29,6 +29,18 @@ const envSchema = z.object({
 				.map((origin) => origin.trim().replace(/\/+$/, ''))
 				.filter(Boolean),
 		),
+	// URL de la web en producción: el origen al que apuntan los enlaces
+	// que manda Supabase (recuperación de contraseña). Si falta, se usa
+	// el primer origen de CORS_ORIGIN. En desarrollo no se usa: mandan
+	// localhost (ver `recoveryRedirectTo`).
+	FRONTEND_URL: z
+		.union([
+			z.literal(''),
+			z.url({ message: 'FRONTEND_URL must be a valid URL' }),
+		])
+		.optional()
+		.default('')
+		.transform((v) => v.replace(/\/+$/, '')),
 });
 
 export type Env = z.infer<typeof envSchema>;

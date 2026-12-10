@@ -455,9 +455,66 @@ async function findAuthUserByEmail(
 	return null;
 }
 
+/** Ruta del frontend que recibe el enlace de recuperación. */
+const RECOVERY_CALLBACK_PATH = '/callback';
+
+/** Origen de la web en producción (sin barra final); '' si no está. */
+function productionWebOrigin(): string {
+	const env = validateEnv();
+	return (env.FRONTEND_URL || env.CORS_ORIGIN[0] || '').replace(/\/+$/, '');
+}
+
+/** URL http(s) parseada, o `null` si no lo es (p. ej. `javascript:`). */
+function parseHttpUrl(value: string): URL | null {
+	try {
+		const url = new URL(value);
+		return url.protocol === 'http:' || url.protocol === 'https:' ? url : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * `redirectTo` del email de recuperación.
+ *
+ * Regla: **en producción el enlace nunca apunta a localhost**, sea
+ * cual sea lo que mande el frontend. El origen lo decide el servidor
+ * (`FRONTEND_URL`, o el primer `CORS_ORIGIN` si falta) y el *path* lo
+ * conserva el cliente: quien pida
+ * `http://localhost:3001/reset-password` acaba en
+ * `https://tu-frontend.example.com/reset-password`. Sin ningún origen
+ * configurado no se manda `redirectTo` (Supabase usa su Site URL) y se
+ * avisa en el log, porque el Site URL del dashboard suele ser de
+ * desarrollo.
+ *
+ * En desarrollo manda lo que pida el cliente y, si no pide nada, no se
+ * manda nada: entonces vale la Site URL, que en dev sí apunta a
+ * localhost. `NODE_ENV` lo fija Render en producción; en local
+ * (`start:dev`, `test`) no es `production`.
+ */
+function recoveryRedirectTo(clientRedirect?: string): string | undefined {
+	if (process.env.NODE_ENV !== 'production') return clientRedirect;
+
+	const origin = productionWebOrigin();
+	if (!origin) {
+		logger.warn(
+			'Recovery email sent without redirectTo: set FRONTEND_URL (or CORS_ORIGIN) so links never point at localhost',
+		);
+		return undefined;
+	}
+	if (!clientRedirect) return `${origin}${RECOVERY_CALLBACK_PATH}`;
+
+	const target = parseHttpUrl(clientRedirect);
+	if (!target) return `${origin}${RECOVERY_CALLBACK_PATH}`;
+	return `${origin}${target.pathname}${target.search}`;
+}
+
 /**
  * `POST /api/auth/password/recover` — pide el email de recuperación.
  * Supabase envía el enlace con el token al correo si la cuenta existe.
+ *
+ * El destino del enlace lo decide `recoveryRedirectTo`: en producción,
+ * siempre la web; en desarrollo, localhost.
  *
  * Regla de seguridad: **siempre responde 200 aunque el email no
  * exista**. Revelar qué correos están registrados permitiría enumerar
@@ -468,8 +525,9 @@ export async function requestPasswordRecovery(
 	input: PasswordRecoverRequest,
 ): Promise<PasswordRecoverResponse> {
 	const supabase = getSupabaseClient();
+	const redirectTo = recoveryRedirectTo(input.redirectTo);
 	const { error } = await supabase.auth.resetPasswordForEmail(input.email, {
-		...(input.redirectTo ? { redirectTo: input.redirectTo } : {}),
+		...(redirectTo ? { redirectTo } : {}),
 	});
 
 	if (error) {

@@ -513,6 +513,7 @@ El umbral de cobertura sigue siendo **80%** (`npm run test:cov`).
 | `SUPABASE_SERVICE_ROLE_KEY` | No (pero recomendado) | Solo servidor: borrado de cuenta, búsqueda de usuarios, enriquecimiento. |
 | `SUPABASE_DB_URL` | **Sí** | Conexión directa a Postgres. La usa Drizzle. |
 | `DB_SYNC` | No | `true` = aplicar migraciones al arrancar. |
+| `FRONTEND_URL` | No | Origen de la web en producción: destino de los enlaces de recuperación. En desarrollo no se usa (manda localhost). |
 
 `SUPABASE_DB_URL` es el **Connection string del pooler en modo
 Transaction (puerto 6543)**: Dashboard → Database → Connection string.

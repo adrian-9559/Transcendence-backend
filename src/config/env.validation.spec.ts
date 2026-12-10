@@ -73,4 +73,25 @@ describe('validateEnv', () => {
 			}).CORS_ORIGIN,
 		).toEqual(['https://a.example.com', 'https://b.example.com']);
 	});
+
+	it('defaults FRONTEND_URL to an empty string', () => {
+		expect(validateEnv({ ...valid }).FRONTEND_URL).toBe('');
+	});
+
+	it('accepts an empty FRONTEND_URL (variable sin configurar)', () => {
+		expect(validateEnv({ ...valid, FRONTEND_URL: '' }).FRONTEND_URL).toBe('');
+	});
+
+	it('strips the trailing slash of FRONTEND_URL', () => {
+		expect(
+			validateEnv({ ...valid, FRONTEND_URL: 'https://web.example.com/' })
+				.FRONTEND_URL,
+		).toBe('https://web.example.com');
+	});
+
+	it('rejects a FRONTEND_URL that is not a URL', () => {
+		expect(() =>
+			validateEnv({ ...valid, FRONTEND_URL: 'web.example.com' }),
+		).toThrow(/FRONTEND_URL/);
+	});
 });

@@ -55,13 +55,17 @@ Puntos clave:
 1. **Authentication → URL Configuration**:
    - **Site URL**: la web del producto (p. ej.
      `https://tu-frontend.example.com`; en local,
-     `http://localhost:3001`). Es el destino por defecto si el
-     backend no manda `redirectTo`.
+     `http://localhost:3001`). Es el destino por defecto **solo en
+     desarrollo**: en producción el backend manda siempre su propio
+     `redirectTo` con el origen de la web (§2.2), así que la Site URL
+     deja de importar para los enlaces.
    - **Redirect URLs**: añade la página de callback del frontend
      (p. ej. `http://localhost:3001/callback`,
      `https://tu-frontend.example.com/callback`). Supabase rechaza
      cualquier `redirectTo` fuera de esta lista: es lo que impide
-     usar el email para redirigir a sitios maliciosos.
+     usar el email para redirigir a sitios maliciosos. **Los dos**
+     (local y producción) deben estar: en local se manda el de
+     localhost y en producción el del dominio.
 2. **Authentication → Email Templates → Reset Password**: revisa el
    asunto y el texto (sale el nombre del proyecto). El enlace por
    defecto ya verifica el token y redirige al destino con la sesión
@@ -73,9 +77,20 @@ Puntos clave:
 
 ### 2.2. En el backend
 
-**No requiere variables nuevas** (el SMTP lo pone Supabase, no esta
-API). Recomendada `SUPABASE_SERVICE_ROLE_KEY` (como siempre): sin
-ella el reseteo responde 500, igual que el borrado de cuenta.
+**`FRONTEND_URL`** (opcional): origen de la web en producción, p. ej.
+`https://tu-frontend.example.com`. Es lo que decide el destino de los
+enlaces cuando `NODE_ENV=production` (lo fija Render): el correo
+**nunca apunta a localhost** en producción. Si falta, se usa el primer
+origen de `CORS_ORIGIN`; si no hay ninguno, no se manda `redirectTo`
+—Supabase cae en su Site URL— y el log deja un aviso, porque esa Site
+URL suele ser de desarrollo.
+
+En desarrollo `FRONTEND_URL` no se usa: manda lo que pida el frontend
+o, si no pide nada, la Site URL (localhost).
+
+El SMTP lo pone Supabase, no esta API. Recomendada
+`SUPABASE_SERVICE_ROLE_KEY` (como siempre): sin ella el reseteo
+responde 500, igual que el borrado de cuenta.
 
 ### 2.3. En el frontend
 
@@ -103,7 +118,25 @@ const body = await res.json(); // 200: { sent: true }
 | Campo        | Reglas                                                                 |
 | ------------ | ---------------------------------------------------------------------- |
 | `email`      | Obligatorio. Formato válido (se normaliza: trim + minúsculas)          |
-| `redirectTo` | Opcional. URL completa del callback; debe estar en las Redirect URLs de Supabase (§2.1) |
+| `redirectTo` | Opcional. URL completa del callback; debe estar en las Redirect URLs de Supabase (§2.1). **En producción el origen lo sustituye el backend**: solo manda el path (§3.1.1) |
+
+#### 3.1.1. ¿A dónde apunta el enlace?
+
+Lo decide el servidor, no el cliente:
+
+| Modo             | `redirectTo` recibido        | Destino que manda Supabase                                  |
+| ---------------- | ---------------------------- | ----------------------------------------------------------- |
+| Producción       | ninguno                      | `<FRONTEND_URL>/callback` (o el primer `CORS_ORIGIN`)        |
+| Producción       | `http://localhost:3001/reset` | `https://tu-frontend.example.com/reset` (mismo path)         |
+| Producción       | sin origen configurado       | nada: vale la Site URL + aviso en el log                     |
+| Desarrollo       | ninguno                      | nada: vale la Site URL (localhost en dev)                    |
+| Desarrollo       | `http://localhost:3001/callback` | tal cual, localhost incluido                             |
+
+Es decir: **en producción el enlace jamás sale hacia localhost**, sea
+cual sea lo que mande el frontend, y el path que pida el frontend se
+conserva. Un `redirectTo` que no sea `http(s)` se ignora y se usa el
+callback por defecto. En desarrollo se respeta lo que pida el cliente
+(por eso funciona con `next dev -p 3001`).
 
 ### 3.2. `POST /api/auth/password/reset` — fijar la nueva
 
@@ -225,8 +258,13 @@ historial del navegador.
 - **Revocación global**: al resetear caen todas las sesiones
   (`scope=global`, best-effort: si falla, queda en el log y el
   reseteo sigue valiendo, porque la contraseña vieja ya no entra).
-- **`redirectTo` lo valida Supabase** contra su allowlist, no este
-  backend: un `redirectTo` malicioso se rechaza en el proveedor.
+- **`redirectTo` tiene dos barreras**: en producción el backend fija
+  el origen al de la web (`FRONTEND_URL`, o el primer `CORS_ORIGIN`)
+  y solo conserva el path que pida el cliente, así que ni un
+  localhost ni un dominio ajeno acaban en el correo; después
+  Supabase valida ese resultado contra su allowlist (§2.1). Un
+  `redirectTo` sin esquema `http(s)` se ignora y se usa el callback
+  por defecto.
 - **El token caduca** (~1 h) y es de un solo uso lógico: tras el
   reseteo sus sesiones caen. No lo guardes en ningún sitio.
 - **Política compartida** (`passwordSchema` en `auth.model.ts`):
@@ -251,6 +289,12 @@ la revocación de sesiones se verifica sobre el `fetch` espiado):
   `resetPasswordForEmail(email, {})` · propagación de `redirectTo` ·
   200 ante error genérico del proveedor (documenta la no-enumeración) ·
   429 · 503 · 400 sin llamar al proveedor.
+- destino del enlace (§3.1.1): en producción apunta a
+  `<FRONTEND_URL>/callback` sin `redirectTo` · cambia el origen de un
+  `localhost` del frontend y conserva el path · usa el primer
+  `CORS_ORIGIN` si falta `FRONTEND_URL` · no manda nada si no hay
+  origen configurado · ignora un `redirectTo` sin `http(s)` · en
+  desarrollo se respeta el `localhost` del frontend.
 - reset: 200 con cambio sobre el usuario del token + `fetch` al
   `/logout?scope=global` con el Bearer · 200 aunque falle la
   revocación (best-effort) · 401 sin tocar la contraseña · 400 de
@@ -265,6 +309,9 @@ El e2e real (email de verdad) se hace a mano: §7.
 - [ ] Site URL + Redirect URLs (incluido el callback) en Supabase
       (§2.1) y plantilla del email revisada.
 - [ ] `SUPABASE_SERVICE_ROLE_KEY` en el backend.
+- [ ] `FRONTEND_URL` en Render con el origen del frontend (si no,
+      que `CORS_ORIGIN` lo lleve): es lo que impide que el enlace del
+      correo apunte a localhost en producción (§3.1.1).
 - [ ] Frontend: pantalla de petición (§4.1) y callback (§4.2).
 - [ ] Prueba manual: pedir con un email registrado → 200 + email
       recibido; pedir con uno inexistente → 200 **sin email** (revisa
@@ -274,6 +321,10 @@ El e2e real (email de verdad) se hace a mano: §7.
       (401 en `/me` con el token viejo).
 - [ ] Prueba manual: enlace usado dos veces o caducado → 401 con
       mensaje de pedir otro.
+- [ ] Prueba manual **en producción**: pedir el enlace y comprobar
+      que la URL del correo empieza por el dominio de la web (nunca
+      `http://localhost:…`) y que al abrirla cae en el callback con el
+      token.
 
 ---
 
@@ -292,6 +343,20 @@ No por este endpoint con otro campo: el reseteo exige el `token` del
 enlace. Con sesión iniciada el cambio se haría igualmente pasando el
 `access_token` de la sesión como `token` (prueba la cuenta igual),
 pero el flujo documentado es el del email.
+
+**¿Por qué el enlace del correo me llevaba a localhost?**
+Porque el backend no mandaba `redirectTo` (o el frontend mandaba uno
+de desarrollo) y Supabase caía en su **Site URL**, que suele estar
+puesta a `http://localhost:3001`. Ahora el origen lo fija el servidor
+en producción (`FRONTEND_URL`, o el primer `CORS_ORIGIN`): el correo
+ya no puede salir hacia localhost y el path que pida el frontend se
+conserva (§3.1.1). En desarrollo localhost sigue siendo el destino
+correcto.
+
+**¿Y si el frontend pide otra ruta que no sea `/callback`?**
+Se respeta: solo se sustituye el origen. Quien pida
+`https://web.example.com/reset-password` acaba ahí (y esa ruta debe
+estar también en las Redirect URLs de Supabase, §2.1).
 
 **¿Necesito SMTP propio?**
 No. El email lo envía Supabase (límites del plan en su dashboard).
