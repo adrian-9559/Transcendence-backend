@@ -49,7 +49,12 @@ export interface DatabaseErrorContext {
 	message: string;
 }
 
-/** Extrae el SQLSTATE del error que dejó el driver. */
+/**
+ * EN: Extracts the SQLSTATE code from a driver error.
+ * ES: Extrae el código SQLSTATE del error del driver.
+ * @param error EN: Unknown thrown value / ES: valor lanzado desconocido.
+ * @returns EN: SQLSTATE code or undefined / ES: código SQLSTATE o undefined.
+ */
 export function sqlStateOf(error: unknown): string | undefined {
 	if (typeof error !== 'object' || error === null) return undefined;
 	const candidate = error as { code?: unknown; cause?: { code?: unknown } };
@@ -65,10 +70,11 @@ export function sqlStateOf(error: unknown): string | undefined {
 }
 
 /**
- * Convierte un error de Postgres en un `ApiError`.
- *
- * El detalle técnico (SQLSTATE, mensaje del motor) nunca sale del
- * servidor: al log, sí; a la respuesta, no.
+ * EN: Converts a Postgres error into an ApiError without leaking internals.
+ * ES: Convierte un error de Postgres en un ApiError sin filtrar detalles internos.
+ * @param error EN: Raw driver error / ES: error crudo del driver.
+ * @param context EN: Log label, operation and client message / ES: etiqueta de log, operación y mensaje de cliente.
+ * @returns EN: Mapped ApiError / ES: ApiError mapeado.
  */
 export function mapDatabaseError(
 	error: unknown,
@@ -79,17 +85,12 @@ export function mapDatabaseError(
 		`${context.label} ${context.operation} rejected (code=${state ?? 'unknown'})`,
 	);
 
-	// La RLS ha bloqueado la operación: el token no vale o el usuario
-	// no puede tocar esa fila.
 	if (state === SQLSTATE.INSUFFICIENT_PRIVILEGE) {
 		return ApiError.unauthorized('Invalid or expired token');
 	}
-	// El proveedor (Supabase) está rejecting por cuota o por
-	// mantenimiento.
 	if (state === SQLSTATE.TOO_MANY_CONNECTIONS) {
 		return ApiError.tooManyRequests('Too many attempts. Try again later');
 	}
-	// Problema de infraestructura: la base de datos no está disponible.
 	if (
 		state === SQLSTATE.CANNOT_CONNECT_NOW ||
 		state === SQLSTATE.ADMIN_SHUTDOWN ||
@@ -100,7 +101,6 @@ export function mapDatabaseError(
 			'The authentication service is unavailable',
 		);
 	}
-	// Choque de concurrencia: la operación es reintentable.
 	if (
 		state === SQLSTATE.SERIALIZATION_FAILURE ||
 		state === SQLSTATE.DEADLOCK_DETECTED

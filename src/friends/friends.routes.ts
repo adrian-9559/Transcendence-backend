@@ -27,10 +27,19 @@ export const friendsRouter = Router();
  */
 friendsRouter.get(
 	'/',
-	asyncHandler(async (req, res) => {
-		const token = parseBearerToken(req);
-		sendOk<FriendsListResponse>(res, await listFriends(token));
-	}),
+	asyncHandler(
+		/**
+		 * EN: Lists accepted friends plus incoming and outgoing requests.
+		 * ES: Lista amigos aceptados más solicitudes entrantes y salientes.
+		 * @param req EN: Express request with bearer token. / ES: Petición Express con token portador.
+		 * @param res EN: Express response. / ES: Respuesta Express.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		async (req, res) => {
+			const token = parseBearerToken(req);
+			sendOk<FriendsListResponse>(res, await listFriends(token));
+		},
+	),
 );
 
 /**
@@ -39,11 +48,20 @@ friendsRouter.get(
  */
 friendsRouter.get(
 	'/:userId',
-	asyncHandler(async (req, res) => {
-		const token = parseBearerToken(req);
-		const { userId } = parseOrThrow(friendIdParamSchema, req.params);
-		sendOk<FriendshipResponse>(res, await getFriendship(token, userId));
-	}),
+	asyncHandler(
+		/**
+		 * EN: Returns the friendship with the given user.
+		 * ES: Devuelve la amistad con el usuario indicado.
+		 * @param req EN: Express request with userId param. / ES: Petición Express con parámetro userId.
+		 * @param res EN: Express response. / ES: Respuesta Express.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		async (req, res) => {
+			const token = parseBearerToken(req);
+			const { userId } = parseOrThrow(friendIdParamSchema, req.params);
+			sendOk<FriendshipResponse>(res, await getFriendship(token, userId));
+		},
+	),
 );
 
 /**
@@ -54,12 +72,21 @@ friendsRouter.get(
  */
 friendsRouter.post(
 	'/',
-	asyncHandler(async (req, res) => {
-		const token = parseBearerToken(req);
-		const { friendId } = parseOrThrow(addFriendSchema, req.body);
-		const { response, created } = await addFriend(token, friendId);
-		sendOk<FriendshipResponse>(res, response, created ? 201 : 200);
-	}),
+	asyncHandler(
+		/**
+		 * EN: Sends a friend request or accepts a crossed incoming one.
+		 * ES: Envía una solicitud de amistad o acepta una entrante cruzada.
+		 * @param req EN: Express request with friendId body. / ES: Petición Express con cuerpo friendId.
+		 * @param res EN: Express response. / ES: Respuesta Express.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		async (req, res) => {
+			const token = parseBearerToken(req);
+			const { friendId } = parseOrThrow(addFriendSchema, req.body);
+			const { response, created } = await addFriend(token, friendId);
+			sendOk<FriendshipResponse>(res, response, created ? 201 : 200);
+		},
+	),
 );
 
 /**
@@ -68,11 +95,20 @@ friendsRouter.post(
  */
 friendsRouter.post(
 	'/:userId/accept',
-	asyncHandler(async (req, res) => {
-		const token = parseBearerToken(req);
-		const { userId } = parseOrThrow(friendIdParamSchema, req.params);
-		sendOk<FriendshipResponse>(res, await acceptFriend(token, userId));
-	}),
+	asyncHandler(
+		/**
+		 * EN: Accepts the incoming request from the given user.
+		 * ES: Acepta la solicitud entrante del usuario indicado.
+		 * @param req EN: Express request with userId param. / ES: Petición Express con parámetro userId.
+		 * @param res EN: Express response. / ES: Respuesta Express.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		async (req, res) => {
+			const token = parseBearerToken(req);
+			const { userId } = parseOrThrow(friendIdParamSchema, req.params);
+			sendOk<FriendshipResponse>(res, await acceptFriend(token, userId));
+		},
+	),
 );
 
 /**
@@ -81,9 +117,18 @@ friendsRouter.post(
  */
 friendsRouter.delete(
 	'/:userId',
-	asyncHandler(async (req, res) => {
-		const token = parseBearerToken(req);
-		const { userId } = parseOrThrow(friendIdParamSchema, req.params);
-		sendOk<RemoveFriendResponse>(res, await removeFriend(token, userId));
-	}),
+	asyncHandler(
+		/**
+		 * EN: Rejects, cancels or removes the friendship idempotently.
+		 * ES: Rechaza, cancela o deshace la amistad de forma idempotente.
+		 * @param req EN: Express request with userId param. / ES: Petición Express con parámetro userId.
+		 * @param res EN: Express response. / ES: Respuesta Express.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		async (req, res) => {
+			const token = parseBearerToken(req);
+			const { userId } = parseOrThrow(friendIdParamSchema, req.params);
+			sendOk<RemoveFriendResponse>(res, await removeFriend(token, userId));
+		},
+	),
 );

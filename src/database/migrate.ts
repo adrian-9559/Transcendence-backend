@@ -19,12 +19,9 @@ export interface MigrationReport {
 }
 
 /**
- * Carpeta con las migraciones.
- *
- * Se busca primero desde el directorio de trabajo (en local y en Render
- * es la raíz del repositorio, donde `drizzle/` está versionado) y, si
- * no está, desde el propio código compilado (`dist/../drizzle`): así el
- * servidor no depende de dónde se lance.
+ * EN: Resolves the migrations folder from cwd or compiled output.
+ * ES: Resuelve la carpeta de migraciones desde cwd o el compilado.
+ * @returns EN: Absolute path to the drizzle folder / ES: ruta absoluta a la carpeta drizzle.
  */
 export function migrationsFolder(): string {
 	const fromCwd = path.resolve(process.cwd(), 'drizzle');
@@ -33,17 +30,11 @@ export function migrationsFolder(): string {
 }
 
 /**
- * Aplica las migraciones pendientes al arrancar.
- *
- * - Sin migraciones pendientes: no hace nada.
- * - Con migraciones pendientes y `DB_SYNC=false` (por defecto): las
- *   cuenta y avisa, pero no toca la base de datos. Es el modo de
- *   producción: el DDL se aplica desde el pipeline, no desde el
- *   arranque.
- * - Con `DB_SYNC=true`: las aplica.
- *
- * El estado se guarda en la tabla `drizzle.__drizzle_migrations`, así
- * que el arranque es idempotente: aplicada una vez, no se repite.
+ * EN: Applies pending migrations at startup according to DB_SYNC.
+ * ES: Aplica las migraciones pendientes al arrancar según DB_SYNC.
+ * @param db EN: Drizzle database client / ES: cliente Drizzle de base de datos.
+ * @param folder EN: Migrations folder / ES: carpeta de migraciones.
+ * @returns EN: Report with applied, pending and synced state / ES: informe con aplicadas, pendientes y estado synced.
  */
 export async function migrateSchema(
 	db: PostgresJsDatabase<typeof schema> = getDb(),
@@ -76,9 +67,10 @@ export async function migrateSchema(
 }
 
 /**
- * Cuántas migraciones se han aplicado ya. Si la tabla de estado no
- * existe todavía (base de datos recién creada), no se ha aplicado
- * ninguna.
+ * EN: Counts already applied migrations via the drizzle state table.
+ * ES: Cuenta las migraciones ya aplicadas vía la tabla de estado de drizzle.
+ * @param db EN: Drizzle database client / ES: cliente Drizzle de base de datos.
+ * @returns EN: Number of applied migrations / ES: número de migraciones aplicadas.
  */
 async function countApplied(db: ReturnType<typeof getDb>): Promise<number> {
 	const exists = await db.execute<{ exists: boolean }>(sql`

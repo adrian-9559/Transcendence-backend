@@ -21,7 +21,13 @@ export interface FriendshipRow {
 	createdAt: string;
 }
 
-/** Amistades en las que participa el usuario, en cualquier dirección. */
+/**
+ * EN: Lists friendships where the user takes part in any direction.
+ * ES: Lista amistades donde el usuario participa en cualquier dirección.
+ * @param db EN: Database client. / ES: Cliente de base de datos.
+ * @param userId EN: Id of the user. / ES: Identificador del usuario.
+ * @returns EN: Friendship rows. / ES: Filas de amistad.
+ */
 export async function listForUser(
 	db: Db,
 	userId: string,
@@ -48,8 +54,12 @@ export async function listForUser(
 }
 
 /**
- * La fila entre dos usuarios en cualquier dirección, o null si no hay
- * relación. La PK del par garantiza que como mucho hay una.
+ * EN: Finds the row between two users in any direction or null.
+ * ES: Busca la fila entre dos usuarios en cualquier dirección o nulo.
+ * @param db EN: Database client. / ES: Cliente de base de datos.
+ * @param firstId EN: Id of the first user. / ES: Identificador del primer usuario.
+ * @param secondId EN: Id of the second user. / ES: Identificador del segundo usuario.
+ * @returns EN: Friendship row on match / null without relation; throws mapped error on engine failure. / ES: Fila de amistad si hay relación / nulo sin relación; lanza error mapeado si falla el motor.
  */
 export async function findBetween(
 	db: Db,
@@ -85,7 +95,14 @@ export async function findBetween(
 	}
 }
 
-/** Crea la solicitud pendiente. La PK del par evita el duplicado. */
+/**
+ * EN: Creates the pending request row.
+ * ES: Crea la fila de solicitud pendiente.
+ * @param db EN: Database client. / ES: Cliente de base de datos.
+ * @param requesterId EN: Id of the requester. / ES: Identificador del solicitante.
+ * @param addresseeId EN: Id of the addressee. / ES: Identificador del destinatario.
+ * @returns EN: Created row. / ES: Fila creada.
+ */
 export async function createPending(
 	db: Db,
 	requesterId: string,
@@ -112,9 +129,12 @@ export async function createPending(
 }
 
 /**
- * Acepta la solicitud pendiente. Solo el destinatario puede (lo impone
- * la política RLS): el filtro incluye `status = pending` para que un
- * accept repetido no toque `updated_at` ni finja trabajo.
+ * EN: Accepts the pending request as addressee.
+ * ES: Acepta la solicitud pendiente como destinatario.
+ * @param db EN: Database client. / ES: Cliente de base de datos.
+ * @param requesterId EN: Id of the requester. / ES: Identificador del solicitante.
+ * @param addresseeId EN: Id of the addressee. / ES: Identificador del destinatario.
+ * @returns EN: Accepted row. / ES: Fila aceptada.
  */
 export async function acceptAsAddressee(
 	db: Db,
@@ -148,7 +168,14 @@ export async function acceptAsAddressee(
 	}
 }
 
-/** Borra la fila en cualquier dirección. Idempotente: sin fila, éxito. */
+/**
+ * EN: Deletes the row in any direction idempotently.
+ * ES: Borra la fila en cualquier dirección de forma idempotente.
+ * @param db EN: Database client. / ES: Cliente de base de datos.
+ * @param firstId EN: Id of the first user. / ES: Identificador del primer usuario.
+ * @param secondId EN: Id of the second user. / ES: Identificador del segundo usuario.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 export async function removeBetween(
 	db: Db,
 	firstId: string,
@@ -174,7 +201,12 @@ export async function removeBetween(
 	}
 }
 
-/** Convierte la fila de la tabla al modelo público. */
+/**
+ * EN: Converts the table row into the public model.
+ * ES: Convierte la fila de la tabla en el modelo público.
+ * @param row EN: Friendship row. / ES: Fila de amistad.
+ * @returns EN: Public friendship. / ES: Amistad pública.
+ */
 export function toFriendship(row: FriendshipRow): Friendship {
 	const status = friendshipStatusSchema.safeParse(row.status);
 	return {
@@ -183,7 +215,12 @@ export function toFriendship(row: FriendshipRow): Friendship {
 	};
 }
 
-/** La fecha de la tabla es un `Date`; el modelo público, una cadena ISO. */
+/**
+ * EN: Converts a database row with Date into an ISO string row.
+ * ES: Convierte una fila con Date en una fila con cadena ISO.
+ * @param row EN: Database row. / ES: Fila de base de datos.
+ * @returns EN: Friendship row. / ES: Fila de amistad.
+ */
 function toFriendshipRow(row: {
 	requesterId: string;
 	addresseeId: string;
@@ -199,9 +236,11 @@ function toFriendshipRow(row: {
 }
 
 /**
- * Traduce errores de Postgres a nuestro formato. Los códigos que
- * delatan colisiones o FK ausente se traducen en el servicio, donde hay
- * contexto; aquí solo viaja lo genérico sin filtrar detalles del motor.
+ * EN: Translates Postgres errors into our format.
+ * ES: Traduce errores de Postgres a nuestro formato.
+ * @param error EN: Unknown engine error. / ES: Error desconocido del motor.
+ * @param operation EN: Operation being performed. / ES: Operación en curso.
+ * @returns EN: API error. / ES: Error de API.
  */
 export function mapFriendshipError(
 	error: unknown,

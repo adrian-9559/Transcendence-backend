@@ -26,6 +26,14 @@ const OTHER = '33333333-3333-4333-8333-333333333333';
 const getUser = jest.fn();
 const listUsers = jest.fn();
 
+/**
+ * EN: Builds an auth user fixture with the given identity.
+ * ES: Construye un usuario de auth de prueba con la identidad dada.
+ * @param id EN: User id. / ES: Id de usuario.
+ * @param email EN: User email. / ES: Correo del usuario.
+ * @param name EN: Display name or null for no metadata. / ES: Nombre visible o null sin metadatos.
+ * @returns EN: Auth user fixture. / ES: Usuario de auth de prueba.
+ */
 function authUser(id: string, email: string, name: string | null = null) {
 	return {
 		...supabaseUserFixture,
@@ -35,6 +43,12 @@ function authUser(id: string, email: string, name: string | null = null) {
 	};
 }
 
+/**
+ * EN: Wires mocked auth and directory listing for the given users.
+ * ES: Conecta los dobles de auth y listado de directorio para esos usuarios.
+ * @param users EN: Directory entries to list. / ES: Entradas de directorio a listar.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 function wireDirectory(
 	users: { id: string; email: string; name: string | null }[],
 ) {

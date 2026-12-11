@@ -30,18 +30,34 @@ const deleteUser = jest.fn();
  */
 let testDb: TestDatabase;
 
+/**
+ * EN: Creates the test database and wires it for the suite.
+ * ES: Crea la base de datos de test y la conecta para la suite.
+ * @param ninguno
+ * @returns EN: Nothing. / ES: Nada.
+ */
 beforeAll(async () => {
 	testDb = await createTestDatabase();
 	await createAuthUser(testDb.sql, supabaseUserFixture.id);
 	useTestDatabase(testDb);
 });
 
+/**
+ * EN: Closes the test database after the suite.
+ * ES: Cierra la base de datos de test después de la suite.
+ * @param ninguno
+ * @returns EN: Nothing. / ES: Nada.
+ */
 afterAll(async () => {
 	await closeTestDatabase();
 	await testDb.close();
 });
 
-/** Deja la tabla de ajustes vacía (cuenta sin fila todavía). */
+/**
+ * EN: Empties the profiles table for tests without a profile row.
+ * ES: Vacía la tabla profiles para tests sin fila de perfil.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 async function withEmptyProfile(): Promise<void> {
 	await testDb.sql`delete from profiles`;
 }
@@ -76,8 +92,20 @@ const EXPECTED_SESSION = {
 	expiresAt: 1717236000,
 };
 
+/**
+ * EN: Covers the POST /api/auth/login suite.
+ * ES: Cubre la suite POST /api/auth/login.
+ * @param ninguno
+ * @returns EN: Nothing. / ES: Nada.
+ */
 describe('POST /api/auth/login', () => {
 	const listUsers = jest.fn();
+	/**
+	 * EN: Resets mocks and database state before each test.
+	 * ES: Reinicia los mocks y el estado de la base de datos antes de cada test.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	beforeEach(async () => {
 		jest.mocked(getSupabaseClient).mockReturnValue({
 			auth: { signInWithPassword, getUser },
@@ -92,6 +120,12 @@ describe('POST /api/auth/login', () => {
 		await withEmptyProfile();
 	});
 
+	/**
+	 * EN: Covers "200 con { user, session } dentro del sobre de la API".
+	 * ES: Cubre "200 con { user, session } dentro del sobre de la API".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('200 con { user, session } dentro del sobre de la API', async () => {
 		signInWithPassword.mockResolvedValue({
 			data: { user: supabaseUserFixture, session: supabaseSessionFixture },
@@ -107,6 +141,12 @@ describe('POST /api/auth/login', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers "normaliza el email antes de llamar a Supabase".
+	 * ES: Cubre "normaliza el email antes de llamar a Supabase".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('normaliza el email antes de llamar a Supabase', async () => {
 		signInWithPassword.mockResolvedValue({
 			data: { user: supabaseUserFixture, session: supabaseSessionFixture },
@@ -123,6 +163,12 @@ describe('POST /api/auth/login', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers "401 con credenciales inválidas".
+	 * ES: Cubre "401 con credenciales inválidas".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('401 con credenciales inválidas', async () => {
 		signInWithPassword.mockResolvedValue({
 			data: { user: null, session: null },
@@ -138,6 +184,12 @@ describe('POST /api/auth/login', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers "403 si el email no está confirmado".
+	 * ES: Cubre "403 si el email no está confirmado".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('403 si el email no está confirmado', async () => {
 		signInWithPassword.mockResolvedValue({
 			data: { user: null, session: null },
@@ -153,6 +205,12 @@ describe('POST /api/auth/login', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers "403 si la cuenta está deshabilitada".
+	 * ES: Cubre "403 si la cuenta está deshabilitada".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('403 si la cuenta está deshabilitada', async () => {
 		signInWithPassword.mockResolvedValue({
 			data: { user: null, session: null },
@@ -168,6 +226,12 @@ describe('POST /api/auth/login', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers "429 con demasiados intentos".
+	 * ES: Cubre "429 con demasiados intentos".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('429 con demasiados intentos', async () => {
 		signInWithPassword.mockResolvedValue({
 			data: { user: null, session: null },
@@ -178,6 +242,12 @@ describe('POST /api/auth/login', () => {
 		expect(signInWithPassword).toHaveBeenCalled();
 	});
 
+	/**
+	 * EN: Covers "503 si Supabase Auth está caído".
+	 * ES: Cubre "503 si Supabase Auth está caído".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('503 si Supabase Auth está caído', async () => {
 		signInWithPassword.mockResolvedValue({
 			data: { user: null, session: null },
@@ -188,6 +258,12 @@ describe('POST /api/auth/login', () => {
 		expect(res.status).toBe(503);
 	});
 
+	/**
+	 * EN: Covers "200 con nombre de usuario y contraseña".
+	 * ES: Cubre "200 con nombre de usuario y contraseña".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('200 con nombre de usuario y contraseña', async () => {
 		listUsers.mockResolvedValue({
 			data: {
@@ -217,6 +293,12 @@ describe('POST /api/auth/login', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers "401 con nombre desconocido, sin filtrar si existe".
+	 * ES: Cubre "401 con nombre desconocido, sin filtrar si existe".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('401 con nombre desconocido, sin filtrar si existe', async () => {
 		const res = await client
 			.post('/api/auth/login')
@@ -230,6 +312,12 @@ describe('POST /api/auth/login', () => {
 		expect(signInWithPassword).not.toHaveBeenCalled();
 	});
 
+	/**
+	 * EN: Covers "400 ante body inválido: %s".
+	 * ES: Cubre "400 ante body inválido: %s".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it.each([
 		[{ password: 'secreto' }, 'falta el email'],
 		[{ email: 'ada@example.com' }, 'falta la contraseña'],
@@ -249,6 +337,12 @@ describe('POST /api/auth/login', () => {
 		expect(signInWithPassword).not.toHaveBeenCalled();
 	});
 
+	/**
+	 * EN: Covers "400 ante JSON malformado".
+	 * ES: Cubre "400 ante JSON malformado".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('400 ante JSON malformado', async () => {
 		const res = await client
 			.post('/api/auth/login')
@@ -260,8 +354,20 @@ describe('POST /api/auth/login', () => {
 	});
 });
 
+/**
+ * EN: Covers the POST /api/auth/register suite.
+ * ES: Cubre la suite POST /api/auth/register.
+ * @param ninguno
+ * @returns EN: Nothing. / ES: Nada.
+ */
 describe('POST /api/auth/register', () => {
 	const listUsers = jest.fn();
+	/**
+	 * EN: Resets mocks and database state before each test.
+	 * ES: Reinicia los mocks y el estado de la base de datos antes de cada test.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	beforeEach(async () => {
 		await withEmptyProfile();
 		listUsers.mockReset();
@@ -275,6 +381,12 @@ describe('POST /api/auth/register', () => {
 		signUp.mockReset();
 	});
 
+	/**
+	 * EN: Covers "201 con { user, session } y el nombre guardado".
+	 * ES: Cubre "201 con { user, session } y el nombre guardado".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('201 con { user, session } y el nombre guardado', async () => {
 		signUp.mockResolvedValue({
 			data: {
@@ -303,6 +415,12 @@ describe('POST /api/auth/register', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers "201 y deja la fila de perfil creada con nivel 1".
+	 * ES: Cubre "201 y deja la fila de perfil creada con nivel 1".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('201 y deja la fila de perfil creada con nivel 1', async () => {
 		signUp.mockResolvedValue({
 			data: {
@@ -327,6 +445,12 @@ describe('POST /api/auth/register', () => {
 		expect(rows).toEqual([{ name: 'Ada Lovelace', level: 1 }]);
 	});
 
+	/**
+	 * EN: Covers "201 sin sesión cuando hay que confirmar el email".
+	 * ES: Cubre "201 sin sesión cuando hay que confirmar el email".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('201 sin sesión cuando hay que confirmar el email', async () => {
 		signUp.mockResolvedValue({
 			data: {
@@ -350,6 +474,12 @@ describe('POST /api/auth/register', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers "409 cuando el nombre lo tiene otro piloto".
+	 * ES: Cubre "409 cuando el nombre lo tiene otro piloto".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('409 cuando el nombre lo tiene otro piloto', async () => {
 		listUsers.mockResolvedValue({
 			data: {
@@ -376,6 +506,12 @@ describe('POST /api/auth/register', () => {
 		expect(signUp).not.toHaveBeenCalled();
 	});
 
+	/**
+	 * EN: Covers "409 con el nombre en distinta caja (insensible a mayúsculas)".
+	 * ES: Cubre "409 con el nombre en distinta caja (insensible a mayúsculas)".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('409 con el nombre en distinta caja (insensible a mayúsculas)', async () => {
 		listUsers.mockResolvedValue({
 			data: {
@@ -398,6 +534,12 @@ describe('POST /api/auth/register', () => {
 		expect(signUp).not.toHaveBeenCalled();
 	});
 
+	/**
+	 * EN: Covers "409 cuando el email ya está registrado".
+	 * ES: Cubre "409 cuando el email ya está registrado".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('409 cuando el email ya está registrado', async () => {
 		signUp.mockResolvedValue({
 			data: { user: null, session: null },
@@ -415,6 +557,12 @@ describe('POST /api/auth/register', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers "400 ante body inválido: %s".
+	 * ES: Cubre "400 ante body inválido: %s".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it.each([
 		[{ password: 'x', name: 'Ada' }, 'falta el email'],
 		[{ email: 'ada@example.com', name: 'Ada' }, 'falta la contraseña'],
@@ -429,12 +577,35 @@ describe('POST /api/auth/register', () => {
 	});
 });
 
+/**
+ * EN: Covers the POST /api/auth/logout suite.
+ * ES: Cubre la suite POST /api/auth/logout.
+ * @param ninguno
+ * @returns EN: Nothing. / ES: Nada.
+ */
 describe('POST /api/auth/logout', () => {
+	/**
+	 * EN: Stubs the global fetch with a successful logout response.
+	 * ES: Sustituye el fetch global con una respuesta de logout exitosa.
+	 * @returns EN: Jest spy on global fetch. / ES: Espía Jest sobre el fetch global.
+	 */
 	const fetchMock = () =>
 		jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true } as Response);
 
+	/**
+	 * EN: Restores mocked globals after each test.
+	 * ES: Restaura los globales mockeados después de cada test.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	afterEach(() => jest.restoreAllMocks());
 
+	/**
+	 * EN: Covers "200 y revoca la sesión en Supabase".
+	 * ES: Cubre "200 y revoca la sesión en Supabase".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('200 y revoca la sesión en Supabase', async () => {
 		const spy = fetchMock();
 
@@ -455,6 +626,12 @@ describe('POST /api/auth/logout', () => {
 		);
 	});
 
+	/**
+	 * EN: Covers "funciona sin body (scope local por defecto)".
+	 * ES: Cubre "funciona sin body (scope local por defecto)".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('funciona sin body (scope local por defecto)', async () => {
 		fetchMock();
 
@@ -466,6 +643,12 @@ describe('POST /api/auth/logout', () => {
 		expect(data(res)).toMatchObject({ scope: 'local' });
 	});
 
+	/**
+	 * EN: Covers "propaga scope=global al proveedor".
+	 * ES: Cubre "propaga scope=global al proveedor".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('propaga scope=global al proveedor', async () => {
 		const spy = fetchMock();
 
@@ -481,6 +664,12 @@ describe('POST /api/auth/logout', () => {
 		);
 	});
 
+	/**
+	 * EN: Covers "400 ante un scope desconocido sin llamar al proveedor".
+	 * ES: Cubre "400 ante un scope desconocido sin llamar al proveedor".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('400 ante un scope desconocido sin llamar al proveedor', async () => {
 		const spy = fetchMock();
 
@@ -493,6 +682,12 @@ describe('POST /api/auth/logout', () => {
 		expect(spy).not.toHaveBeenCalled();
 	});
 
+	/**
+	 * EN: Covers "401 sin cabecera Authorization".
+	 * ES: Cubre "401 sin cabecera Authorization".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('401 sin cabecera Authorization', async () => {
 		const spy = fetchMock();
 
@@ -502,6 +697,12 @@ describe('POST /api/auth/logout', () => {
 		expect(spy).not.toHaveBeenCalled();
 	});
 
+	/**
+	 * EN: Covers "401 si el proveedor rechaza el token".
+	 * ES: Cubre "401 si el proveedor rechaza el token".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('401 si el proveedor rechaza el token', async () => {
 		jest
 			.spyOn(global, 'fetch')
@@ -519,7 +720,19 @@ describe('POST /api/auth/logout', () => {
 	});
 });
 
+/**
+ * EN: Covers the GET /api/auth/me suite.
+ * ES: Cubre la suite GET /api/auth/me.
+ * @param ninguno
+ * @returns EN: Nothing. / ES: Nada.
+ */
 describe('GET /api/auth/me', () => {
+	/**
+	 * EN: Resets mocks and database state before each test.
+	 * ES: Reinicia los mocks y el estado de la base de datos antes de cada test.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	beforeEach(async () => {
 		jest.mocked(getSupabaseClient).mockReturnValue({
 			auth: { signInWithPassword, getUser },
@@ -528,6 +741,12 @@ describe('GET /api/auth/me', () => {
 		await withEmptyProfile();
 	});
 
+	/**
+	 * EN: Covers "devuelve el usuario del token Bearer".
+	 * ES: Cubre "devuelve el usuario del token Bearer".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('devuelve el usuario del token Bearer', async () => {
 		getUser.mockResolvedValue({
 			data: { user: supabaseUserFixture },
@@ -543,6 +762,12 @@ describe('GET /api/auth/me', () => {
 		expect(getUser).toHaveBeenCalledWith('access-token-abc');
 	});
 
+	/**
+	 * EN: Covers "401 sin cabecera Authorization".
+	 * ES: Cubre "401 sin cabecera Authorization".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('401 sin cabecera Authorization', async () => {
 		const res = await client.get('/api/auth/me');
 
@@ -550,6 +775,12 @@ describe('GET /api/auth/me', () => {
 		expect(apiError(res).message).toBe('Missing Authorization header');
 	});
 
+	/**
+	 * EN: Covers "401 con un esquema que no sea Bearer".
+	 * ES: Cubre "401 con un esquema que no sea Bearer".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('401 con un esquema que no sea Bearer', async () => {
 		const res = await client
 			.get('/api/auth/me')
@@ -559,6 +790,12 @@ describe('GET /api/auth/me', () => {
 		expect(apiError(res).message).toBe('Expected format is "Bearer <token>"');
 	});
 
+	/**
+	 * EN: Covers "401 si el token es rechazado por Supabase".
+	 * ES: Cubre "401 si el token es rechazado por Supabase".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('401 si el token es rechazado por Supabase', async () => {
 		getUser.mockResolvedValue({
 			data: { user: null },
@@ -574,7 +811,19 @@ describe('GET /api/auth/me', () => {
 	});
 });
 
+/**
+ * EN: Covers the DELETE /api/auth/account suite.
+ * ES: Cubre la suite DELETE /api/auth/account.
+ * @param ninguno
+ * @returns EN: Nothing. / ES: Nada.
+ */
 describe('DELETE /api/auth/account', () => {
+	/**
+	 * EN: Resets mocks and database state before each test.
+	 * ES: Reinicia los mocks y el estado de la base de datos antes de cada test.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	beforeEach(async () => {
 		jest.mocked(getSupabaseClient).mockReturnValue({
 			auth: { signInWithPassword, getUser },
@@ -588,6 +837,12 @@ describe('DELETE /api/auth/account', () => {
 		await testDb.sql`delete from matches`;
 	});
 
+	/**
+	 * EN: Covers "200 y borra la cuenta del portador del token".
+	 * ES: Cubre "200 y borra la cuenta del portador del token".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('200 y borra la cuenta del portador del token', async () => {
 		getUser.mockResolvedValue({
 			data: { user: supabaseUserFixture },
@@ -607,6 +862,12 @@ describe('DELETE /api/auth/account', () => {
 		expect(deleteUser).toHaveBeenCalledWith(supabaseUserFixture.id);
 	});
 
+	/**
+	 * EN: Covers "401 sin cabecera Authorization y sin tocar el admin".
+	 * ES: Cubre "401 sin cabecera Authorization y sin tocar el admin".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('401 sin cabecera Authorization y sin tocar el admin', async () => {
 		const res = await client.delete('/api/auth/account');
 
@@ -614,6 +875,12 @@ describe('DELETE /api/auth/account', () => {
 		expect(deleteUser).not.toHaveBeenCalled();
 	});
 
+	/**
+	 * EN: Covers "500 si el borrado falla en el proveedor".
+	 * ES: Cubre "500 si el borrado falla en el proveedor".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('500 si el borrado falla en el proveedor', async () => {
 		getUser.mockResolvedValue({
 			data: { user: supabaseUserFixture },
@@ -630,11 +897,15 @@ describe('DELETE /api/auth/account', () => {
 
 		expect(res.status).toBe(500);
 		expect(apiError(res).code).toBe('INTERNAL_ERROR');
-		// Dos intentos: el primero falla y, tras liberar las filas, el
-		// segundo da el veredicto definitivo.
 		expect(deleteUser).toHaveBeenCalledTimes(2);
 	});
 
+	/**
+	 * EN: Covers "libera las filas del piloto y reintenta cuando GoTrue no puede borrar".
+	 * ES: Cubre "libera las filas del piloto y reintenta cuando GoTrue no puede borrar".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('libera las filas del piloto y reintenta cuando GoTrue no puede borrar', async () => {
 		getUser.mockResolvedValue({
 			data: { user: supabaseUserFixture },
@@ -669,6 +940,12 @@ describe('DELETE /api/auth/account', () => {
 		expect(rows[0].n).toBe(0);
 	});
 
+	/**
+	 * EN: Covers "sigue siendo idempotente si la cuenta ya no existe".
+	 * ES: Cubre "sigue siendo idempotente si la cuenta ya no existe".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('sigue siendo idempotente si la cuenta ya no existe', async () => {
 		getUser.mockResolvedValue({
 			data: { user: supabaseUserFixture },
@@ -688,12 +965,23 @@ describe('DELETE /api/auth/account', () => {
 			deleted: true,
 			userId: supabaseUserFixture.id,
 		});
-		// Ni un solo reintento: 404 es el estado deseado.
 		expect(deleteUser).toHaveBeenCalledTimes(1);
 	});
 });
 
+/**
+ * EN: Covers the GET /api/auth/settings suite.
+ * ES: Cubre la suite GET /api/auth/settings.
+ * @param ninguno
+ * @returns EN: Nothing. / ES: Nada.
+ */
 describe('GET /api/auth/settings', () => {
+	/**
+	 * EN: Resets mocks and database state before each test.
+	 * ES: Reinicia los mocks y el estado de la base de datos antes de cada test.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	beforeEach(async () => {
 		jest.mocked(getSupabaseClient).mockReturnValue({
 			auth: { signInWithPassword, getUser },
@@ -702,6 +990,12 @@ describe('GET /api/auth/settings', () => {
 		await withEmptyProfile();
 	});
 
+	/**
+	 * EN: Covers "devuelve los ajustes guardados del portador del token".
+	 * ES: Cubre "devuelve los ajustes guardados del portador del token".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('devuelve los ajustes guardados del portador del token', async () => {
 		getUser.mockResolvedValue({
 			data: { user: supabaseUserFixture },
@@ -722,6 +1016,12 @@ describe('GET /api/auth/settings', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers "devuelve nulos en cuentas anteriores a los ajustes".
+	 * ES: Cubre "devuelve nulos en cuentas anteriores a los ajustes".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('devuelve nulos en cuentas anteriores a los ajustes', async () => {
 		getUser.mockResolvedValue({
 			data: { user: supabaseUserFixture },
@@ -736,6 +1036,12 @@ describe('GET /api/auth/settings', () => {
 		expect(data(res)).toEqual({ theme: null, avatar: null });
 	});
 
+	/**
+	 * EN: Covers "401 sin cabecera Authorization".
+	 * ES: Cubre "401 sin cabecera Authorization".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('401 sin cabecera Authorization', async () => {
 		const res = await client.get('/api/auth/settings');
 
@@ -744,7 +1050,19 @@ describe('GET /api/auth/settings', () => {
 	});
 });
 
+/**
+ * EN: Covers the PATCH /api/auth/settings suite.
+ * ES: Cubre la suite PATCH /api/auth/settings.
+ * @param ninguno
+ * @returns EN: Nothing. / ES: Nada.
+ */
 describe('PATCH /api/auth/settings', () => {
+	/**
+	 * EN: Resets mocks and database state before each test.
+	 * ES: Reinicia los mocks y el estado de la base de datos antes de cada test.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	beforeEach(async () => {
 		getUser.mockResolvedValue({
 			data: { user: supabaseUserFixture },
@@ -753,6 +1071,12 @@ describe('PATCH /api/auth/settings', () => {
 		await withEmptyProfile();
 	});
 
+	/**
+	 * EN: Covers "200 y guarda los ajustes enviados".
+	 * ES: Cubre "200 y guarda los ajustes enviados".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('200 y guarda los ajustes enviados', async () => {
 		const res = await client
 			.patch('/api/auth/settings')
@@ -767,6 +1091,12 @@ describe('PATCH /api/auth/settings', () => {
 		expect(rows).toEqual([{ theme: 'acid' }]);
 	});
 
+	/**
+	 * EN: Covers "400 sin body: el objeto vacío no cumple el mínimo de un campo".
+	 * ES: Cubre "400 sin body: el objeto vacío no cumple el mínimo de un campo".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('400 sin body: el objeto vacío no cumple el mínimo de un campo', async () => {
 		const res = await client
 			.patch('/api/auth/settings')
@@ -778,6 +1108,12 @@ describe('PATCH /api/auth/settings', () => {
 		expect(rows).toHaveLength(0);
 	});
 
+	/**
+	 * EN: Covers "acepta un avatar completo".
+	 * ES: Cubre "acepta un avatar completo".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('acepta un avatar completo', async () => {
 		const res = await client
 			.patch('/api/auth/settings')
@@ -790,6 +1126,12 @@ describe('PATCH /api/auth/settings', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers "cambia el color sin tocar el tema ni la forma".
+	 * ES: Cubre "cambia el color sin tocar el tema ni la forma".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('cambia el color sin tocar el tema ni la forma', async () => {
 		await testDb.sql`insert into profiles
 			(user_id, theme, avatar_shape, avatar_eyes, avatar_color)
@@ -807,6 +1149,12 @@ describe('PATCH /api/auth/settings', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers "rechaza level del cliente: solo lo sube el servidor".
+	 * ES: Cubre "rechaza level del cliente: solo lo sube el servidor".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('rechaza level del cliente: solo lo sube el servidor', async () => {
 		const res = await client
 			.patch('/api/auth/settings')
@@ -816,6 +1164,12 @@ describe('PATCH /api/auth/settings', () => {
 		expect(res.status).toBe(400);
 	});
 
+	/**
+	 * EN: Covers "400 ante body inválido: %s".
+	 * ES: Cubre "400 ante body inválido: %s".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it.each([
 		[{}, 'body vacío'],
 		[{ theme: 'infrared' }, 'tema desconocido'],
@@ -838,6 +1192,12 @@ describe('PATCH /api/auth/settings', () => {
 		expect(rows).toHaveLength(0);
 	});
 
+	/**
+	 * EN: Covers "401 sin cabecera Authorization y sin llamar al proveedor".
+	 * ES: Cubre "401 sin cabecera Authorization y sin llamar al proveedor".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('401 sin cabecera Authorization y sin llamar al proveedor', async () => {
 		const res = await client
 			.patch('/api/auth/settings')
@@ -848,6 +1208,12 @@ describe('PATCH /api/auth/settings', () => {
 		expect(rows).toHaveLength(0);
 	});
 
+	/**
+	 * EN: Covers "401 si el proveedor rechaza el token".
+	 * ES: Cubre "401 si el proveedor rechaza el token".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('401 si el proveedor rechaza el token', async () => {
 		getUser.mockResolvedValue({
 			data: { user: null },
@@ -866,11 +1232,22 @@ describe('PATCH /api/auth/settings', () => {
 	});
 });
 
+/**
+ * EN: Covers the PATCH /api/auth/profile suite.
+ * ES: Cubre la suite PATCH /api/auth/profile.
+ * @param ninguno
+ * @returns EN: Nothing. / ES: Nada.
+ */
 describe('PATCH /api/auth/profile', () => {
 	const updateUserById = jest.fn();
 	const getUserById = jest.fn();
 	const listUsers = jest.fn();
 
+	/**
+	 * EN: Wires mocked Supabase admin and client for profile tests.
+	 * ES: Conecta el admin y cliente Supabase mockeados para tests de perfil.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	function wireProfile() {
 		let current = { ...supabaseUserFixture };
 		getUser.mockResolvedValue({ data: { user: current }, error: null });
@@ -893,6 +1270,12 @@ describe('PATCH /api/auth/profile', () => {
 		} as never);
 	}
 
+	/**
+	 * EN: Resets mocks and database state before each test.
+	 * ES: Reinicia los mocks y el estado de la base de datos antes de cada test.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	beforeEach(async () => {
 		getUser.mockReset();
 		updateUserById.mockReset();
@@ -901,6 +1284,12 @@ describe('PATCH /api/auth/profile', () => {
 		await withEmptyProfile();
 	});
 
+	/**
+	 * EN: Covers "401 sin cabecera Authorization".
+	 * ES: Cubre "401 sin cabecera Authorization".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('401 sin cabecera Authorization', async () => {
 		const res = await client.patch('/api/auth/profile').send({ name: 'Nuevo' });
 
@@ -908,6 +1297,12 @@ describe('PATCH /api/auth/profile', () => {
 		expect(updateUserById).not.toHaveBeenCalled();
 	});
 
+	/**
+	 * EN: Covers "200 y cambia el nombre en Auth y en profiles".
+	 * ES: Cubre "200 y cambia el nombre en Auth y en profiles".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('200 y cambia el nombre en Auth y en profiles', async () => {
 		wireProfile();
 
@@ -931,6 +1326,12 @@ describe('PATCH /api/auth/profile', () => {
 		expect(rows).toEqual([{ name: 'Nuevo Nombre' }]);
 	});
 
+	/**
+	 * EN: Covers "200 y cambia el email aplicado de inmediato".
+	 * ES: Cubre "200 y cambia el email aplicado de inmediato".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('200 y cambia el email aplicado de inmediato', async () => {
 		wireProfile();
 
@@ -944,11 +1345,16 @@ describe('PATCH /api/auth/profile', () => {
 			user: { email: 'nuevo@example.com' },
 			emailConfirmationRequired: false,
 		});
-		// Solo email: la fila de profiles no se toca.
 		const rows = await testDb.sql`select 1 from profiles`;
 		expect(rows).toHaveLength(0);
 	});
 
+	/**
+	 * EN: Covers "200 con confirmación pendiente si el proveedor conserva el anterior".
+	 * ES: Cubre "200 con confirmación pendiente si el proveedor conserva el anterior".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('200 con confirmación pendiente si el proveedor conserva el anterior', async () => {
 		wireProfile();
 		updateUserById.mockImplementation(() =>
@@ -970,6 +1376,12 @@ describe('PATCH /api/auth/profile', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers "400 ante body inválido: %s".
+	 * ES: Cubre "400 ante body inválido: %s".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it.each([
 		[{}, 'body vacío'],
 		[{ name: '' }, 'nombre vacío'],
@@ -990,6 +1402,12 @@ describe('PATCH /api/auth/profile', () => {
 		expect(updateUserById).not.toHaveBeenCalled();
 	});
 
+	/**
+	 * EN: Covers "409 si el nombre lo tiene otro piloto".
+	 * ES: Cubre "409 si el nombre lo tiene otro piloto".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('409 si el nombre lo tiene otro piloto', async () => {
 		wireProfile();
 		listUsers.mockResolvedValue({
@@ -1020,6 +1438,12 @@ describe('PATCH /api/auth/profile', () => {
 		expect(rows).toHaveLength(0);
 	});
 
+	/**
+	 * EN: Covers "200 al conservar el propio nombre".
+	 * ES: Cubre "200 al conservar el propio nombre".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('200 al conservar el propio nombre', async () => {
 		wireProfile();
 		listUsers.mockResolvedValue({
@@ -1043,6 +1467,12 @@ describe('PATCH /api/auth/profile', () => {
 		expect(updateUserById).toHaveBeenCalled();
 	});
 
+	/**
+	 * EN: Covers "409 si el correo es de otra cuenta".
+	 * ES: Cubre "409 si el correo es de otra cuenta".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('409 si el correo es de otra cuenta', async () => {
 		wireProfile();
 		listUsers.mockResolvedValue({
@@ -1067,6 +1497,12 @@ describe('PATCH /api/auth/profile', () => {
 		expect(updateUserById).not.toHaveBeenCalled();
 	});
 
+	/**
+	 * EN: Covers "503 si el proveedor no contesta al comprobar el correo".
+	 * ES: Cubre "503 si el proveedor no contesta al comprobar el correo".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('503 si el proveedor no contesta al comprobar el correo', async () => {
 		wireProfile();
 		listUsers.mockResolvedValue({
@@ -1084,13 +1520,24 @@ describe('PATCH /api/auth/profile', () => {
 	});
 });
 
+/**
+ * EN: Covers the POST /api/auth/google suite.
+ * ES: Cubre la suite POST /api/auth/google.
+ * @param ninguno
+ * @returns EN: Nothing. / ES: Nada.
+ */
 describe('POST /api/auth/google', () => {
 	const signInWithIdToken = jest.fn();
 	const listUsers = jest.fn();
 	const updateUserById = jest.fn();
-	/** Id del usuario que ya tenía el correo (la cuenta a unificar). */
 	const EXISTING = '99999999-9999-4999-8999-999999999999';
 
+	/**
+	 * EN: Resets mocks and database state before each test.
+	 * ES: Reinicia los mocks y el estado de la base de datos antes de cada test.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	beforeEach(async () => {
 		jest.mocked(getSupabaseClient).mockReturnValue({
 			auth: { signInWithPassword, getUser, signInWithIdToken },
@@ -1110,8 +1557,20 @@ describe('POST /api/auth/google', () => {
 		await withEmptyProfile();
 	});
 
+	/**
+	 * EN: Restores mocked globals after each test.
+	 * ES: Restaura los globales mockeados después de cada test.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	afterEach(() => jest.restoreAllMocks());
 
+	/**
+	 * EN: Covers "200 con { user, session } al canjear un idToken válido".
+	 * ES: Cubre "200 con { user, session } al canjear un idToken válido".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('200 con { user, session } al canjear un idToken válido', async () => {
 		signInWithIdToken.mockResolvedValue({
 			data: {
@@ -1139,6 +1598,12 @@ describe('POST /api/auth/google', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers "401 si Supabase rechaza el idToken".
+	 * ES: Cubre "401 si Supabase rechaza el idToken".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('401 si Supabase rechaza el idToken', async () => {
 		signInWithIdToken.mockResolvedValue({
 			data: { user: null, session: null },
@@ -1153,6 +1618,12 @@ describe('POST /api/auth/google', () => {
 		expect(signInWithIdToken).toHaveBeenCalled();
 	});
 
+	/**
+	 * EN: Covers "503 si el proveedor Google no está activado en Supabase".
+	 * ES: Cubre "503 si el proveedor Google no está activado en Supabase".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('503 si el proveedor Google no está activado en Supabase', async () => {
 		signInWithIdToken.mockResolvedValue({
 			data: { user: null, session: null },
@@ -1166,6 +1637,12 @@ describe('POST /api/auth/google', () => {
 		expect(res.status).toBe(503);
 	});
 
+	/**
+	 * EN: Covers "400 ante body inválido sin llamar al proveedor".
+	 * ES: Cubre "400 ante body inválido sin llamar al proveedor".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('400 ante body inválido sin llamar al proveedor', async () => {
 		const res = await client.post('/api/auth/google').send({});
 
@@ -1174,7 +1651,12 @@ describe('POST /api/auth/google', () => {
 		expect(signInWithIdToken).not.toHaveBeenCalled();
 	});
 
-	/** Dobla el `tokeninfo` de Google con los claims del test. */
+	/**
+	 * EN: Stubs the global fetch with Google tokeninfo claims.
+	 * ES: Sustituye el fetch global con claims de tokeninfo de Google.
+	 * @param claims EN: Claims returned by the tokeninfo JSON. / ES: Claims devueltos por el JSON de tokeninfo.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	function mockGoogleTokeninfo(claims: Record<string, unknown>): void {
 		jest.spyOn(global, 'fetch').mockResolvedValue({
 			ok: true,
@@ -1183,7 +1665,11 @@ describe('POST /api/auth/google', () => {
 		} as Response);
 	}
 
-	/** Dobla Supabase rechazando siempre el canje por correo tomado. */
+	/**
+	 * EN: Stubs Supabase to always reject the exchange as email taken.
+	 * ES: Simula Supabase rechazando siempre el canje por correo tomado.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	function rejectBecauseEmailExists(): void {
 		signInWithIdToken.mockResolvedValue({
 			data: { user: null, session: null },
@@ -1196,6 +1682,12 @@ describe('POST /api/auth/google', () => {
 		});
 	}
 
+	/**
+	 * EN: Covers "200 unificando la cuenta existente cuando el correo ya estaba registrado".
+	 * ES: Cubre "200 unificando la cuenta existente cuando el correo ya estaba registrado".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('200 unificando la cuenta existente cuando el correo ya estaba registrado', async () => {
 		mockGoogleTokeninfo({
 			sub: 'google-sub',
@@ -1209,8 +1701,6 @@ describe('POST /api/auth/google', () => {
 						...supabaseUserFixture,
 						id: EXISTING,
 						email: 'ada@example.com',
-						// Sin confirmar: es lo que impide que Supabase
-						// enlace la identidad de Google.
 						email_confirmed_at: null,
 					},
 				],
@@ -1247,15 +1737,18 @@ describe('POST /api/auth/google', () => {
 			user: { ...EXPECTED_USER, name: 'Ada Lovelace' },
 			session: EXPECTED_SESSION,
 		});
-		// Un intento normal y el reintento ya unificado.
 		expect(signInWithIdToken).toHaveBeenCalledTimes(2);
-		// Google verificó el correo: se confirma en la cuenta existente
-		// para que Supabase enlace la identidad.
 		expect(updateUserById).toHaveBeenCalledWith(EXISTING, {
 			email_confirm: true,
 		});
 	});
 
+	/**
+	 * EN: Covers "401 sin tocar la cuenta si Google no puede verificar el token".
+	 * ES: Cubre "401 sin tocar la cuenta si Google no puede verificar el token".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('401 sin tocar la cuenta si Google no puede verificar el token', async () => {
 		jest.spyOn(global, 'fetch').mockResolvedValue({
 			ok: false,
@@ -1273,6 +1766,12 @@ describe('POST /api/auth/google', () => {
 		expect(signInWithIdToken).toHaveBeenCalledTimes(1);
 	});
 
+	/**
+	 * EN: Covers "401 si el correo que trae Google no está verificado".
+	 * ES: Cubre "401 si el correo que trae Google no está verificado".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('401 si el correo que trae Google no está verificado', async () => {
 		mockGoogleTokeninfo({
 			sub: 'google-sub',
@@ -1290,6 +1789,12 @@ describe('POST /api/auth/google', () => {
 		expect(signInWithIdToken).toHaveBeenCalledTimes(1);
 	});
 
+	/**
+	 * EN: Covers "401 si Google no responde (tokeninfo caído)".
+	 * ES: Cubre "401 si Google no responde (tokeninfo caído)".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('401 si Google no responde (tokeninfo caído)', async () => {
 		jest.spyOn(global, 'fetch').mockRejectedValue(new Error('down'));
 		rejectBecauseEmailExists();
@@ -1302,6 +1807,12 @@ describe('POST /api/auth/google', () => {
 		expect(updateUserById).not.toHaveBeenCalled();
 	});
 
+	/**
+	 * EN: Covers "401 si ningún piloto tiene ese correo".
+	 * ES: Cubre "401 si ningún piloto tiene ese correo".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('401 si ningún piloto tiene ese correo', async () => {
 		mockGoogleTokeninfo({
 			sub: 'google-sub',
@@ -1319,6 +1830,12 @@ describe('POST /api/auth/google', () => {
 		expect(signInWithIdToken).toHaveBeenCalledTimes(1);
 	});
 
+	/**
+	 * EN: Covers "409 si Supabase sigue sin unificar después de reintentar".
+	 * ES: Cubre "409 si Supabase sigue sin unificar después de reintentar".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('409 si Supabase sigue sin unificar después de reintentar', async () => {
 		mockGoogleTokeninfo({
 			sub: 'google-sub',
@@ -1347,13 +1864,24 @@ describe('POST /api/auth/google', () => {
 		expect(res.status).toBe(409);
 		expect(apiError(res).code).toBe('CONFLICT');
 		expect(signInWithIdToken).toHaveBeenCalledTimes(2);
-		// El correo ya estaba confirmado: no se toca nada más.
 		expect(updateUserById).not.toHaveBeenCalled();
 	});
 });
 
+/**
+ * EN: Covers the GET /api/auth/google/url suite.
+ * ES: Cubre la suite GET /api/auth/google/url.
+ * @param ninguno
+ * @returns EN: Nothing. / ES: Nada.
+ */
 describe('GET /api/auth/google/url', () => {
 	const signInWithOAuth = jest.fn();
+	/**
+	 * EN: Resets mocks and database state before each test.
+	 * ES: Reinicia los mocks y el estado de la base de datos antes de cada test.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	beforeEach(() => {
 		jest.mocked(getSupabaseClient).mockReturnValue({
 			auth: { signInWithOAuth },
@@ -1361,6 +1889,12 @@ describe('GET /api/auth/google/url', () => {
 		signInWithOAuth.mockReset();
 	});
 
+	/**
+	 * EN: Covers "200 con la URL de consentimiento".
+	 * ES: Cubre "200 con la URL de consentimiento".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('200 con la URL de consentimiento', async () => {
 		signInWithOAuth.mockResolvedValue({
 			data: { url: 'https://accounts.google.com/o/oauth2/auth?x=1' },
@@ -1379,6 +1913,12 @@ describe('GET /api/auth/google/url', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers "propaga redirectTo al proveedor".
+	 * ES: Cubre "propaga redirectTo al proveedor".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('propaga redirectTo al proveedor', async () => {
 		signInWithOAuth.mockResolvedValue({
 			data: { url: 'https://accounts.google.com/o/oauth2/auth?x=1' },
@@ -1399,8 +1939,20 @@ describe('GET /api/auth/google/url', () => {
 	});
 });
 
+/**
+ * EN: Covers the POST /api/auth/password/recover suite.
+ * ES: Cubre la suite POST /api/auth/password/recover.
+ * @param ninguno
+ * @returns EN: Nothing. / ES: Nada.
+ */
 describe('POST /api/auth/password/recover', () => {
 	const resetPasswordForEmail = jest.fn();
+	/**
+	 * EN: Resets mocks and database state before each test.
+	 * ES: Reinicia los mocks y el estado de la base de datos antes de cada test.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	beforeEach(async () => {
 		jest.mocked(getSupabaseClient).mockReturnValue({
 			auth: { resetPasswordForEmail },
@@ -1409,6 +1961,12 @@ describe('POST /api/auth/password/recover', () => {
 		await withEmptyProfile();
 	});
 
+	/**
+	 * EN: Covers "200 con { sent: true } y pide el email a Supabase".
+	 * ES: Cubre "200 con { sent: true } y pide el email a Supabase".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('200 con { sent: true } y pide el email a Supabase', async () => {
 		resetPasswordForEmail.mockResolvedValue({ data: {}, error: null });
 
@@ -1421,6 +1979,12 @@ describe('POST /api/auth/password/recover', () => {
 		expect(resetPasswordForEmail).toHaveBeenCalledWith('ada@example.com', {});
 	});
 
+	/**
+	 * EN: Covers "propaga redirectTo al proveedor".
+	 * ES: Cubre "propaga redirectTo al proveedor".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('propaga redirectTo al proveedor', async () => {
 		resetPasswordForEmail.mockResolvedValue({ data: {}, error: null });
 
@@ -1434,6 +1998,12 @@ describe('POST /api/auth/password/recover', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers "200 ante un error genérico del proveedor (sin filtrar si existe)".
+	 * ES: Cubre "200 ante un error genérico del proveedor (sin filtrar si existe)".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('200 ante un error genérico del proveedor (sin filtrar si existe)', async () => {
 		resetPasswordForEmail.mockResolvedValue({
 			data: {},
@@ -1448,6 +2018,12 @@ describe('POST /api/auth/password/recover', () => {
 		expect(data(res)).toEqual({ sent: true });
 	});
 
+	/**
+	 * EN: Covers "429 con demasiados intentos".
+	 * ES: Cubre "429 con demasiados intentos".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('429 con demasiados intentos', async () => {
 		resetPasswordForEmail.mockResolvedValue({
 			data: {},
@@ -1461,6 +2037,12 @@ describe('POST /api/auth/password/recover', () => {
 		expect(res.status).toBe(429);
 	});
 
+	/**
+	 * EN: Covers "503 si Supabase Auth está caído".
+	 * ES: Cubre "503 si Supabase Auth está caído".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('503 si Supabase Auth está caído', async () => {
 		resetPasswordForEmail.mockResolvedValue({
 			data: {},
@@ -1474,6 +2056,12 @@ describe('POST /api/auth/password/recover', () => {
 		expect(res.status).toBe(503);
 	});
 
+	/**
+	 * EN: Covers "400 ante body inválido sin llamar al proveedor: %s".
+	 * ES: Cubre "400 ante body inválido sin llamar al proveedor: %s".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it.each([
 		[{}, 'sin email'],
 		[{ email: 'no-es-un-email' }, 'email malformado'],
@@ -1490,6 +2078,12 @@ describe('POST /api/auth/password/recover', () => {
 		expect(resetPasswordForEmail).not.toHaveBeenCalled();
 	});
 
+	/**
+	 * EN: Covers the destino del enlace según el modo suite.
+	 * ES: Cubre la suite destino del enlace según el modo.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	describe('destino del enlace según el modo', () => {
 		const ORIGINAL = {
 			NODE_ENV: process.env.NODE_ENV,
@@ -1497,10 +2091,22 @@ describe('POST /api/auth/password/recover', () => {
 			CORS_ORIGIN: process.env.CORS_ORIGIN,
 		};
 
+		/**
+		 * EN: Resets mocks and database state before each test.
+		 * ES: Reinicia los mocks y el estado de la base de datos antes de cada test.
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		beforeEach(() => {
 			resetPasswordForEmail.mockResolvedValue({ data: {}, error: null });
 		});
 
+		/**
+		 * EN: Restores the original environment variables after each test.
+		 * ES: Restaura las variables de entorno originales después de cada test.
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		afterEach(() => {
 			for (const [key, value] of Object.entries(ORIGINAL)) {
 				if (value === undefined) delete process.env[key];
@@ -1508,6 +2114,12 @@ describe('POST /api/auth/password/recover', () => {
 			}
 		});
 
+		/**
+		 * EN: Covers "en producción apunta a la web, nunca a localhost".
+		 * ES: Cubre "en producción apunta a la web, nunca a localhost".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('en producción apunta a la web, nunca a localhost', async () => {
 			process.env.NODE_ENV = 'production';
 			process.env.FRONTEND_URL = 'https://tu-frontend.example.com/';
@@ -1522,6 +2134,12 @@ describe('POST /api/auth/password/recover', () => {
 			});
 		});
 
+		/**
+		 * EN: Covers "en producción cambia el origen del frontend y conserva el path".
+		 * ES: Cubre "en producción cambia el origen del frontend y conserva el path".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('en producción cambia el origen del frontend y conserva el path', async () => {
 			process.env.NODE_ENV = 'production';
 			process.env.FRONTEND_URL = 'https://tu-frontend.example.com';
@@ -1536,6 +2154,12 @@ describe('POST /api/auth/password/recover', () => {
 			});
 		});
 
+		/**
+		 * EN: Covers "en producción usa el primer CORS_ORIGIN si falta FRONTEND_URL".
+		 * ES: Cubre "en producción usa el primer CORS_ORIGIN si falta FRONTEND_URL".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('en producción usa el primer CORS_ORIGIN si falta FRONTEND_URL', async () => {
 			process.env.NODE_ENV = 'production';
 			process.env.FRONTEND_URL = '';
@@ -1551,6 +2175,12 @@ describe('POST /api/auth/password/recover', () => {
 			});
 		});
 
+		/**
+		 * EN: Covers "en producción no manda redirectTo si no hay ningún origen".
+		 * ES: Cubre "en producción no manda redirectTo si no hay ningún origen".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('en producción no manda redirectTo si no hay ningún origen', async () => {
 			process.env.NODE_ENV = 'production';
 			process.env.FRONTEND_URL = '';
@@ -1564,11 +2194,15 @@ describe('POST /api/auth/password/recover', () => {
 			expect(resetPasswordForEmail).toHaveBeenCalledWith('ada@example.com', {});
 		});
 
+		/**
+		 * EN: Covers "en producción ignora un origen local heredado de CORS_ORIGIN".
+		 * ES: Cubre "en producción ignora un origen local heredado de CORS_ORIGIN".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('en producción ignora un origen local heredado de CORS_ORIGIN', async () => {
 			process.env.NODE_ENV = 'production';
 			process.env.FRONTEND_URL = '';
-			// La lista de desarrollo copiada a Render: el primer origen
-			// es el propio backend y nunca debe salir en un correo.
 			process.env.CORS_ORIGIN = 'http://localhost:3000,http://localhost:3001';
 
 			const res = await client
@@ -1579,6 +2213,12 @@ describe('POST /api/auth/password/recover', () => {
 			expect(resetPasswordForEmail).toHaveBeenCalledWith('ada@example.com', {});
 		});
 
+		/**
+		 * EN: Covers "en desarrollo se respeta lo que pida el frontend".
+		 * ES: Cubre "en desarrollo se respeta lo que pida el frontend".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('en desarrollo se respeta lo que pida el frontend', async () => {
 			process.env.NODE_ENV = 'development';
 			process.env.FRONTEND_URL = '';
@@ -1593,9 +2233,13 @@ describe('POST /api/auth/password/recover', () => {
 			});
 		});
 
+		/**
+		 * EN: Covers "FRONTEND_URL manda aunque el modo no sea producción".
+		 * ES: Cubre "FRONTEND_URL manda aunque el modo no sea producción".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('FRONTEND_URL manda aunque el modo no sea producción', async () => {
-			// La variable es la señal explícita de "esta es la web": no
-			// depende de que el entorno tenga NODE_ENV=production.
 			process.env.NODE_ENV = 'development';
 			process.env.FRONTEND_URL = 'https://tu-frontend.example.com';
 
@@ -1608,13 +2252,18 @@ describe('POST /api/auth/password/recover', () => {
 			});
 		});
 
+		/**
+		 * EN: Covers "en producción ignora un redirectTo que no sea http(s)".
+		 * ES: Cubre "en producción ignora un redirectTo que no sea http(s)".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('en producción ignora un redirectTo que no sea http(s)', async () => {
 			process.env.NODE_ENV = 'production';
 			process.env.FRONTEND_URL = 'https://tu-frontend.example.com';
 
 			await client.post('/api/auth/password/recover').send({
 				email: 'ada@example.com',
-				// Zod lo acepta como URL; el backend no.
 				redirectTo: 'javascript:alert(1)',
 			});
 
@@ -1625,8 +2274,20 @@ describe('POST /api/auth/password/recover', () => {
 	});
 });
 
+/**
+ * EN: Covers the POST /api/auth/password/reset suite.
+ * ES: Cubre la suite POST /api/auth/password/reset.
+ * @param ninguno
+ * @returns EN: Nothing. / ES: Nada.
+ */
 describe('POST /api/auth/password/reset', () => {
 	const updateUserById = jest.fn();
+	/**
+	 * EN: Resets mocks and database state before each test.
+	 * ES: Reinicia los mocks y el estado de la base de datos antes de cada test.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	beforeEach(async () => {
 		jest.mocked(getSupabaseClient).mockReturnValue({
 			auth: { getUser },
@@ -1645,8 +2306,20 @@ describe('POST /api/auth/password/reset', () => {
 		await withEmptyProfile();
 	});
 
+	/**
+	 * EN: Restores mocked globals after each test.
+	 * ES: Restaura los globales mockeados después de cada test.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	afterEach(() => jest.restoreAllMocks());
 
+	/**
+	 * EN: Covers "200, cambia la contraseña del usuario del token y revoca sesiones".
+	 * ES: Cubre "200, cambia la contraseña del usuario del token y revoca sesiones".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('200, cambia la contraseña del usuario del token y revoca sesiones', async () => {
 		const res = await client.post('/api/auth/password/reset').send({
 			token: 'recovery-token',
@@ -1669,6 +2342,12 @@ describe('POST /api/auth/password/reset', () => {
 		);
 	});
 
+	/**
+	 * EN: Covers "200 aunque falle la revocación de sesiones (best-effort)".
+	 * ES: Cubre "200 aunque falle la revocación de sesiones (best-effort)".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('200 aunque falle la revocación de sesiones (best-effort)', async () => {
 		jest.mocked(global.fetch).mockRejectedValue(new Error('down'));
 
@@ -1682,6 +2361,12 @@ describe('POST /api/auth/password/reset', () => {
 		expect(updateUserById).toHaveBeenCalled();
 	});
 
+	/**
+	 * EN: Covers "401 si el token no vale y sin tocar la contraseña".
+	 * ES: Cubre "401 si el token no vale y sin tocar la contraseña".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('401 si el token no vale y sin tocar la contraseña', async () => {
 		getUser.mockResolvedValue({
 			data: { user: null },
@@ -1697,6 +2382,12 @@ describe('POST /api/auth/password/reset', () => {
 		expect(updateUserById).not.toHaveBeenCalled();
 	});
 
+	/**
+	 * EN: Covers this case.
+	 * ES: Cubre este caso.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it.each([
 		[{ newPassword: 'Nueva-Segura1' }, 'sin token'],
 		[{ token: 'recovery-token' }, 'sin contraseña'],
@@ -1717,6 +2408,12 @@ describe('POST /api/auth/password/reset', () => {
 		expect(updateUserById).not.toHaveBeenCalled();
 	});
 
+	/**
+	 * EN: Covers "503 si el proveedor falla al cambiar la contraseña".
+	 * ES: Cubre "503 si el proveedor falla al cambiar la contraseña".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('503 si el proveedor falla al cambiar la contraseña', async () => {
 		updateUserById.mockResolvedValue({
 			data: {},
@@ -1732,13 +2429,31 @@ describe('POST /api/auth/password/reset', () => {
 	});
 });
 
+/**
+ * EN: Covers the enrutado de auth suite.
+ * ES: Cubre la suite enrutado de auth.
+ * @param ninguno
+ * @returns EN: Nothing. / ES: Nada.
+ */
 describe('enrutado de auth', () => {
+	/**
+	 * EN: Covers "404 en una ruta de auth inexistente".
+	 * ES: Cubre "404 en una ruta de auth inexistente".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('404 en una ruta de auth inexistente', async () => {
 		const res = await client.post('/api/auth/registro').send({});
 		expect(res.status).toBe(404);
 		expect(apiError(res).code).toBe('NOT_FOUND');
 	});
 
+	/**
+	 * EN: Covers "GET /api/auth/login no es un método válido y cae en el 404".
+	 * ES: Cubre "GET /api/auth/login no es un método válido y cae en el 404".
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('GET /api/auth/login no es un método válido y cae en el 404', async () => {
 		const res = await client.get('/api/auth/login');
 		expect(res.status).toBe(404);

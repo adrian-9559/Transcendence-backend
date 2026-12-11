@@ -54,50 +54,91 @@ const MEMBER_REMOVED = 'member_removed';
 
 const emitter = new EventEmitter();
 
-/** Publica el evento: lo escucha el gateway, si está montado. */
+/**
+ * EN: Publishes a group-deleted event on the in-memory bus.
+ * ES: Publica un evento de grupo borrado en el bus en memoria.
+ * @param event EN: Deleted group payload. / ES: Datos del grupo borrado.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 export function publishGroupDeleted(event: GroupDeletedEvent): void {
 	emitter.emit(GROUP_DELETED, event);
 }
 
-/** Publica la entrada de un miembro: lo escucha el gateway, si está montado. */
+/**
+ * EN: Publishes a member-added event on the in-memory bus.
+ * ES: Publica un evento de miembro añadido en el bus en memoria.
+ * @param event EN: Added member payload. / ES: Datos del miembro añadido.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 export function publishMemberAdded(event: MemberAddedEvent): void {
 	emitter.emit(MEMBER_ADDED, event);
 }
 
-/** Publica la salida de un miembro: lo escucha el gateway, si está montado. */
+/**
+ * EN: Publishes a member-removed event on the in-memory bus.
+ * ES: Publica un evento de miembro eliminado en el bus en memoria.
+ * @param event EN: Removed member payload. / ES: Datos del miembro eliminado.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 export function publishMemberRemoved(event: MemberRemovedEvent): void {
 	emitter.emit(MEMBER_REMOVED, event);
 }
 
 /**
- * Se suscribe al evento. Devuelve la función para darse de baja
- * (el gateway la llama al cerrarse: sin ella, cada montaje dejaría un
- * listener colgando).
+ * EN: Subscribes to group-deleted events and returns an unsubscribe function.
+ * ES: Suscribe al evento de grupo borrado y devuelve la función para darse de baja.
+ * @param handler EN: Callback invoked with the event. / ES: Función llamada con el evento.
+ * @returns EN: Function that removes the listener. / ES: Función que elimina el suscriptor.
  */
 export function onGroupDeleted(
 	handler: (event: GroupDeletedEvent) => void,
 ): () => void {
 	emitter.on(GROUP_DELETED, handler);
+	/**
+	 * EN: Removes the group-deleted listener.
+	 * ES: Elimina el suscriptor del evento de grupo borrado.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	return () => {
 		emitter.off(GROUP_DELETED, handler);
 	};
 }
 
-/** Igual que `onGroupDeleted`, pero para las entradas de miembros. */
+/**
+ * EN: Subscribes to member-added events and returns an unsubscribe function.
+ * ES: Suscribe al evento de miembro añadido y devuelve la función para darse de baja.
+ * @param handler EN: Callback invoked with the event. / ES: Función llamada con el evento.
+ * @returns EN: Function that removes the listener. / ES: Función que elimina el suscriptor.
+ */
 export function onMemberAdded(
 	handler: (event: MemberAddedEvent) => void,
 ): () => void {
 	emitter.on(MEMBER_ADDED, handler);
+	/**
+	 * EN: Removes the member-added listener.
+	 * ES: Elimina el suscriptor del evento de miembro añadido.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	return () => {
 		emitter.off(MEMBER_ADDED, handler);
 	};
 }
 
-/** Igual que `onGroupDeleted`, pero para las salidas de miembros. */
+/**
+ * EN: Subscribes to member-removed events and returns an unsubscribe function.
+ * ES: Suscribe al evento de miembro eliminado y devuelve la función para darse de baja.
+ * @param handler EN: Callback invoked with the event. / ES: Función llamada con el evento.
+ * @returns EN: Function that removes the listener. / ES: Función que elimina el suscriptor.
+ */
 export function onMemberRemoved(
 	handler: (event: MemberRemovedEvent) => void,
 ): () => void {
 	emitter.on(MEMBER_REMOVED, handler);
+	/**
+	 * EN: Removes the member-removed listener.
+	 * ES: Elimina el suscriptor del evento de miembro eliminado.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	return () => {
 		emitter.off(MEMBER_REMOVED, handler);
 	};

@@ -20,9 +20,18 @@ export const leaderboardRouter = Router();
  */
 leaderboardRouter.get(
 	'/',
-	asyncHandler(async (req, res) => {
-		const token = parseBearerToken(req);
-		const query = parseOrThrow(leaderboardQuerySchema, req.query);
-		sendOk<LeaderboardResponse>(res, await getLeaderboard(token, query));
-	}),
+	asyncHandler(
+		/**
+		 * EN: Returns the requested leaderboard page with totals and own position.
+		 * ES: Devuelve la página pedida del ranking con totales y posición propia.
+		 * @param req EN: Express request with the leaderboard query. / ES: Petición Express con la query del ranking.
+		 * @param res EN: Express response sent with status 200. / ES: Respuesta Express enviada con estado 200.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		async (req, res) => {
+			const token = parseBearerToken(req);
+			const query = parseOrThrow(leaderboardQuerySchema, req.query);
+			sendOk<LeaderboardResponse>(res, await getLeaderboard(token, query));
+		},
+	),
 );

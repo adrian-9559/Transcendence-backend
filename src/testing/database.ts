@@ -2,13 +2,10 @@ import { closeDb } from '../database/client';
 import type { TestDatabase } from './pglite';
 
 /**
- * Apunta la **capa de datos real** a la base de test.
- *
- * No hace falta doblar el módulo `database/client`: basta con apuntar
- * `SUPABASE_DB_URL` a la URL de PGlite. El pool real, las
- * transacciones, el `set local role` y la RLS se ejecutan igual que en
- * producción, contra un Postgres de verdad pero en memoria. Es más
- * fiel que un doble y no obliga a reescribir el módulo en cada test.
+ * EN: Points the real data layer at the test database.
+ * ES: Apunta la capa de datos real a la base de datos de pruebas.
+ * @param testDb EN: Test database started with createTestDatabase. / ES: Base de pruebas arrancada con createTestDatabase.
+ * @returns EN: Nothing. / ES: Nada.
  */
 export function useTestDatabase(testDb: TestDatabase): void {
 	process.env.SUPABASE_DB_URL = testDb.url;
@@ -17,7 +14,11 @@ export function useTestDatabase(testDb: TestDatabase): void {
 	process.env.SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY ?? 'test-key';
 }
 
-/** Cierra el pool abierto contra la base de test. */
+/**
+ * EN: Closes the pool opened against the test database.
+ * ES: Cierra el pool abierto contra la base de datos de pruebas.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 export async function closeTestDatabase(): Promise<void> {
 	await closeDb();
 }

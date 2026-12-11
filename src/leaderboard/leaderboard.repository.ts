@@ -89,20 +89,20 @@ const AGGREGATIONS: Record<LeaderboardMetric, string> = {
 };
 
 /** Condiciones de filtrado, unidas por `and` (todas entre paréntesis). */
+/**
+ * EN: Builds the WHERE conditions joined by and.
+ * ES: Construye las condiciones WHERE unidas por and.
+ * @param filters EN: Resolved metric, mode, dates and scope. / ES: Métrica, modo, fechas y ámbito resueltos.
+ * @param meId EN: Requesting pilot id. / ES: Id del piloto que pide.
+ * @returns EN: True when no filters apply, otherwise the conditions joined by and. / ES: True cuando no hay filtros, si no las condiciones unidas por and.
+ */
 function conditions(filters: LeaderboardFilters, meId: string): SQL {
 	const parts: SQL[] = [];
 	if (filters.mode !== 'all') parts.push(sql`m.mode = ${filters.mode}`);
-	// Fechas como ISO: el serializador del driver no acepta `Date` como
-	// parámetro (el mismo motivo por el que los tests siembran ISO).
 	if (filters.from)
 		parts.push(sql`m.created_at >= ${filters.from.toISOString()}`);
 	if (filters.to) parts.push(sql`m.created_at < ${filters.to.toISOString()}`);
 	if (filters.scope === 'friends') {
-		// Mis partidas más las de quien tiene amistad aceptada conmigo.
-		// En `friends` el propio piloto sí entra: el ranking debe
-		// mostrarme a mí y a mis amigos, no solo a los amigos.
-		// El `::uuid` es explícito: el parámetro viaja como texto y
-		// Postgres no compara `uuid = text` sin la conversión.
 		parts.push(sql`(
 			m.user_id = ${meId}::uuid
 			or exists (
@@ -125,9 +125,14 @@ function conditions(filters: LeaderboardFilters, meId: string): SQL {
  * Usar el mismo CTE garantiza que página, total y posición propia
  * coincidan aunque entre dos partidas justo entre una fila nueva.
  */
+/**
+ * EN: Builds the shared CTE that aggregates and ranks pilots.
+ * ES: Construye el CTE compartido que agrupa y ordena a los pilotos.
+ * @param filters EN: Resolved metric, mode, dates and scope. / ES: Métrica, modo, fechas y ámbito resueltos.
+ * @param meId EN: Requesting pilot id. / ES: Id del piloto que pide.
+ * @returns EN: SQL fragment with the agg and ranked CTEs. / ES: Fragmento SQL con los CTE agg y ranked.
+ */
 function rankedCte(filters: LeaderboardFilters, meId: string): SQL {
-	// `AGGREGATIONS[metric]` es un literal de la tabla cerrada de arriba,
-	// no entrada del usuario: el valor ya validó Zod contra el enum.
 	const aggregation = AGGREGATIONS[filters.metric];
 	return sql`
 		with agg as (
@@ -151,6 +156,16 @@ function rankedCte(filters: LeaderboardFilters, meId: string): SQL {
 }
 
 /** Página del ranking. Orden estable: valor, nombre, id. */
+/**
+ * EN: Returns one stable-ordered leaderboard page.
+ * ES: Devuelve una página del ranking en orden estable.
+ * @param db EN: Database handle. / ES: Conexión a la base de datos.
+ * @param meId EN: Requesting pilot id. / ES: Id del piloto que pide.
+ * @param filters EN: Resolved metric, mode, dates and scope. / ES: Métrica, modo, fechas y ámbito resueltos.
+ * @param limit EN: Maximum rows to return. / ES: Máximo de filas a devolver.
+ * @param offset EN: Rows to skip. / ES: Filas a omitir.
+ * @returns EN: Page rows with profile columns; empty array past the last page. / ES: Filas de la página con columnas de perfil; array vacío pasada la última página.
+ */
 export async function findLeaderboardPage(
 	db: Db,
 	meId: string,
@@ -185,6 +200,14 @@ export async function findLeaderboardPage(
 }
 
 /** Cuántos pilotos entran en el ranking con estos filtros. */
+/**
+ * EN: Counts how many pilots enter the ranking with these filters.
+ * ES: Cuenta cuántos pilotos entran en el ranking con estos filtros.
+ * @param db EN: Database handle. / ES: Conexión a la base de datos.
+ * @param meId EN: Requesting pilot id. / ES: Id del piloto que pide.
+ * @param filters EN: Resolved metric, mode, dates and scope. / ES: Métrica, modo, fechas y ámbito resueltos.
+ * @returns EN: Number of ranked pilots; 0 when no pilot matches the filters. / ES: Número de pilotos en el ranking; 0 cuando ningún piloto cumple los filtros.
+ */
 export async function countLeaderboardPilots(
 	db: Db,
 	meId: string,
@@ -206,6 +229,14 @@ export async function countLeaderboardPilots(
  * página): es lo que permite pintar "vas el 7º" aunque la ventana
  * pedida sea otra. Sin partidas que compute → `null`.
  */
+/**
+ * EN: Returns the requesting pilot position in the full ranking, or null without matches.
+ * ES: Devuelve la posición del piloto que pide en el ranking completo, o null sin partidas.
+ * @param db EN: Database handle. / ES: Conexión a la base de datos.
+ * @param meId EN: Requesting pilot id. / ES: Id del piloto que pide.
+ * @param filters EN: Resolved metric, mode, dates and scope. / ES: Métrica, modo, fechas y ámbito resueltos.
+ * @returns EN: Own raw position when the pilot has matches, or null without matches. / ES: Posición propia en crudo cuando el piloto tiene partidas, o null sin partidas.
+ */
 export async function findMyPosition(
 	db: Db,
 	meId: string,
@@ -225,6 +256,13 @@ export async function findMyPosition(
 }
 
 /** Traduce un error de Postgres al formato de la API. */
+/**
+ * EN: Translates a database error into the API format.
+ * ES: Traduce un error de base de datos al formato de la API.
+ * @param error EN: Original caught error. / ES: Error original capturado.
+ * @param operation EN: Operation being performed. / ES: Operación que se realizaba.
+ * @returns EN: Same error when already an ApiError, otherwise a mapped database error. / ES: El mismo error si ya es ApiError, si no un error de base de datos mapeado.
+ */
 export function mapLeaderboardError(
 	error: unknown,
 	operation: 'read' | 'write',

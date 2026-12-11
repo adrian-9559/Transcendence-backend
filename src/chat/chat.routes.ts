@@ -21,10 +21,19 @@ export const chatRouter = Router();
  */
 chatRouter.get(
 	'/conversations',
-	asyncHandler(async (req, res) => {
-		const token = parseBearerToken(req);
-		sendOk<ConversationsResponse>(res, await getConversations(token));
-	}),
+	asyncHandler(
+		/**
+		 * EN: Handles GET /api/chat/conversations for the authenticated user.
+		 * ES: Atiende GET /api/chat/conversations del usuario autenticado.
+		 * @param req EN: Express request with the bearer token. / ES: Petición Express con el token bearer.
+		 * @param res EN: Express response for the conversations payload. / ES: Respuesta Express con las conversaciones.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		async (req, res) => {
+			const token = parseBearerToken(req);
+			sendOk<ConversationsResponse>(res, await getConversations(token));
+		},
+	),
 );
 
 /**
@@ -34,10 +43,25 @@ chatRouter.get(
  */
 chatRouter.get(
 	'/:userId/messages',
-	asyncHandler(async (req, res) => {
-		const token = parseBearerToken(req);
-		const { userId: friendId } = parseOrThrow(friendIdParamSchema, req.params);
-		const query = parseOrThrow(chatHistoryQuerySchema, req.query);
-		sendOk<ChatHistoryResponse>(res, await getHistory(token, friendId, query));
-	}),
+	asyncHandler(
+		/**
+		 * EN: Handles GET /api/chat/:userId/messages for one friendship.
+		 * ES: Atiende GET /api/chat/:userId/messages de una amistad.
+		 * @param req EN: Express request with params and query. / ES: Petición Express con parámetros y query.
+		 * @param res EN: Express response for the history payload. / ES: Respuesta Express con el historial.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		async (req, res) => {
+			const token = parseBearerToken(req);
+			const { userId: friendId } = parseOrThrow(
+				friendIdParamSchema,
+				req.params,
+			);
+			const query = parseOrThrow(chatHistoryQuerySchema, req.query);
+			sendOk<ChatHistoryResponse>(
+				res,
+				await getHistory(token, friendId, query),
+			);
+		},
+	),
 );

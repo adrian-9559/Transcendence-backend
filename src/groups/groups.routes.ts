@@ -32,11 +32,20 @@ export const groupsRouter = Router();
  */
 groupsRouter.post(
 	'/',
-	asyncHandler(async (req, res) => {
-		const token = parseBearerToken(req);
-		const input = parseOrThrow(createGroupSchema, req.body);
-		sendOk<ChatGroup>(res, await createGroup(token, input), 201);
-	}),
+	asyncHandler(
+		/**
+		 * EN: Creates a group with name and invited members.
+		 * ES: Crea un grupo con nombre y miembros invitados.
+		 * @param req EN: Express request with group input. / ES: Petición Express con datos del grupo.
+		 * @param res EN: Express response. / ES: Respuesta Express.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		async (req, res) => {
+			const token = parseBearerToken(req);
+			const input = parseOrThrow(createGroupSchema, req.body);
+			sendOk<ChatGroup>(res, await createGroup(token, input), 201);
+		},
+	),
 );
 
 /**
@@ -45,10 +54,19 @@ groupsRouter.post(
  */
 groupsRouter.get(
 	'/',
-	asyncHandler(async (req, res) => {
-		const token = parseBearerToken(req);
-		sendOk<GroupListResponse>(res, await listGroups(token));
-	}),
+	asyncHandler(
+		/**
+		 * EN: Lists groups where the bearer takes part.
+		 * ES: Lista grupos donde participa el portador.
+		 * @param req EN: Express request with bearer token. / ES: Petición Express con token portador.
+		 * @param res EN: Express response. / ES: Respuesta Express.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		async (req, res) => {
+			const token = parseBearerToken(req);
+			sendOk<GroupListResponse>(res, await listGroups(token));
+		},
+	),
 );
 
 /**
@@ -57,12 +75,21 @@ groupsRouter.get(
  */
 groupsRouter.post(
 	'/:groupId/members',
-	asyncHandler(async (req, res) => {
-		const token = parseBearerToken(req);
-		const { groupId } = parseOrThrow(groupIdParamSchema, req.params);
-		const { userId } = parseOrThrow(addMemberSchema, req.body);
-		sendOk<ChatGroup>(res, await addGroupMember(token, groupId, userId));
-	}),
+	asyncHandler(
+		/**
+		 * EN: Adds a member to the group idempotently.
+		 * ES: Añade un miembro al grupo de forma idempotente.
+		 * @param req EN: Express request with group and user ids. / ES: Petición Express con ids de grupo y usuario.
+		 * @param res EN: Express response. / ES: Respuesta Express.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		async (req, res) => {
+			const token = parseBearerToken(req);
+			const { groupId } = parseOrThrow(groupIdParamSchema, req.params);
+			const { userId } = parseOrThrow(addMemberSchema, req.body);
+			sendOk<ChatGroup>(res, await addGroupMember(token, groupId, userId));
+		},
+	),
 );
 
 /**
@@ -72,17 +99,26 @@ groupsRouter.post(
  */
 groupsRouter.get(
 	'/:groupId/messages',
-	asyncHandler(async (req, res) => {
-		const token = parseBearerToken(req);
-		const { groupId } = parseOrThrow(groupIdParamSchema, {
-			groupId: req.params.groupId,
-		});
-		const query = parseOrThrow(chatHistoryQuerySchema, req.query);
-		sendOk<ChatHistoryResponse>(
-			res,
-			await getGroupHistory(token, groupId, query),
-		);
-	}),
+	asyncHandler(
+		/**
+		 * EN: Returns the group message history paginated by cursor.
+		 * ES: Devuelve el historial de mensajes del grupo paginado por cursor.
+		 * @param req EN: Express request with group id and query. / ES: Petición Express con id de grupo y consulta.
+		 * @param res EN: Express response. / ES: Respuesta Express.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		async (req, res) => {
+			const token = parseBearerToken(req);
+			const { groupId } = parseOrThrow(groupIdParamSchema, {
+				groupId: req.params.groupId,
+			});
+			const query = parseOrThrow(chatHistoryQuerySchema, req.query);
+			sendOk<ChatHistoryResponse>(
+				res,
+				await getGroupHistory(token, groupId, query),
+			);
+		},
+	),
 );
 
 /**
@@ -93,19 +129,28 @@ groupsRouter.get(
  */
 groupsRouter.delete(
 	'/:groupId/members/:userId',
-	asyncHandler(async (req, res) => {
-		const token = parseBearerToken(req);
-		const { groupId } = parseOrThrow(groupIdParamSchema, {
-			groupId: req.params.groupId,
-		});
-		const { userId } = parseOrThrow(addMemberSchema, {
-			userId: req.params.userId,
-		});
-		sendOk<RemoveMemberResponse>(
-			res,
-			await removeGroupMember(token, groupId, userId),
-		);
-	}),
+	asyncHandler(
+		/**
+		 * EN: Removes a member or leaves the group idempotently.
+		 * ES: Saca a un miembro o sale del grupo de forma idempotente.
+		 * @param req EN: Express request with group and user ids. / ES: Petición Express con ids de grupo y usuario.
+		 * @param res EN: Express response. / ES: Respuesta Express.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		async (req, res) => {
+			const token = parseBearerToken(req);
+			const { groupId } = parseOrThrow(groupIdParamSchema, {
+				groupId: req.params.groupId,
+			});
+			const { userId } = parseOrThrow(addMemberSchema, {
+				userId: req.params.userId,
+			});
+			sendOk<RemoveMemberResponse>(
+				res,
+				await removeGroupMember(token, groupId, userId),
+			);
+		},
+	),
 );
 
 /**
@@ -115,11 +160,20 @@ groupsRouter.delete(
  */
 groupsRouter.delete(
 	'/:groupId',
-	asyncHandler(async (req, res) => {
-		const token = parseBearerToken(req);
-		const { groupId } = parseOrThrow(groupIdParamSchema, {
-			groupId: req.params.groupId,
-		});
-		sendOk<DeleteGroupResponse>(res, await deleteGroup(token, groupId));
-	}),
+	asyncHandler(
+		/**
+		 * EN: Deletes the whole group with its messages.
+		 * ES: Elimina el grupo entero con sus mensajes.
+		 * @param req EN: Express request with group id. / ES: Petición Express con id de grupo.
+		 * @param res EN: Express response. / ES: Respuesta Express.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		async (req, res) => {
+			const token = parseBearerToken(req);
+			const { groupId } = parseOrThrow(groupIdParamSchema, {
+				groupId: req.params.groupId,
+			});
+			sendOk<DeleteGroupResponse>(res, await deleteGroup(token, groupId));
+		},
+	),
 );

@@ -28,6 +28,12 @@ export const LEVEL_THRESHOLDS = [
  * Nivel para un `totalScore`: 1 + nº de umbrales (desde el segundo)
  * cumplidos. Siempre >= 1.
  */
+/**
+ * EN: Returns the level for a total score.
+ * ES: Devuelve el nivel para una puntuación total.
+ * @param totalScore EN: Accumulated total score. / ES: Puntuación total acumulada.
+ * @returns EN: Level starting at 1. / ES: Nivel empezando en 1.
+ */
 export function levelForTotalScore(totalScore: number): number {
 	let level = 1;
 	for (let i = 1; i < LEVEL_THRESHOLDS.length; i++) {
@@ -59,6 +65,13 @@ export function levelForTotalScore(totalScore: number): number {
 const MAX_GLOBAL_METRICS = new Set(['maxSpeed']);
 
 /** Aporte de la partida al logro, o null si esta partida no le cuenta. */
+/**
+ * EN: Returns this match contribution for an achievement, or null when the mode does not apply.
+ * ES: Devuelve el aporte de esta partida a un logro, o null cuando el modo no aplica.
+ * @param entry EN: Catalog row with metric and mode. / ES: Fila del catálogo con métrica y modo.
+ * @param input EN: Validated match payload. / ES: Datos validados de la partida.
+ * @returns EN: Match value for the metric; null when the mode does not apply or the metric is unknown. / ES: Valor de la partida para la métrica; null cuando el modo no aplica o la métrica es desconocida.
+ */
 function contributionFor(
 	entry: AchievementRow,
 	input: RecordMatchRequest,
@@ -89,6 +102,13 @@ function contributionFor(
 }
 
 /** Niveles alcanzados con ese valor: posición del mayor umbral cumplido. */
+/**
+ * EN: Counts how many tiers a value reaches.
+ * ES: Cuenta cuántos niveles alcanza un valor.
+ * @param value EN: Current progress value. / ES: Valor actual de progreso.
+ * @param tiers EN: Ascending tier thresholds. / ES: Umbrales ascendentes de nivel.
+ * @returns EN: Number of reached tiers. / ES: Número de niveles alcanzados.
+ */
 function tierIndex(value: number, tiers: number[]): number {
 	let reached = 0;
 	for (const tier of tiers) {
@@ -105,11 +125,24 @@ function tierIndex(value: number, tiers: number[]): number {
  * es la única vía por la que el nivel cambia (el cliente nunca lo
  * envía).
  */
+/**
+ * EN: Records the match, accumulates progress and returns the unlocks of this call.
+ * ES: Registra la partida, acumula el progreso y devuelve los desbloqueos de esta llamada.
+ * @param accessToken EN: Bearer access token of the pilot. / ES: Token de acceso del piloto.
+ * @param input EN: Validated match payload. / ES: Datos validados de la partida.
+ * @returns EN: Recorded match id, date and tiers unlocked in this call. / ES: Id y fecha de la partida registrada y niveles desbloqueados en esta llamada.
+ */
 export async function recordMatch(
 	accessToken: string,
 	input: RecordMatchRequest,
 ): Promise<RecordMatchResponse> {
 	const me = await fetchAuthUser(accessToken);
+	/**
+	 * EN: Applies catalog progress and level update in one user transaction.
+	 * ES: Aplica el progreso del catálogo y la subida de nivel en una transacción de usuario.
+	 * @param db EN: Scoped user database handle. / ES: Conexión a la base de datos del usuario.
+	 * @returns EN: Match receipt with unlocks. / ES: Recibo de la partida con desbloqueos.
+	 */
 	return withUserDb(me.id, async (db) => {
 		const [catalog, progress] = await Promise.all([
 			listActiveCatalog(db),
@@ -127,8 +160,6 @@ export async function recordMatch(
 				entry.scope === 'match' || MAX_GLOBAL_METRICS.has(entry.metric)
 					? Math.max(previous, contribution)
 					: previous + contribution;
-			// Sin subida no hay escritura ni desbloqueo: la tabla no
-			// guarda filas de ceros y `updated_at` no se toca en falso.
 			if (next === previous) continue;
 			await upsertProgress(db, me.id, entry.code, next);
 			if (entry.metric === 'totalScore') totalScore = next;

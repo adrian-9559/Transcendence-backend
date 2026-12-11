@@ -185,8 +185,6 @@ describe('profiles.repository', () => {
 			await testDb.sql`insert into profiles (user_id, theme, avatar_shape, avatar_eyes)
 				values (${THEM}, 'lime', 'Star', 'Rings')`;
 
-			// Con `service_role`: la RLS solo deja leer la fila propia y
-			// esta consulta se usa para enriquecer el perfil de otros.
 			const views = await asAdmin(testDb, (db) =>
 				findProfilesMany(db, [ME, THEM, ME]),
 			);
@@ -238,7 +236,6 @@ describe('profiles.repository', () => {
 			const rows = await testDb.sql<{ theme: string }[]>`
 				select theme from profiles where user_id = ${ME}
 			`;
-			// Una sola fila: el upsert actualizó, no insertó otra.
 			expect(rows).toHaveLength(1);
 		});
 

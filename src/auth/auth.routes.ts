@@ -51,10 +51,19 @@ export const authRouter = Router();
  */
 authRouter.post(
 	'/login',
-	asyncHandler(async (req, res) => {
-		const credentials = parseOrThrow(loginRequestSchema, req.body);
-		sendOk<LoginResponse>(res, await login(credentials));
-	}),
+	asyncHandler(
+		/**
+		 * EN: Handles POST /api/auth/login by validating the body and returning user and session.
+		 * ES: Gestiona POST /api/auth/login validando el cuerpo y devolviendo usuario y sesión.
+		 * @param req EN: Express request carrying login credentials. / ES: Petición Express con las credenciales de login.
+		 * @param res EN: Express response used to send the result. / ES: Respuesta Express usada para enviar el resultado.
+		 * @returns EN: Nothing; the result is sent through the response. / ES: Nada; el resultado se envía por la respuesta.
+		 */
+		async (req, res) => {
+			const credentials = parseOrThrow(loginRequestSchema, req.body);
+			sendOk<LoginResponse>(res, await login(credentials));
+		},
+	),
 );
 
 /**
@@ -66,10 +75,19 @@ authRouter.post(
  */
 authRouter.post(
 	'/register',
-	asyncHandler(async (req, res) => {
-		const input = parseOrThrow(registerRequestSchema, req.body);
-		sendOk<RegisterResponse>(res, await register(input), 201);
-	}),
+	asyncHandler(
+		/**
+		 * EN: Handles POST /api/auth/register by validating the body and returning user and session.
+		 * ES: Gestiona POST /api/auth/register validando el cuerpo y devolviendo usuario y sesión.
+		 * @param req EN: Express request carrying register data. / ES: Petición Express con los datos de registro.
+		 * @param res EN: Express response used to send the result. / ES: Respuesta Express usada para enviar el resultado.
+		 * @returns EN: Nothing; the result is sent through the response. / ES: Nada; el resultado se envía por la respuesta.
+		 */
+		async (req, res) => {
+			const input = parseOrThrow(registerRequestSchema, req.body);
+			sendOk<RegisterResponse>(res, await register(input), 201);
+		},
+	),
 );
 
 /**
@@ -81,10 +99,19 @@ authRouter.post(
  */
 authRouter.post(
 	'/google',
-	asyncHandler(async (req, res) => {
-		const input = parseOrThrow(googleLoginRequestSchema, req.body);
-		sendOk<GoogleLoginResponse>(res, await loginWithGoogle(input));
-	}),
+	asyncHandler(
+		/**
+		 * EN: Handles POST /api/auth/google by exchanging a Google idToken for a session.
+		 * ES: Gestiona POST /api/auth/google canjeando un idToken de Google por una sesión.
+		 * @param req EN: Express request carrying the Google idToken. / ES: Petición Express con el idToken de Google.
+		 * @param res EN: Express response used to send the result. / ES: Respuesta Express usada para enviar el resultado.
+		 * @returns EN: Nothing; the result is sent through the response. / ES: Nada; el resultado se envía por la respuesta.
+		 */
+		async (req, res) => {
+			const input = parseOrThrow(googleLoginRequestSchema, req.body);
+			sendOk<GoogleLoginResponse>(res, await loginWithGoogle(input));
+		},
+	),
 );
 
 /**
@@ -95,13 +122,22 @@ authRouter.post(
  */
 authRouter.get(
 	'/google/url',
-	asyncHandler(async (req, res) => {
-		const redirectTo =
-			typeof req.query.redirectTo === 'string' && req.query.redirectTo
-				? req.query.redirectTo
-				: undefined;
-		sendOk<GoogleOAuthUrlResponse>(res, await getGoogleOAuthUrl(redirectTo));
-	}),
+	asyncHandler(
+		/**
+		 * EN: Handles GET /api/auth/google/url by building the Google consent URL.
+		 * ES: Gestiona GET /api/auth/google/url construyendo la URL de consentimiento de Google.
+		 * @param req EN: Express request carrying the optional redirectTo. / ES: Petición Express con el redirectTo opcional.
+		 * @param res EN: Express response used to send the result. / ES: Respuesta Express usada para enviar el resultado.
+		 * @returns EN: Nothing; the result is sent through the response. / ES: Nada; el resultado se envía por la respuesta.
+		 */
+		async (req, res) => {
+			const redirectTo =
+				typeof req.query.redirectTo === 'string' && req.query.redirectTo
+					? req.query.redirectTo
+					: undefined;
+			sendOk<GoogleOAuthUrlResponse>(res, await getGoogleOAuthUrl(redirectTo));
+		},
+	),
 );
 
 /**
@@ -114,13 +150,22 @@ authRouter.get(
  */
 authRouter.post(
 	'/password/recover',
-	asyncHandler(async (req, res) => {
-		const input = parseOrThrow(passwordRecoverRequestSchema, req.body);
-		sendOk<PasswordRecoverResponse>(
-			res,
-			await requestPasswordRecovery(input),
-		);
-	}),
+	asyncHandler(
+		/**
+		 * EN: Handles POST /api/auth/password/recover by requesting the recovery email.
+		 * ES: Gestiona POST /api/auth/password/recover pidiendo el email de recuperación.
+		 * @param req EN: Express request carrying the recovery email. / ES: Petición Express con el correo de recuperación.
+		 * @param res EN: Express response used to send the result. / ES: Respuesta Express usada para enviar el resultado.
+		 * @returns EN: Nothing; the result is sent through the response. / ES: Nada; el resultado se envía por la respuesta.
+		 */
+		async (req, res) => {
+			const input = parseOrThrow(passwordRecoverRequestSchema, req.body);
+			sendOk<PasswordRecoverResponse>(
+				res,
+				await requestPasswordRecovery(input),
+			);
+		},
+	),
 );
 
 /**
@@ -133,10 +178,19 @@ authRouter.post(
  */
 authRouter.post(
 	'/password/reset',
-	asyncHandler(async (req, res) => {
-		const input = parseOrThrow(passwordResetRequestSchema, req.body);
-		sendOk<PasswordResetResponse>(res, await resetPassword(input));
-	}),
+	asyncHandler(
+		/**
+		 * EN: Handles POST /api/auth/password/reset by setting the new password from the token.
+		 * ES: Gestiona POST /api/auth/password/reset fijando la contraseña nueva desde el token.
+		 * @param req EN: Express request carrying token and new password. / ES: Petición Express con token y contraseña nueva.
+		 * @param res EN: Express response used to send the result. / ES: Respuesta Express usada para enviar el resultado.
+		 * @returns EN: Nothing; the result is sent through the response. / ES: Nada; el resultado se envía por la respuesta.
+		 */
+		async (req, res) => {
+			const input = parseOrThrow(passwordResetRequestSchema, req.body);
+			sendOk<PasswordResetResponse>(res, await resetPassword(input));
+		},
+	),
 );
 
 /**
@@ -151,11 +205,20 @@ authRouter.post(
  */
 authRouter.post(
 	'/logout',
-	asyncHandler(async (req, res) => {
-		const token = parseBearerToken(req);
-		const { scope } = parseOrThrow(logoutRequestSchema, req.body ?? {});
-		sendOk<LogoutResponse>(res, await logout(token, scope));
-	}),
+	asyncHandler(
+		/**
+		 * EN: Handles POST /api/auth/logout by revoking the bearer session.
+		 * ES: Gestiona POST /api/auth/logout revocando la sesión del portador.
+		 * @param req EN: Express request carrying the bearer token and scope. / ES: Petición Express con el token portador y el scope.
+		 * @param res EN: Express response used to send the result. / ES: Respuesta Express usada para enviar el resultado.
+		 * @returns EN: Nothing; the result is sent through the response. / ES: Nada; el resultado se envía por la respuesta.
+		 */
+		async (req, res) => {
+			const token = parseBearerToken(req);
+			const { scope } = parseOrThrow(logoutRequestSchema, req.body ?? {});
+			sendOk<LogoutResponse>(res, await logout(token, scope));
+		},
+	),
 );
 
 /**
@@ -164,18 +227,40 @@ authRouter.post(
  * ajustes guardados (`theme`, `avatar`), así que el login ya deja la
  * configuración lista sin peticiones extra.
  */
-authRouter.get('/me', requireAuth(), (_req, res) => {
-	sendOk<User>(res, currentUser(res));
-});
+authRouter.get(
+	'/me',
+	requireAuth(),
+	/**
+	 * EN: Handles GET /api/auth/me by returning the validated bearer user.
+	 * ES: Gestiona GET /api/auth/me devolviendo el usuario portador ya validado.
+	 * @param _req EN: Express request already validated by requireAuth. / ES: Petición Express ya validada por requireAuth.
+	 * @param res EN: Express response used to send the result. / ES: Respuesta Express usada para enviar el resultado.
+	 * @returns EN: Nothing; the result is sent through the response. / ES: Nada; el resultado se envía por la respuesta.
+	 */
+	(_req, res) => {
+		sendOk<User>(res, currentUser(res));
+	},
+);
 
 /**
  * `GET /api/auth/settings` — ajustes guardados del portador del token.
  * Reutiliza el usuario ya validado por `requireAuth`: cero llamadas
  * extra al proveedor. Nulos en cuentas anteriores a los ajustes.
  */
-authRouter.get('/settings', requireAuth(), (_req, res) => {
-	sendOk<UserSettings>(res, getSettings(currentUser(res)));
-});
+authRouter.get(
+	'/settings',
+	requireAuth(),
+	/**
+	 * EN: Handles GET /api/auth/settings by returning the validated user settings.
+	 * ES: Gestiona GET /api/auth/settings devolviendo los ajustes del usuario ya validado.
+	 * @param _req EN: Express request already validated by requireAuth. / ES: Petición Express ya validada por requireAuth.
+	 * @param res EN: Express response used to send the result. / ES: Respuesta Express usada para enviar el resultado.
+	 * @returns EN: Nothing; the result is sent through the response. / ES: Nada; el resultado se envía por la respuesta.
+	 */
+	(_req, res) => {
+		sendOk<UserSettings>(res, getSettings(currentUser(res)));
+	},
+);
 
 /**
  * `PATCH /api/auth/settings` — guarda theme y/o avatar en el
@@ -188,11 +273,20 @@ authRouter.get('/settings', requireAuth(), (_req, res) => {
  */
 authRouter.patch(
 	'/settings',
-	asyncHandler(async (req, res) => {
-		const token = parseBearerToken(req);
-		const input = parseOrThrow(updateSettingsSchema, req.body ?? {});
-		sendOk<UserSettings>(res, await updateSettings(token, input));
-	}),
+	asyncHandler(
+		/**
+		 * EN: Handles PATCH /api/auth/settings by saving theme and/or avatar for the token owner.
+		 * ES: Gestiona PATCH /api/auth/settings guardando tema y/o avatar del dueño del token.
+		 * @param req EN: Express request carrying the bearer token and settings. / ES: Petición Express con el token y los ajustes.
+		 * @param res EN: Express response used to send the result. / ES: Respuesta Express usada para enviar el resultado.
+		 * @returns EN: Nothing; the result is sent through the response. / ES: Nada; el resultado se envía por la respuesta.
+		 */
+		async (req, res) => {
+			const token = parseBearerToken(req);
+			const input = parseOrThrow(updateSettingsSchema, req.body ?? {});
+			sendOk<UserSettings>(res, await updateSettings(token, input));
+		},
+	),
 );
 
 /**
@@ -203,11 +297,20 @@ authRouter.patch(
  */
 authRouter.patch(
 	'/profile',
-	asyncHandler(async (req, res) => {
-		const token = parseBearerToken(req);
-		const input = parseOrThrow(updateProfileSchema, req.body ?? {});
-		sendOk<UpdateProfileResponse>(res, await updateProfile(token, input));
-	}),
+	asyncHandler(
+		/**
+		 * EN: Handles PATCH /api/auth/profile by updating name and/or email of the token owner.
+		 * ES: Gestiona PATCH /api/auth/profile actualizando nombre y/o correo del dueño del token.
+		 * @param req EN: Express request carrying the bearer token and profile data. / ES: Petición Express con el token y datos del perfil.
+		 * @param res EN: Express response used to send the result. / ES: Respuesta Express usada para enviar el resultado.
+		 * @returns EN: Nothing; the result is sent through the response. / ES: Nada; el resultado se envía por la respuesta.
+		 */
+		async (req, res) => {
+			const token = parseBearerToken(req);
+			const input = parseOrThrow(updateProfileSchema, req.body ?? {});
+			sendOk<UpdateProfileResponse>(res, await updateProfile(token, input));
+		},
+	),
 );
 
 /**
@@ -223,8 +326,17 @@ authRouter.patch(
 authRouter.delete(
 	'/account',
 	requireAuth(),
-	asyncHandler(async (_req, res) => {
-		const { id } = currentUser(res);
-		sendOk<DeleteAccountResponse>(res, await deleteAccount(id));
-	}),
+	asyncHandler(
+		/**
+		 * EN: Handles DELETE /api/auth/account by deleting the validated bearer account.
+		 * ES: Gestiona DELETE /api/auth/account borrando la cuenta del portador ya validado.
+		 * @param _req EN: Express request already validated by requireAuth. / ES: Petición Express ya validada por requireAuth.
+		 * @param res EN: Express response used to send the result. / ES: Respuesta Express usada para enviar el resultado.
+		 * @returns EN: Nothing; the result is sent through the response. / ES: Nada; el resultado se envía por la respuesta.
+		 */
+		async (_req, res) => {
+			const { id } = currentUser(res);
+			sendOk<DeleteAccountResponse>(res, await deleteAccount(id));
+		},
+	),
 );

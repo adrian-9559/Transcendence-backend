@@ -49,13 +49,10 @@ import {
 import { deleteAllUserData } from './account.repository';
 
 /**
- * `POST /api/auth/login` — autentica email o nombre de usuario +
- * contraseña contra Supabase Auth y devuelve la sesión (access +
- * refresh token) junto al usuario.
- *
- * Regla de seguridad: nunca se filtra si el identificador existe. Todo
- * fallo de credenciales responde el mismo 401 genérico; el código real
- * de Supabase solo va al log del servidor.
+ * EN: Signs in with email or username and returns user plus session.
+ * ES: Inicia sesión con email o nombre y devuelve usuario más sesión.
+ * @param credentials EN: Login request with email or username and password. / ES: Petición de login con email o nombre y contraseña.
+ * @returns EN: Public user and session pair. / ES: Par de usuario público y sesión.
  */
 export async function login(credentials: LoginRequest): Promise<LoginResponse> {
 	const supabase = getSupabaseClient();
@@ -72,8 +69,6 @@ export async function login(credentials: LoginRequest): Promise<LoginResponse> {
 		throw ApiError.internal('Supabase returned an incomplete login response');
 	}
 
-	// Los ajustes viajan dentro del User: al loguearse la configuración
-	// queda lista sin peticiones extra.
 	const view = await withUserDb(data.user.id, (db) =>
 		findProfile(db, data.user.id),
 	);
@@ -84,15 +79,10 @@ export async function login(credentials: LoginRequest): Promise<LoginResponse> {
 }
 
 /**
- * `POST /api/auth/register` — crea la cuenta en Supabase Auth con email,
- * contraseña y nombre visible (este último en `user_metadata`).
- *
- * A diferencia del login, aquí sí se dice si el email ya existe (409):
- * ocultarlo impediría al usuario saber que debe iniciar sesión en vez
- * de registrarse. El nombre visible también es único (409 si lo tiene
- * otro piloto, insensible a mayúsculas). Si el proyecto exige confirmar
- * el email, Supabase no devuelve sesión y se indica con
- * `emailConfirmationRequired`.
+ * EN: Creates the Auth account and profile row, reporting email-confirmation state.
+ * ES: Crea la cuenta en Auth y la fila de perfil, indicando si falta confirmar el email.
+ * @param input EN: Register request with email, password and name. / ES: Petición de registro con email, contraseña y nombre.
+ * @returns EN: Public user, session or null, and confirmation flag. / ES: Usuario público, sesión o null, y bandera de confirmación.
  */
 export async function register(
 	input: RegisterRequest,
@@ -113,10 +103,6 @@ export async function register(
 		);
 	}
 
-	// El alta deja la fila de perfil creada (con el nombre del registro):
-	// así el nivel y el perfil público existen desde el primer día. Si no
-	// se puede (p. ej. sin sesión ni service_role), no se bloquea el
-	// registro: la fila se crea de forma perezosa al primer PATCH.
 	await ensureProfileRowBestEffort(data.user.id, input.name, data.session);
 
 	return {
@@ -127,21 +113,10 @@ export async function register(
 }
 
 /**
- * `POST /api/auth/google` — entra con Google mediante el `idToken`
- * que el frontend obtiene de Google Identity Services. Se canjea en
- * Supabase con `signInWithIdToken({ provider: 'google' })`, que crea
- * la cuenta si es la primera vez y devuelve la sesión igual que el
- * login con contraseña.
- *
- * Requiere el proveedor Google activado en el proyecto de Supabase
- * (Dashboard → Authentication → Providers → Google). Sin él, Supabase
- * rechaza el canje y aquí sale 503/400 según el caso.
- *
- * El nombre sigue la misma regla de unicidad que el registro, pero sin
- * 409: si el nombre de Google lo tiene otro piloto, se deriva uno
- * libre (`<nombre> <4 del id>`) para no dejar la cuenta recién creada
- * sin perfil. El usuario puede cambiarlo después en
- * `PATCH /api/auth/profile`.
+ * EN: Exchanges a Google idToken for a Supabase session, merging existing accounts.
+ * ES: Canjea un idToken de Google por sesión de Supabase, unificando cuentas existentes.
+ * @param input EN: Google login request carrying the idToken. / ES: Petición de login Google con el idToken.
+ * @returns EN: Public user and session pair. / ES: Par de usuario público y sesión.
  */
 export async function loginWithGoogle(
 	input: GoogleLoginRequest,
@@ -152,11 +127,6 @@ export async function loginWithGoogle(
 		token: input.idToken,
 	});
 
-	// Ese correo ya tiene cuenta: en vez de responder un 401 engañoso,
-	// preparamos la unificación y se reintenta. Si Supabase enlaza la
-	// identidad (lo hace solo cuando el correo existente está
-	// confirmado), la sesión que sale de aquí es la del usuario
-	// **antiguo**: puede entrar con Google y con su contraseña.
 	if (result.error && isEmailAlreadyRegistered(result.error)) {
 		if (await prepareGoogleAccountMerge(input.idToken)) {
 			result = await supabase.auth.signInWithIdToken({
@@ -164,9 +134,6 @@ export async function loginWithGoogle(
 				token: input.idToken,
 			});
 			if (result.error && isEmailAlreadyRegistered(result.error)) {
-				// Supabase sigue sin unificar: no se puede enlazar desde
-				// el servidor (no hay endpoint admin para eso). Se dice
-				// claro en vez de fingir un fallo de credenciales.
 				throw ApiError.conflict(
 					'This email already has an account that could not be linked. Sign in with your password.',
 				);
@@ -203,9 +170,10 @@ const ALREADY_REGISTERED_CODES = new Set([
 ]);
 
 /**
- * true si el fallo de Supabase es "el correo ya está registrado". Se
- * mira el código y, por si la versión desplegada no lo envía, también
- * el texto del mensaje.
+ * EN: Reports whether a Supabase error means the email is already registered.
+ * ES: Indica si un error de Supabase significa que el correo ya está registrado.
+ * @param error EN: Supabase error with code and message. / ES: Error de Supabase con código y mensaje.
+ *  * @returns EN: True on code match, otherwise the message-pattern result. / ES: True si coincide el código, si no el resultado del patrón del mensaje.
  */
 function isEmailAlreadyRegistered(error: {
 	code?: string;
@@ -218,23 +186,10 @@ function isEmailAlreadyRegistered(error: {
 }
 
 /**
- * Prepara la unificación de una cuenta existente con la de Google.
- * Devuelve `true` si se puede reintentar el canje; `false` si no (y
- * entonces el error original se responde tal cual).
- *
- * El orden importa y cada paso es una comprobación de seguridad:
- *
- * 1. **Verificar el `idToken` contra Google** (`tokeninfo`). Sin esto
- *    habría que creerse el correo que decida quien mande el token, y
- *    enlazar a ciegas es una vía directa de robo de cuenta.
- * 2. Solo se actúa si Google marca el correo como **verificado**.
- * 3. Se busca el usuario existente con ese correo; si su correo aún no
- *    está confirmado en Supabase, se confirma: quien acaba de
- *    demostrarlo ante Google es el dueño, y sin confirmarlo Supabase
- *    **no** enlaza identidades (ese es el motivo habitual del fallo).
- *
- * No se enlaza nada a mano: el enlace lo hace Supabase al reintentar,
- * con su propia verificación. Este solo retira el obstáculo.
+ * EN: Verifies the Google token and confirms the existing email so Supabase can link.
+ * ES: Verifica el token de Google y confirma el email existente para que Supabase enlace.
+ * @param idToken EN: Google idToken to verify. / ES: idToken de Google a verificar.
+ *  * @returns EN: True when the merge was prepared or already possible; false when the token is unverifiable or no account exists. / ES: True cuando la unificación quedó preparada o ya era posible; false si el token no se verifica o no hay cuenta.
  */
 async function prepareGoogleAccountMerge(idToken: string): Promise<boolean> {
 	const claims = await verifyGoogleIdToken(idToken);
@@ -273,15 +228,10 @@ interface GoogleIdClaims {
 const GOOGLE_TOKENINFO_TIMEOUT_MS = 5000;
 
 /**
- * Valida el `idToken` contra el endpoint `tokeninfo` de Google y
- * devuelve sus claims de correo. `null` si Google lo rechaza (caducado,
- * firma inválida, caída): en ese caso no se toca nada.
- *
- * No se comprueba `aud` aquí: el Client ID vive en Supabase, no en el
- * backend. Tampoco hace falta para la seguridad de esta función: un
- * token válido solo puede llevar el correo de la cuenta de Google que
- * lo emitió, que es exactamente la cuenta que se está intentando
- * enlazar.
+ * EN: Validates the idToken against Google tokeninfo and returns email claims.
+ * ES: Valida el idToken contra tokeninfo de Google y devuelve los claims del correo.
+ * @param idToken EN: Google idToken to validate. / ES: idToken de Google a validar.
+ *  * @returns EN: Email claims on success; null when Google rejects the token or the email is missing. / ES: Claims del correo si vale; null si Google rechaza el token o falta el correo.
  */
 async function verifyGoogleIdToken(
 	idToken: string,
@@ -306,10 +256,10 @@ async function verifyGoogleIdToken(
 }
 
 /**
- * `GET /api/auth/google/url` — URL de consentimiento de Google para el
- * flujo redirect clásico (el frontend redirige allí y Supabase devuelve
- * al `redirectTo` con la sesión en el fragmento). Alternativa al
- * `idToken` cuando el cliente no usa Google Identity Services.
+ * EN: Builds the Google consent URL for the redirect flow.
+ * ES: Construye la URL de consentimiento de Google para el flujo redirect.
+ * @param redirectTo EN: Optional frontend URL receiving the session. / ES: URL opcional del frontend que recibe la sesión.
+ * @returns EN: Object with the consent URL. / ES: Objeto con la URL de consentimiento.
  */
 export async function getGoogleOAuthUrl(
 	redirectTo?: string,
@@ -328,7 +278,12 @@ export async function getGoogleOAuthUrl(
 	return { url: data.url };
 }
 
-/** Nombre que trae Google en la metadata (`full_name` o `name`). */
+/**
+ * EN: Reads the display name from Google metadata.
+ * ES: Lee el nombre visible de la metadata de Google.
+ * @param user EN: Supabase user carrying provider metadata. / ES: Usuario de Supabase con la metadata del proveedor.
+ *  * @returns EN: First valid metadata name; null when absent. / ES: Primer nombre válido de la metadata; null si no hay.
+ */
 function googleDisplayName(user: SupabaseUser): string | null {
 	const metadata = (user.user_metadata ?? {}) as Record<string, unknown>;
 	for (const key of ['full_name', 'name']) {
@@ -338,18 +293,24 @@ function googleDisplayName(user: SupabaseUser): string | null {
 	return null;
 }
 
-/** Prefijo del email como último recurso para el nombre visible. */
+/**
+ * EN: Uses the email local part as a last-resort display name.
+ * ES: Usa la parte local del email como nombre visible de último recurso.
+ * @param user EN: Supabase user carrying the email. / ES: Usuario de Supabase con el correo.
+ *  * @returns EN: Email local part; null when the email is missing. / ES: Parte local del email; null si falta el correo.
+ */
 function emailPrefix(user: SupabaseUser): string | null {
 	const prefix = (user.email ?? '').split('@')[0]?.trim().slice(0, 50);
 	return prefix ? prefix : null;
 }
 
 /**
- * Crea la fila de `profiles` tras la primera entrada con Google. Si el
- * nombre preferido lo tiene otro piloto, deriva uno libre antes de
- * insertar para no romper la unicidad; si aun así no se puede (p. ej.
- * sin sesión ni service_role), no bloquea el login: la fila se crea de
- * forma perezosa al primer PATCH, igual que en el registro.
+ * EN: Creates the profile row after Google sign-in without failing login.
+ * ES: Crea la fila de perfil tras entrar con Google sin romper el login.
+ * @param userId EN: Id of the signing-in user. / ES: Id del usuario que entra.
+ * @param preferredName EN: Preferred display name or null. / ES: Nombre visible preferido o null.
+ * @param session EN: Supabase session or null. / ES: Sesión de Supabase o null.
+ * @returns EN: Nothing. / ES: Nada.
  */
 async function ensureGoogleProfileRowBestEffort(
 	userId: string,
@@ -371,10 +332,11 @@ async function ensureGoogleProfileRowBestEffort(
 }
 
 /**
- * Nombre libre para la cuenta de Google: el preferido si nadie lo
- * tiene, o `<preferido> <4 del id>` si está cogido. Sin preferido
- * (sin nombre de Google ni email), null: la cuenta entra igual y el
- * nombre se fija después en el perfil.
+ * EN: Returns a free display name, deriving a fallback when taken.
+ * ES: Devuelve un nombre libre, derivando uno alternativo si está cogido.
+ * @param userId EN: Id of the signing-in user. / ES: Id del usuario que entra.
+ * @param preferred EN: Preferred display name or null. / ES: Nombre visible preferido o null.
+ *  * @returns EN: Preferred name when free, derived fallback when taken, or null when unusable. / ES: Nombre preferido si libre, alternativa derivada si cogido, o null si no sirve.
  */
 async function resolveGoogleName(
 	userId: string,
@@ -389,7 +351,13 @@ async function resolveGoogleName(
 	return preferred;
 }
 
-/** true si otro piloto tiene el nombre (Auth o tabla `profiles`). */
+/**
+ * EN: Checks Auth and profiles for another pilot using the name.
+ * ES: Comprueba en Auth y profiles si otro piloto usa el nombre.
+ * @param userId EN: Id of the current user to exclude. / ES: Id del usuario actual a excluir.
+ * @param name EN: Display name to check. / ES: Nombre visible a comprobar.
+ *  * @returns EN: True when another pilot owns the name or lookups fail; otherwise the profiles-table result. / ES: True si otro piloto tiene el nombre o fallan las búsquedas; si no el resultado de la tabla profiles.
+ */
 async function isNameTaken(userId: string, name: string): Promise<boolean> {
 	try {
 		const admin = getSupabaseAdminClient();
@@ -424,12 +392,10 @@ async function isNameTaken(userId: string, name: string): Promise<boolean> {
 const MAX_USER_LIST_PAGES = 100;
 
 /**
- * Usuario de Auth con ese correo (insensible a mayúsculas) o `null`.
- *
- * Supabase no ofrece búsqueda por correo en la Admin API, así que se
- * pagina `listUsers` igual que `isNameTaken`. Solo se usa en el camino
- * de unificación de cuentas, donde el correo viene verificado por
- * Google.
+ * EN: Finds the Auth user with the given email by paging listUsers.
+ * ES: Busca el usuario de Auth con ese correo paginando listUsers.
+ * @param email EN: Email to look up case-insensitively. / ES: Correo a buscar sin distinguir mayúsculas.
+ *  * @returns EN: Matching Auth user; null on lookup failure or when no page contains the email. / ES: Usuario de Auth coincidente; null si falla la búsqueda o ninguna página trae el correo.
  */
 async function findAuthUserByEmail(
 	email: string,
@@ -462,7 +428,12 @@ async function findAuthUserByEmail(
  */
 const RECOVERY_RESET_PATH = '/reset-password';
 
-/** URL http(s) parseada, o `null` si no lo es (p. ej. `javascript:`). */
+/**
+ * EN: Parses an http(s) URL or returns null.
+ * ES: Parsea una URL http(s) o devuelve null.
+ * @param value EN: Raw URL string to parse. / ES: Cadena URL a parsear.
+ *  * @returns EN: URL object for http(s) input; null otherwise. / ES: Objeto URL si la entrada es http(s); null si no.
+ */
 function parseHttpUrl(value: string): URL | null {
 	try {
 		const url = new URL(value);
@@ -473,14 +444,10 @@ function parseHttpUrl(value: string): URL | null {
 }
 
 /**
- * true si el origen es loopback (`localhost`, `127.0.0.1`, `[::1]`).
- * También true si ni siquiera es una URL: lo que no se pueda leer
- * como origen no se manda.
- *
- * Existe porque en producción `FRONTEND_URL` puede faltar y el
- * fallback (`CORS_ORIGIN[0]`) puede ser a su vez una dirección local
- * copiada del `.env` de desarrollo: mandarla sería repetir el bug de
- * "el enlace del correo apunta a localhost".
+ * EN: Reports whether an origin is loopback or unparsable.
+ * ES: Indica si un origen es loopback o no parseable.
+ * @param origin EN: Origin string to evaluate. / ES: Cadena de origen a evaluar.
+ *  * @returns EN: True for localhost, 127.0.0.1, ::1 or unparsable input. / ES: True para localhost, 127.0.0.1, ::1 o entrada no parseable.
  */
 function isLoopbackOrigin(origin: string): boolean {
 	try {
@@ -496,34 +463,20 @@ function isLoopbackOrigin(origin: string): boolean {
 	}
 }
 
-/** Origen de CORS_ORIGIN[0] (sin barra final); '' si no está. */
+/**
+ * EN: Returns the first CORS origin without trailing slashes.
+ * ES: Devuelve el primer origen CORS sin barras finales.
+ * @returns EN: Cleaned origin or empty string. / ES: Origen limpio o cadena vacía.
+ */
 function corsWebOrigin(): string {
 	return (validateEnv().CORS_ORIGIN[0] ?? '').replace(/\/+$/, '');
 }
 
 /**
- * `redirectTo` del email de recuperación.
- *
- * Tres pasos, en orden:
- *
- * 1. **`FRONTEND_URL` manda siempre**, sea cual sea el modo: es la
- *    señal explícita de "esta es la web". Así el enlace sale bien
- *    aunque el entorno no tenga `NODE_ENV=production`.
- * 2. Sin ella, **en producción** se usa `CORS_ORIGIN[0]`, pero solo
- *    si no es local (`localhost`, `127.0.0.1`, `[::1]`): una lista de
- *    desarrollo copiada a Render jamás sale en un correo. Sin origen
- *    válido no se manda `redirectTo` —manda la Site URL de Supabase—
- *    y queda un error en el log.
- * 3. **En desarrollo** manda lo que pida el cliente (o nada: entonces
- *    vale la Site URL, que en dev sí apunta a localhost).
- *
- * En los pasos 1 y 2 el *path* lo conserva el cliente: quien pida
- * `http://localhost:3001/reset-password` acaba en
- * `https://tu-frontend.example.com/reset-password`. Un `redirectTo`
- * que no sea `http(s)` se ignora y se usa el callback por defecto.
- *
- * `NODE_ENV` lo fija Render en producción; en local (`start:dev`,
- * `test`) no es `production`.
+ * EN: Chooses the recovery email redirectTo for prod or dev.
+ * ES: Elige el redirectTo del email de recuperación para prod o dev.
+ * @param clientRedirect EN: Client-requested redirect URL or undefined. / ES: URL de redirección pedida por el cliente o undefined.
+ *  * @returns EN: Configured FRONTEND_URL origin, production CORS origin, or the client value in dev; undefined without a valid production origin. / ES: Origen de FRONTEND_URL configurado, origen CORS de producción, o el valor del cliente en dev; undefined sin origen válido en producción.
  */
 function recoveryRedirectTo(clientRedirect?: string): string | undefined {
 	const configured = validateEnv().FRONTEND_URL;
@@ -545,7 +498,13 @@ function recoveryRedirectTo(clientRedirect?: string): string | undefined {
 	return clientRedirect;
 }
 
-/** Pega el path del cliente (o la ruta de reseteo por defecto) a un origen. */
+/**
+ * EN: Joins an origin with the client path or the default reset path.
+ * ES: Une un origen con el path del cliente o la ruta de reseteo por defecto.
+ * @param origin EN: Base origin to build from. / ES: Origen base para construir.
+ * @param clientRedirect EN: Client URL providing the path or undefined. / ES: URL del cliente que aporta el path o undefined.
+ *  * @returns EN: Origin joined with the client path, or with the default reset path. / ES: Origen unido al path del cliente, o a la ruta de reseteo por defecto.
+ */
 function withOrigin(origin: string, clientRedirect?: string): string {
 	if (!clientRedirect) return `${origin}${RECOVERY_RESET_PATH}`;
 	const target = parseHttpUrl(clientRedirect);
@@ -554,16 +513,10 @@ function withOrigin(origin: string, clientRedirect?: string): string {
 }
 
 /**
- * `POST /api/auth/password/recover` — pide el email de recuperación.
- * Supabase envía el enlace con el token al correo si la cuenta existe.
- *
- * El destino del enlace lo decide `recoveryRedirectTo`: en producción,
- * siempre la web; en desarrollo, localhost.
- *
- * Regla de seguridad: **siempre responde 200 aunque el email no
- * exista**. Revelar qué correos están registrados permitiría enumerar
- * cuentas. Solo el rate limit (429) y la caída del proveedor (503) se
- * revelan, porque hablan del estado del servicio y no del email.
+ * EN: Requests the recovery email, always answering sent to avoid enumeration.
+ * ES: Pide el email de recuperación, respondiendo siempre sent para evitar enumeración.
+ * @param input EN: Recovery request with email and optional redirectTo. / ES: Petición de recuperación con email y redirectTo opcional.
+ * @returns EN: Always { sent: true }. / ES: Siempre { sent: true }.
  */
 export async function requestPasswordRecovery(
 	input: PasswordRecoverRequest,
@@ -591,23 +544,16 @@ export async function requestPasswordRecovery(
 				'The authentication service is unavailable',
 			);
 		}
-		// Cualquier otro error (p. ej. email desconocido) se traga a
-		// propósito: responder 200 es lo que impide enumerar cuentas.
 	}
 
 	return { sent: true };
 }
 
 /**
- * `POST /api/auth/password/reset` — fija la contraseña nueva con el
- * token del enlace de recuperación (el `access_token` del fragmento
- * `#access_token=…&type=recovery`).
- *
- * El token se valida contra el servidor de Auth (no solo el JWT) y la
- * contraseña se cambia con la Admin API sobre el propio usuario del
- * token, igual que `PATCH /api/auth/profile`. Además se revocan todas
- * las demás sesiones del usuario: quien tuviera una (p. ej. un atacante
- * con una sesión robada) pierde el acceso al resetear.
+ * EN: Sets the new password from a recovery token and revokes other sessions.
+ * ES: Fija la contraseña nueva desde el token de recuperación y revoca otras sesiones.
+ * @param input EN: Reset request with token and new password. / ES: Petición de reseteo con token y contraseña nueva.
+ * @returns EN: Object with reset true. / ES: Objeto con reset true.
  */
 export async function resetPassword(
 	input: PasswordResetRequest,
@@ -624,10 +570,10 @@ export async function resetPassword(
 }
 
 /**
- * Revoca todas las sesiones del usuario tras el reseteo. Es
- * best-effort: la contraseña ya cambió, así que un fallo aquí solo se
- * registra (el token de recuperación caduca igualmente y el login con
- * la contraseña vieja ya no funciona).
+ * EN: Revokes sessions after reset without failing the reset.
+ * ES: Revoca sesiones tras el reseteo sin fallar el reseteo.
+ * @param accessToken EN: Recovery access token authorizing the logout. / ES: Token de acceso de recuperación que autoriza el logout.
+ * @returns EN: Nothing. / ES: Nada.
  */
 async function revokeSessionsBestEffort(accessToken: string): Promise<void> {
 	try {
@@ -648,10 +594,10 @@ async function revokeSessionsBestEffort(accessToken: string): Promise<void> {
 }
 
 /**
- * Traduce los errores del cambio de contraseña a nuestro formato. Los
- * 4xx del proveedor son mensajes de validación pensados para el
- * usuario y se pasan tal cual, como en el registro; el resto colapsa
- * a un 500 genérico sin filtrar nada.
+ * EN: Maps password-change provider errors to ApiError.
+ * ES: Mapea errores del proveedor al cambiar contraseña a ApiError.
+ * @param error EN: Supabase error with code, status and message. / ES: Error de Supabase con código, status y mensaje.
+ *  * @returns EN: 429 on rate limit, 503 on provider outage, the provider message on 4xx, or generic 500. / ES: 429 con rate limit, 503 si el proveedor cae, mensaje del proveedor en 4xx, o 500 genérico.
  */
 export function mapPasswordResetError(error: {
 	code?: string;
@@ -678,9 +624,10 @@ export function mapPasswordResetError(error: {
 }
 
 /**
- * Traduce los errores del canje OAuth a nuestro formato. Un proveedor
- * mal configurado en Supabase es un 503 (no es culpa del cliente);
- * un token caducado o falso, un 401 genérico sin filtrar detalles.
+ * EN: Maps OAuth provider errors to ApiError.
+ * ES: Mapea errores del proveedor OAuth a ApiError.
+ * @param error EN: Supabase error with code, status and message. / ES: Error de Supabase con código, status y mensaje.
+ *  * @returns EN: 503 when the provider is disabled or down, 429 on rate limit, 401 expired or invalid Google token otherwise. / ES: 503 si el proveedor está desactivado o caído, 429 con rate limit, 401 por token Google caducado o inválido si no.
  */
 export function mapOAuthError(error: {
 	code?: string;
@@ -717,10 +664,12 @@ export function mapOAuthError(error: {
 }
 
 /**
- * Crea la fila de `profiles` tras el registro sin romper el alta si no
- * hay cómo (cuenta pendiente de confirmar sin service_role). Con sesión
- * se inserta como el propio usuario (RLS `profiles_insert_own`); sin
- * ella, con `service_role` si la key está configurada.
+ * EN: Creates the profile row after register without failing signup.
+ * ES: Crea la fila de perfil tras el registro sin romper el alta.
+ * @param userId EN: Id of the new user. / ES: Id del usuario nuevo.
+ * @param name EN: Visible name stored at register. / ES: Nombre visible guardado en el registro.
+ * @param session EN: Supabase session or null. / ES: Sesión de Supabase o null.
+ * @returns EN: Nothing. / ES: Nada.
  */
 async function ensureProfileRowBestEffort(
 	userId: string,
@@ -740,7 +689,12 @@ async function ensureProfileRowBestEffort(
 	}
 }
 
-/** Perfil de lectura: el del usuario si hay sesión, o valores por defecto. */
+/**
+ * EN: Reads the profile view or returns defaults.
+ * ES: Lee la vista de perfil o devuelve valores por defecto.
+ * @param userId EN: Id of the user whose profile is read. / ES: Id del usuario cuyo perfil se lee.
+ *  * @returns EN: Stored profile view; defaults when unreadable. / ES: Vista de perfil guardada; valores por defecto si no se lee.
+ */
 async function readProfileView(userId: string): Promise<ProfileView> {
 	try {
 		return await withUserDb(userId, (db) => findProfile(db, userId));
@@ -750,15 +704,11 @@ async function readProfileView(userId: string): Promise<ProfileView> {
 }
 
 /**
- * `POST /api/auth/logout` — revoca la sesión en el servidor de Auth
- * llamando a su endpoint `/logout` con el propio token del usuario
- * (no hace falta service_role: el Bearer ya autoriza).
- *
- * Con `scope: "local"` (defecto) solo cae la sesión actual; con
- * `"global"` se revocan además todas las demás sesiones del usuario.
- * El cliente además debe descartar los tokens que guardaba: un JWT
- * sigue siendo válido por firma hasta que caduca, pero Supabase ya no
- * lo acepta y `/me` responde 401.
+ * EN: Revokes the session via the Auth logout endpoint.
+ * ES: Revoca la sesión vía el endpoint logout de Auth.
+ * @param accessToken EN: User access token to revoke. / ES: Token de acceso del usuario a revocar.
+ * @param scope EN: Local scope or global for all sessions. / ES: Scope local o global para todas las sesiones.
+ * @returns EN: Object with loggedOut true and scope. / ES: Objeto con loggedOut true y scope.
  */
 export async function logout(
 	accessToken: string,
@@ -804,20 +754,10 @@ export async function logout(
 }
 
 /**
- * `DELETE /api/auth/account` — borra la cuenta en Supabase Auth con la
- * Admin API (requiere service_role, solo servidor). Vale para cualquier
- * proveedor: una cuenta creada con Google tiene la misma ruta y el
- * mismo tratamiento que una con contraseña.
- *
- * Es idempotente: si el usuario ya no existe se responde éxito igual,
- * porque el estado final deseado (cuenta fuera) ya se cumple. El
- * cliente además debe descartar sus tokens, igual que en el logout.
- *
- * Si el primer intento falla (GoTrue puede responder
- * `Database error deleting user` cuando quedan referencias), se
- * liberan aquí las filas del piloto —las mismas que borrará la
- * cascada— y se reintenta **una** vez. Solo entonces se traduce el
- * error.
+ * EN: Deletes the Auth account idempotently, retrying once after clearing rows.
+ * ES: Borra la cuenta de Auth de forma idempotente, reintentando una vez tras limpiar filas.
+ * @param userId EN: Id of the user to delete. / ES: Id del usuario a borrar.
+ *  * @returns EN: { deleted: true } when already gone, on first success, or after the retry. / ES: { deleted: true } si ya no existía, al primer intento, o tras el reintento.
  */
 export async function deleteAccount(
 	userId: string,
@@ -842,10 +782,10 @@ export async function deleteAccount(
 }
 
 /**
- * Borra las filas del piloto en nuestras tablas antes de reintentar el
- * borrado. Mejor esfuerzo: si esto falla (p. ej. sin service_role) el
- * reintento dirá la verdad y el error final sigue siendo el de
- * Supabase, no el de la limpieza.
+ * EN: Clears pilot rows before the delete retry without failing.
+ * ES: Limpia las filas del piloto antes del reintento sin fallar.
+ * @param userId EN: Id of the user whose rows are cleared. / ES: Id del usuario cuyas filas se limpian.
+ * @returns EN: Nothing. / ES: Nada.
  */
 async function clearUserDataBestEffort(userId: string): Promise<void> {
 	try {
@@ -855,7 +795,12 @@ async function clearUserDataBestEffort(userId: string): Promise<void> {
 	}
 }
 
-/** `code`/`status`/mensaje de un error de Supabase, para el log. */
+/**
+ * EN: Formats a Supabase error code, status and message for logs.
+ * ES: Formatea código, status y mensaje de un error de Supabase para logs.
+ * @param error EN: Supabase error with code, status and message. / ES: Error de Supabase con código, status y mensaje.
+ * @returns EN: Single-line log description. / ES: Descripción de una línea para el log.
+ */
 function describeError(error: {
 	code?: string;
 	status?: number;
@@ -866,15 +811,21 @@ function describeError(error: {
 	}`;
 }
 
-/** Detecta el "usuario inexistente": por código o por status 404. */
+/**
+ * EN: Reports whether an error means the user does not exist.
+ * ES: Indica si un error significa que el usuario no existe.
+ * @param error EN: Supabase error with code and status. / ES: Error de Supabase con código y status.
+ * @returns EN: True for unknown-user errors. / ES: True para errores de usuario inexistente.
+ */
 function isUserNotFound(error: { code?: string; status?: number }): boolean {
 	return error.code === 'user_not_found' || error.status === 404;
 }
 
 /**
- * Traduce los errores de borrado a nuestro formato. Un 401/403 aquí es
- * un fallo de configuración (service_role inválida), no del cliente:
- * se responde 500 genérico sin filtrar nada.
+ * EN: Maps account-deletion provider errors to ApiError.
+ * ES: Mapea errores del proveedor al borrar cuenta a ApiError.
+ * @param error EN: Supabase error with code, status and message. / ES: Error de Supabase con código, status y mensaje.
+ *  * @returns EN: 429 on rate limit, 503 on provider outage, or generic 500 hiding config details. / ES: 429 con rate limit, 503 si el proveedor cae, o 500 genérico sin detalles de configuración.
  */
 export function mapDeleteError(error: {
 	code?: string;
@@ -896,19 +847,21 @@ export function mapDeleteError(error: {
 }
 
 /**
- * `GET /api/auth/settings` — devuelve los ajustes guardados del
- * portador del token. Reutiliza el usuario ya validado: cero llamadas
- * extra al proveedor.
+ * EN: Extracts stored theme and avatar from a validated user.
+ * ES: Extrae tema y avatar guardados de un usuario ya validado.
+ * @param user EN: Already validated public user. / ES: Usuario público ya validado.
+ * @returns EN: Stored theme and avatar settings. / ES: Ajustes guardados de tema y avatar.
  */
 export function getSettings(user: User): UserSettings {
 	return { theme: user.theme, avatar: user.avatar };
 }
 
 /**
- * `PATCH /api/auth/settings` — guarda theme y/o avatar en la tabla
- * `profiles` del portador del token. Resuelve primero el user_id y
- * delega en el repositorio, que fusiona con lo guardado para no borrar
- * lo no enviado.
+ * EN: Saves theme and/or avatar for the token owner.
+ * ES: Guarda tema y/o avatar del dueño del token.
+ * @param accessToken EN: Owner access token. / ES: Token de acceso del dueño.
+ * @param input EN: Settings patch with theme and/or avatar. / ES: Parche de ajustes con tema y/o avatar.
+ * @returns EN: Updated settings. / ES: Ajustes actualizados.
  */
 export async function updateSettings(
 	accessToken: string,
@@ -919,17 +872,11 @@ export async function updateSettings(
 }
 
 /**
- * `PATCH /api/auth/profile` — cambia el nombre visible y/o el correo
- * del portador del token.
- *
- * El nombre se escribe en `user_metadata` (fuente de identidad, vía
- * Admin API) y en la copia de lectura de `profiles`, en ese orden, tras
- * comprobar que ningún otro piloto lo tiene (409 si está cogido). El
- * correo se cambia con la Admin API y se normaliza a minúsculas; si el
- * proyecto exige confirmar el cambio, el proveedor no lo aplica hasta
- * la confirmación y se responde `emailConfirmationRequired: true` (el
- * `user` trae entonces el correo anterior). Cambiar el correo no
- * invalida la sesión: el `sub` del token no cambia.
+ * EN: Updates the visible name and/or email of the token owner.
+ * ES: Actualiza el nombre visible y/o correo del dueño del token.
+ * @param accessToken EN: Owner access token. / ES: Token de acceso del dueño.
+ * @param input EN: Profile patch with name and/or email. / ES: Parche de perfil con nombre y/o correo.
+ * @returns EN: Updated user and confirmation flag. / ES: Usuario actualizado y bandera de confirmación.
  */
 export async function updateProfile(
 	accessToken: string,
@@ -949,8 +896,6 @@ export async function updateProfile(
 		});
 		if (error) throw mapProfileEmailError(error);
 		if (!data.user) throw ApiError.internal('Profile update failed');
-		// Con confirmación de cambio exigida, el proveedor conserva el
-		// correo anterior hasta que se confirma el nuevo.
 		emailConfirmationRequired =
 			(data.user.email ?? '').toLowerCase() !== input.email;
 	}
@@ -974,9 +919,12 @@ export async function updateProfile(
 }
 
 /**
- * Comprueba que el correo no pertenece a otra cuenta, paginando la
- * lista del proveedor. Falla cerrado: si el proveedor no contesta, 503
- * en vez de arriesgar un duplicado.
+ * EN: Ensures no other account owns the email, failing closed.
+ * ES: Comprueba que ningún otro tenga el correo, fallando cerrado.
+ * @param admin EN: Supabase admin client for lookups. / ES: Cliente admin de Supabase para búsquedas.
+ * @param userId EN: Id of the current user to exclude. / ES: Id del usuario actual a excluir.
+ * @param email EN: Email to check. / ES: Correo a comprobar.
+ * @returns EN: Nothing. / ES: Nada.
  */
 async function ensureEmailAvailable(
 	admin: ReturnType<typeof getSupabaseAdminClient>,
@@ -1005,13 +953,12 @@ async function ensureEmailAvailable(
 }
 
 /**
- * Comprueba que el nombre visible no lo tiene otro piloto, en los dos
- * sitios donde vive: el `user_metadata` de Auth (fuente de identidad)
- * y la columna `name` de `profiles` (copia de lectura, cubre filas
- * escritas a mano o desincronizadas). Comparación insensible a
- * mayúsculas para evitar suplantaciones por confusión ("Ada" bloquea
- * "ada"). Falla cerrado: si el proveedor o la base no contestan, 503
- * en vez de arriesgar un duplicado.
+ * EN: Ensures no other pilot owns the visible name, failing closed.
+ * ES: Comprueba que ningún otro piloto tenga el nombre, fallando cerrado.
+ * @param admin EN: Supabase admin client for lookups. / ES: Cliente admin de Supabase para búsquedas.
+ * @param userId EN: Id of the current user to exclude or null. / ES: Id del usuario actual a excluir o null.
+ * @param name EN: Visible name to check. / ES: Nombre visible a comprobar.
+ * @returns EN: Nothing. / ES: Nada.
  */
 async function ensureNameAvailable(
 	admin: ReturnType<typeof getSupabaseAdminClient>,
@@ -1045,9 +992,10 @@ async function ensureNameAvailable(
 }
 
 /**
- * Errores del cambio de email/nombre en la Admin API. El duplicado que
- * se cuela hasta aquí (carrera con la comprobación previa) sale como
- * 409, igual que en el registro.
+ * EN: Maps profile email/name provider errors to ApiError.
+ * ES: Mapea errores del proveedor al cambiar email/nombre a ApiError.
+ * @param error EN: Supabase error with code, status and message. / ES: Error de Supabase con código, status y mensaje.
+ *  * @returns EN: 409 on duplicate, 429 on rate limit, 503 on provider outage, the provider message on other 4xx, or generic 400. / ES: 409 si duplicado, 429 con rate limit, 503 si el proveedor cae, mensaje del proveedor en otros 4xx, o 400 genérico.
  */
 function mapProfileEmailError(error: {
 	code?: string;
@@ -1083,11 +1031,10 @@ function mapProfileEmailError(error: {
 }
 
 /**
- * `GET /api/auth/me` — resuelve el usuario del access token Bearer.
- * `getUser(token)` valida contra el servidor de Auth (no solo el JWT),
- * así que un token caducado o revocado se rechaza aquí. El perfil se
- * lee de la tabla `profiles`, así que el login lo trae sin llamadas
- * extra del cliente.
+ * EN: Resolves the user behind a valid access token.
+ * ES: Resuelve el usuario tras un access token válido.
+ * @param accessToken EN: Bearer access token to validate. / ES: Token de acceso portador a validar.
+ * @returns EN: Validated public user. / ES: Usuario público validado.
  */
 export async function getCurrentUser(accessToken: string): Promise<User> {
 	const user = await fetchAuthUser(accessToken);
@@ -1096,11 +1043,10 @@ export async function getCurrentUser(accessToken: string): Promise<User> {
 }
 
 /**
- * Resuelve un nombre de usuario a su email para el login. Comparación
- * exacta insensible a mayúsculas sobre el `user_metadata` de Auth
- * (fuente de identidad). Un nombre desconocido o ambiguo (duplicado
- * heredado) responde igual que una contraseña mala: 401 genérico sin
- * filtrar si existe. Si el proveedor no contesta, 503.
+ * EN: Resolves a username to its email for login.
+ * ES: Resuelve un nombre de usuario a su email para el login.
+ * @param username EN: Visible name to resolve. / ES: Nombre visible a resolver.
+ * @returns EN: Email of the matching account. / ES: Email de la cuenta coincidente.
  */
 async function resolveEmailForUsername(username: string): Promise<string> {
 	const wanted = username.toLowerCase();
@@ -1130,16 +1076,22 @@ async function resolveEmailForUsername(username: string): Promise<string> {
 	return hits[0];
 }
 
-/** Nombre visible del `user_metadata` del proveedor ('' si no hay). */
+/**
+ * EN: Reads the visible name from provider user_metadata.
+ * ES: Lee el nombre visible del user_metadata del proveedor.
+ * @param user EN: Object carrying user_metadata. / ES: Objeto con user_metadata.
+ *  * @returns EN: Metadata name string; empty string when absent. / ES: Nombre de la metadata; cadena vacía si no hay.
+ */
 function metadataName(user: { user_metadata: unknown }): string {
 	const metadata = user.user_metadata as Record<string, unknown> | null;
 	return typeof metadata?.name === 'string' ? metadata.name : '';
 }
 
 /**
- * Valida el token contra el servidor de Auth y devuelve el usuario del
- * proveedor. Punto único de resolución de identidad para getCurrentUser,
- * updateSettings y los servicios que necesitan el user_id (p. ej. friends).
+ * EN: Validates the token against Auth and returns the provider user.
+ * ES: Valida el token contra Auth y devuelve el usuario del proveedor.
+ * @param accessToken EN: Bearer access token to validate. / ES: Token de acceso portador a validar.
+ * @returns EN: Supabase provider user. / ES: Usuario del proveedor Supabase.
  */
 export async function fetchAuthUser(
 	accessToken: string,
@@ -1152,11 +1104,11 @@ export async function fetchAuthUser(
 }
 
 /**
- * Mapea el usuario de Supabase al modelo público y lo valida con su
- * esquema: si algún día Supabase cambia una forma, falla aquí y no se
- * cuela un objeto raro por la API. El perfil llega de la tabla
- * `profiles` (valores por defecto cuando la cuenta aún no tiene fila).
- * El nombre prefiere la copia de `profiles` y cae a `user_metadata`.
+ * EN: Maps a Supabase user plus profile view to the public User.
+ * ES: Mapea un usuario de Supabase más vista de perfil al User público.
+ * @param user EN: Supabase provider user. / ES: Usuario del proveedor Supabase.
+ * @param view EN: Profile view with stored settings. / ES: Vista de perfil con ajustes guardados.
+ * @returns EN: Validated public user. / ES: Usuario público validado.
  */
 export function toPublicUser(user: SupabaseUser, view: ProfileView): User {
 	const metadata = (user.user_metadata ?? {}) as Record<string, unknown>;
@@ -1174,8 +1126,11 @@ export function toPublicUser(user: SupabaseUser, view: ProfileView): User {
 }
 
 /**
- * Perfil público de otro piloto: identidad de Auth sin correo ni fechas
- * de sesión, más el perfil de `profiles`.
+ * EN: Maps a Supabase user plus profile view to another pilot's public data.
+ * ES: Mapea un usuario de Supabase más perfil a datos públicos de otro piloto.
+ * @param user EN: Supabase provider user. / ES: Usuario del proveedor Supabase.
+ * @param view EN: Profile view with stored settings. / ES: Vista de perfil con ajustes guardados.
+ * @returns EN: Public pilot without email or session dates. / ES: Piloto público sin correo ni fechas de sesión.
  */
 export function toPublicPilot(
 	user: SupabaseUser,
@@ -1193,13 +1148,23 @@ export function toPublicPilot(
 	};
 }
 
-/** Texto recortado no vacío, o null (requisito del nombre visible). */
+/**
+ * EN: Returns trimmed non-empty text or null.
+ * ES: Devuelve texto recortado no vacío o null.
+ * @param value EN: Raw value to normalize. / ES: Valor bruto a normalizar.
+ *  * @returns EN: Trimmed non-empty text; null otherwise. / ES: Texto recortado no vacío; null si no.
+ */
 function metadataText(value: unknown): string | null {
 	const parsed = z.string().trim().min(1).safeParse(value);
 	return parsed.success ? parsed.data : null;
 }
 
-/** Mapea la sesión de Supabase a camelCase del contrato público. */
+/**
+ * EN: Maps a Supabase session to the public camelCase contract.
+ * ES: Mapea una sesión de Supabase al contrato público en camelCase.
+ * @param session EN: Supabase session with tokens. / ES: Sesión de Supabase con tokens.
+ * @returns EN: Validated public session. / ES: Sesión pública validada.
+ */
 export function toSession(session: SupabaseSession): Session {
 	return sessionSchema.parse({
 		accessToken: session.access_token,
@@ -1211,10 +1176,10 @@ export function toSession(session: SupabaseSession): Session {
 }
 
 /**
- * Traduce los errores de registro de Supabase Auth a nuestro formato.
- * Los códigos del proveedor varían entre versiones, así que el email ya
- * registrado se detecta por código y, en su defecto, por status 422 con
- * mensaje de "already registered".
+ * EN: Maps Supabase register errors to ApiError with stable semantics.
+ * ES: Mapea errores de registro de Supabase a ApiError con semántica estable.
+ * @param error EN: Supabase error with code, status and message. / ES: Error de Supabase con código, status y mensaje.
+ *  * @returns EN: 409 when taken, 429 with the provider message when limited, 503 when down, 400 with the provider message on validation failures, or generic 400. / ES: 409 si tomado, 429 con mensaje del proveedor si limitado, 503 si caído, 400 con mensaje del proveedor en fallos de validación, o 400 genérico.
  */
 export function mapRegisterError(error: {
 	code?: string;
@@ -1235,9 +1200,6 @@ export function mapRegisterError(error: {
 		return ApiError.conflict('This email is already registered');
 	}
 	if (code === 'too_many_requests' || status === 429) {
-		// Se pasa el mensaje del proveedor ("Email rate limit exceeded",
-		// ...): distingue un límite de emails de uno de peticiones, y eso
-		// determina el remedio. Como en el resto de 4xx, es seguro.
 		return ApiError.tooManyRequests(
 			message || 'Too many attempts. Try again later',
 		);
@@ -1248,16 +1210,10 @@ export function mapRegisterError(error: {
 		);
 	}
 	if (code === 'weak_password' || status === 422) {
-		// El mensaje del proveedor ("Password should be at least 6
-		// characters") es útil y no sensible: se pasa tal cual.
 		return ApiError.badRequest(
 			message || 'Password does not meet the requirements',
 		);
 	}
-	// Los 4xx restantes del proveedor son mensajes de validación
-	// pensados para el usuario ("Signups not allowed...", ...): se pasan
-	// tal cual para que el error se autodiagnostique en vez de colapsar
-	// en un genérico que no dice nada.
 	if (message && status && status >= 400 && status < 500) {
 		return ApiError.badRequest(message);
 	}
@@ -1265,18 +1221,10 @@ export function mapRegisterError(error: {
 }
 
 /**
- * Traduce los errores de login de Supabase Auth a nuestro formato, con
- * un código estable por causa para que el frontend pueda elegir el
- * mensaje que enseña.
- *
- * Los códigos del proveedor se han comprobado contra este proyecto
- * (`invalid_credentials`, `email_not_confirmed` y `user_banned`; los
- * tres llegan con status 400). Como las versiones de GoTrue cambian
- * los códigos, el mensaje del proveedor se usa como red de seguridad.
- *
- * Regla de seguridad: **nunca se revela si un email existe**. Un email
- * inexistente y una contraseña mala traen el mismo código de
- * Supabase (`invalid_credentials`) y aquí salen idénticos.
+ * EN: Maps Supabase login errors to ApiError without revealing emails.
+ * ES: Mapea errores de login de Supabase a ApiError sin revelar correos.
+ * @param error EN: Supabase error with code, status and message. / ES: Error de Supabase con código, status y mensaje.
+ *  * @returns EN: 401 INVALID_CREDENTIALS on bad credentials, 403 EMAIL_NOT_CONFIRMED or ACCOUNT_DISABLED, 429 when limited, 503 when down, or 400 on invalid input. / ES: 401 INVALID_CREDENTIALS con credenciales malas, 403 EMAIL_NOT_CONFIRMED o ACCOUNT_DISABLED, 429 si limitado, 503 si caído, o 400 con entrada inválida.
  */
 export function mapLoginError(error: {
 	code?: string;
@@ -1292,8 +1240,6 @@ export function mapLoginError(error: {
 		case 'invalid_credentials':
 		case 'user_not_found':
 		case 'email_exists':
-			// Mismo 401 y mismo código para los dos: no revelamos qué
-			// emails existen.
 			return loginError(401, 'INVALID_CREDENTIALS');
 		case 'email_not_confirmed':
 		case 'provider_email_needs_verification':
@@ -1308,8 +1254,6 @@ export function mapLoginError(error: {
 		case 'phone_provider_disabled':
 		case 'provider_disabled':
 		case 'signup_disabled':
-			// Configuración del proyecto, no culpa de quien entra: se
-			// responde como servicio caído para que la UI lo reintente.
 			return ApiError.serviceUnavailable(
 				'The authentication service is unavailable',
 			);
@@ -1317,8 +1261,6 @@ export function mapLoginError(error: {
 			return ApiError.badRequest(message || 'Invalid email or password');
 	}
 
-	// Sin código reconocible: se decide por el status y, si no, por el
-	// texto del proveedor.
 	if (status === 429) {
 		return ApiError.tooManyRequests('Too many attempts. Try again later');
 	}
@@ -1337,9 +1279,11 @@ export function mapLoginError(error: {
 }
 
 /**
- * Error de login con su código estable. El mensaje es el que ve la
- * persona si el frontend lo muestra tal cual; el frontend que quiere
- * traducirlo decide por el código.
+ * EN: Builds a login ApiError with its stable message.
+ * ES: Construye un ApiError de login con su mensaje estable.
+ * @param status EN: HTTP status for the response. / ES: Status HTTP de la respuesta.
+ * @param code EN: Stable login error code. / ES: Código estable de error de login.
+ * @returns EN: ApiError with the code message. / ES: ApiError con el mensaje del código.
  */
 function loginError(status: number, code: LoginErrorCode): ApiError {
 	return new ApiError(status, code, LOGIN_ERROR_MESSAGES[code]);

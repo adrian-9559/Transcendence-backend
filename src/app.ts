@@ -15,11 +15,9 @@ export interface RootPayload {
 }
 
 /**
- * Construye la app Express. Va separada de `main.ts` para que los tests
- * e2e puedan levantarla en memoria con `supertest` sin abrir un puerto.
- *
- * El orden de middlewares importa: parser de cuerpo → rutas → 404 →
- * manejador de errores (siempre el último, con 4 argumentos).
+ * EN: Builds the Express app without opening any port.
+ * ES: Construye la app Express sin abrir ningún puerto.
+ * @returns EN: Configured Express application. / ES: Aplicación Express configurada.
  */
 export function createApp(): Express {
 	const app = express();
@@ -27,8 +25,6 @@ export function createApp(): Express {
 
 	app.disable('x-powered-by');
 	app.use(helmet());
-	// Sin CORS_ORIGIN se permite todo (dev y tests). En producción se
-	// fija al dominio del frontend: CORS_ORIGIN=https://app.ejemplo.com
 	app.use(
 		cors(
 			env.CORS_ORIGIN.length > 0
@@ -38,6 +34,13 @@ export function createApp(): Express {
 	);
 	app.use(express.json({ limit: '100kb' }));
 
+	/**
+	 * EN: Serves the API root payload.
+	 * ES: Sirve el contenido de la raíz de la API.
+	 * @param _req EN: Unused request. / ES: Petición no usada.
+	 * @param res EN: Express response. / ES: Respuesta de Express.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	app.get('/', (_req, res) => {
 		sendOk<RootPayload>(res, {
 			name: 'Transcendence API',

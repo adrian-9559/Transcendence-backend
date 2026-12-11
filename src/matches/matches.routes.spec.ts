@@ -25,6 +25,11 @@ const app = createApp();
 const client = api(app);
 const AUTH = { Authorization: 'Bearer access-token-abc' };
 
+/**
+ * EN: Wires the auth mock so the bearer belongs to ME.
+ * ES: Conecta el mock de autenticación para que el portador sea ME.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 function wireMe() {
 	getUser.mockResolvedValue({
 		data: { user: { ...supabaseUserFixture, id: ME } },
@@ -37,30 +42,61 @@ function wireMe() {
 
 let testDb: TestDatabase;
 
+/**
+ * EN: Creates the test database and the auth user once.
+ * ES: Crea la base de datos de prueba y el usuario de autenticación una vez.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 beforeAll(async () => {
 	testDb = await createTestDatabase();
 	await createAuthUser(testDb.sql, ME);
 	useTestDatabase(testDb);
 });
 
+/**
+ * EN: Closes the test database after the suite.
+ * ES: Cierra la base de datos de prueba tras la suite.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 afterAll(async () => {
 	await closeTestDatabase();
 	await testDb.close();
 });
 
+/**
+ * EN: Resets auth mocks and clears matches and progress before each test.
+ * ES: Reinicia los mocks de autenticación y limpia partidas y progreso antes de cada test.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 beforeEach(async () => {
 	getUser.mockReset();
 	await testDb.sql`delete from achievement_progress`;
 	await testDb.sql`delete from matches`;
 });
 
+/**
+ * EN: Reads the current progress value of an achievement via the API.
+ * ES: Lee el valor actual de progreso de un logro vía la API.
+ * @param code EN: Achievement code to look up. / ES: Código del logro a buscar.
+ * @returns EN: Progress value or -1 when missing. / ES: Valor de progreso o -1 si falta.
+ */
 async function progressOf(code: string): Promise<number> {
 	const res = await client.get('/api/achievements').set(AUTH);
 	const body = data<AchievementsListResponse>(res);
 	return body.achievements.find((a) => a.code === code)?.value ?? -1;
 }
 
+/**
+ * EN: Groups the POST /api/matches cases.
+ * ES: Agrupa los casos de POST /api/matches.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 describe('POST /api/matches', () => {
+	/**
+	 * EN: Rejects requests without Authorization header.
+	 * ES: Rechaza las peticiones sin cabecera Authorization.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('401 sin cabecera Authorization', async () => {
 		wireMe();
 
@@ -69,6 +105,11 @@ describe('POST /api/matches', () => {
 		expect(res.status).toBe(401);
 	});
 
+	/**
+	 * EN: Rejects unknown modes and invalid bodies with 400.
+	 * ES: Rechaza modos desconocidos y cuerpos inválidos con 400.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('400 con modo desconocido o cuerpo ilegible', async () => {
 		wireMe();
 
@@ -91,6 +132,11 @@ describe('POST /api/matches', () => {
 		expect(negative.status).toBe(400);
 	});
 
+	/**
+	 * EN: Records a landing match and checks the tiers unlocked in that call.
+	 * ES: Registra una partida de aterrizaje y comprueba los niveles desbloqueados en esa llamada.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('201 con los niveles desbloqueados en esa partida', async () => {
 		wireMe();
 
@@ -118,13 +164,16 @@ describe('POST /api/matches', () => {
 			{ code: 'ACH-006', tier: 1 },
 			{ code: 'ACH-008', tier: 2 },
 		]);
-		// Globales que no llegan a tier quedan guardados igual.
 		expect(await progressOf('ACH-007')).toBe(14);
 		expect(await progressOf('ACH-009')).toBe(41200);
-		// El modo aterrizaje no mueve el contador de carrera.
 		expect(await progressOf('ACH-003')).toBe(0);
 	});
 
+	/**
+	 * EN: Accumulates globals, keeps maximums and filters by mode.
+	 * ES: Acumula globales, guarda máximos y filtra por modo.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('acumula globales, guarda el máximo y filtra por modo', async () => {
 		wireMe();
 		await client.post('/api/matches').set(AUTH).send({
@@ -154,16 +203,19 @@ describe('POST /api/matches', () => {
 			{ code: 'ACH-003', tier: 2 },
 			{ code: 'ACH-007', tier: 1 },
 		]);
-		// maxSpeed no baja; distance y playerHits suman; score guarda el max.
 		expect(await progressOf('ACH-001')).toBe(1840);
 		expect(await progressOf('ACH-004')).toBe(17400);
 		expect(await progressOf('ACH-007')).toBe(104);
 		expect(await progressOf('ACH-008')).toBe(41200);
 		expect(await progressOf('ACH-009')).toBe(49200);
-		// La carrera no toca la media de aterrizaje ni viceversa.
 		expect(await progressOf('ACH-002')).toBe(468);
 	});
 
+	/**
+	 * EN: Raises the level by totalScore thresholds and never lowers it.
+	 * ES: Sube el nivel por umbrales de totalScore y nunca lo baja.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('sube el nivel por umbrales de totalScore y nunca lo baja', async () => {
 		wireMe();
 		await client.post('/api/matches').set(AUTH).send({
@@ -186,6 +238,11 @@ describe('POST /api/matches', () => {
 		expect(data<{ level: number }>(kept).level).toBe(2);
 	});
 
+	/**
+	 * EN: Stores the client fuel value and 0 when missing.
+	 * ES: Guarda el fuel enviado por el cliente y 0 cuando falta.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('guarda el fuel que manda el cliente y 0 cuando falta', async () => {
 		wireMe();
 
@@ -202,6 +259,11 @@ describe('POST /api/matches', () => {
 		expect(rows.map((row) => Number(row.fuel))).toEqual([12.5, 0]);
 	});
 
+	/**
+	 * EN: Returns empty unlocks when nothing new is unlocked.
+	 * ES: Devuelve desbloqueos vacíos cuando no hay nada nuevo.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('201 con unlocked vacío cuando no hay nada nuevo', async () => {
 		wireMe();
 		await client.post('/api/matches').set(AUTH).send({
