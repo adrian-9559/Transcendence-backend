@@ -5,7 +5,17 @@ import { createTestDatabase, createAuthUser } from './pglite';
 const alice = '11111111-1111-4111-8111-111111111111';
 const bob = '22222222-2222-4222-8222-222222222222';
 
+/**
+ * EN: Test suite for the PGlite test database helper.
+ * ES: Suite de pruebas del ayudante de base de datos de pruebas PGlite.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 describe('pglite helper', () => {
+	/**
+	 * EN: Boots the schema, roles and policies.
+	 * ES: Levanta el esquema, los roles y las políticas.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('levanta el esquema, los roles y las políticas', async () => {
 		const testDb = await createTestDatabase();
 		try {
@@ -28,14 +38,17 @@ describe('pglite helper', () => {
 				select policyname from pg_policies
 				where schemaname = 'public' order by policyname
 			`;
-			// Las mismas 13 políticas que tiene producción, más las 6 de
-			// logros y partidas (catálogo + progreso propio + partidas).
 			expect(policies.length).toBe(19);
 		} finally {
 			await testDb.close();
 		}
 	});
 
+	/**
+	 * EN: Applies RLS so users cannot see another user's messages.
+	 * ES: Aplica la RLS para que un usuario no vea los mensajes de otro.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('aplica la RLS: un usuario no ve los mensajes de otro', async () => {
 		const testDb = await createTestDatabase();
 		try {

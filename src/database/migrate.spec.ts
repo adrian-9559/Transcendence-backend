@@ -15,17 +15,15 @@ import { migrateSchema, migrationsFolder } from './migrate';
 const OLD_ENV = process.env;
 
 /**
- * Carpeta de migraciones de mentira con una migración nueva (las reales
- * ya aplicadas + una extra). Sirve para probar el caso "hay
- * migraciones pendientes" sin tocar la carpeta real.
+ * EN: Builds a fake migrations folder with one extra pending migration.
+ * ES: Crea una carpeta falsa de migraciones con una migración pendiente extra.
+ * @returns EN: Path to the fake folder / ES: ruta a la carpeta falsa.
  */
 function fakeMigrationsFolder(): string {
 	const real = migrationsFolder();
 	const fake = `${real}-fake`;
 	rmSync(fake, { recursive: true, force: true });
 	mkdirSync(`${fake}/meta`, { recursive: true });
-	// Todas las migraciones reales: el journal las referencia y el
-	// migrador exige el fichero de cada entrada.
 	for (const entry of readdirSync(real)) {
 		if (entry.endsWith('.sql')) cpSync(`${real}/${entry}`, `${fake}/${entry}`);
 	}

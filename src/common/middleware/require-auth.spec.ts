@@ -21,20 +21,43 @@ const user: User = {
 	lastSignInAt: null,
 };
 
+/**
+ * EN: Builds a fake request with the given headers.
+ * ES: Crea una petición falsa con las cabeceras indicadas.
+ * @param headers EN: Header map / ES: mapa de cabeceras.
+ * @returns EN: Fake Express request / ES: petición Express falsa.
+ */
 function fakeReq(headers: Record<string, string>) {
 	return { header: (name: string) => headers[name] } as unknown as Request;
 }
 
+/**
+ * EN: Builds a fake response with empty locals.
+ * ES: Crea una respuesta falsa con locals vacío.
+ * @returns EN: Fake Express response / ES: respuesta Express falsa.
+ */
 function fakeRes() {
 	return { locals: {} } as Response;
 }
 
+/**
+ * EN: Runs requireAuth with fake request and response.
+ * ES: Ejecuta requireAuth con petición y respuesta falsas.
+ * @param headers EN: Header map / ES: mapa de cabeceras.
+ * @param res EN: Fake response / ES: respuesta falsa.
+ * @returns EN: Next spy and response used / ES: espía de next y respuesta usada.
+ */
 function run(headers: Record<string, string>, res = fakeRes()) {
 	const spy = jest.fn<(err?: unknown) => void>();
 	requireAuth()(fakeReq(headers), res, spy);
 	return { spy, res };
 }
 
+/**
+ * EN: Waits one event-loop tick so pending promises settle.
+ * ES: Espera un tick del event loop para que se resuelvan las promesas pendientes.
+ * @returns EN: Promise resolved on next tick / ES: promesa resuelta en el siguiente tick.
+ */
 const tick = () => new Promise(process.nextTick);
 
 describe('requireAuth', () => {

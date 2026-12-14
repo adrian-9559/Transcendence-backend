@@ -17,6 +17,14 @@ export interface MatchRow {
 }
 
 /** Registra la partida del piloto y devuelve su id y su fecha. */
+/**
+ * EN: Inserts the pilot match and returns its id and date.
+ * ES: Inserta la partida del piloto y devuelve su id y su fecha.
+ * @param db EN: Database handle. / ES: Conexión a la base de datos.
+ * @param userId EN: Owner pilot id. / ES: Id del piloto propietario.
+ * @param input EN: Validated match payload. / ES: Datos validados de la partida.
+ * @returns EN: Inserted match id and recorded date. / ES: Id de la partida insertada y fecha de registro.
+ */
 export async function insertMatch(
 	db: Db,
 	userId: string,

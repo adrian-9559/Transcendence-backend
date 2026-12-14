@@ -14,9 +14,9 @@ declare global {
 }
 
 /**
- * Exige `Authorization: Bearer <access_token>` y deja el usuario
- * resuelto en `res.locals.user`. La validación va contra el servidor de
- * Auth, así que un token falsificado, caducado o revocado se rechaza.
+ * EN: Builds middleware requiring a Bearer token and storing the user in res.locals.
+ * ES: Crea un middleware que exige token Bearer y guarda el usuario en res.locals.
+ * @returns EN: Express middleware enforcing authentication / ES: middleware Express que exige autenticación.
  */
 export function requireAuth(): RequestHandler {
 	return asyncHandler(async (req, res, next) => {
@@ -26,9 +26,10 @@ export function requireAuth(): RequestHandler {
 }
 
 /**
- * Extrae el token de `Authorization: Bearer <token>`. Se usa tanto en
- * `requireAuth` como en rutas que validan el token contra el propio
- * proveedor (p. ej. logout), sin necesidad de resolver el usuario antes.
+ * EN: Extracts the Bearer token from the Authorization header.
+ * ES: Extrae el token Bearer de la cabecera Authorization.
+ * @param req EN: Express request / ES: petición de Express.
+ * @returns EN: Raw token string / ES: cadena del token sin procesar.
  */
 export function parseBearerToken(req: Request): string {
 	const header = req.header('authorization');
@@ -44,7 +45,12 @@ export function parseBearerToken(req: Request): string {
 	return token;
 }
 
-/** Lector tipado del usuario que dejó `requireAuth`. */
+/**
+ * EN: Returns the authenticated user stored by requireAuth.
+ * ES: Devuelve el usuario autenticado guardado por requireAuth.
+ * @param res EN: Object holding locals with the user / ES: objeto con locals que contiene el usuario.
+ * @returns EN: Authenticated user / ES: usuario autenticado.
+ */
 export function currentUser(res: { locals: { user?: User } }): User {
 	if (!res.locals.user) throw ApiError.unauthorized('User not authenticated');
 	return res.locals.user;

@@ -4,13 +4,24 @@ import { logger } from '../logger';
 import { fakeResponse } from '../../testing/express.fixtures';
 import { errorHandler } from './error-handler';
 
+/**
+ * EN: Runs the error handler with a fake response and returns it.
+ * ES: Ejecuta el manejador de errores con una respuesta falsa y la devuelve.
+ * @param err EN: Error to handle / ES: error a manejar.
+ * @returns EN: Fake response used for assertions / ES: respuesta falsa usada para aserciones.
+ */
 function call(err: unknown) {
 	const res = fakeResponse();
 	errorHandler(err, {} as never, res as never, jest.fn() as never);
 	return res;
 }
 
-/** Error de body-parser, que se identifica por su campo `type`. */
+/**
+ * EN: Builds a fake body-parser error with the given type.
+ * ES: Crea un error falso de body-parser con el tipo indicado.
+ * @param type EN: Body-parser error type / ES: tipo de error de body-parser.
+ * @returns EN: Error with type and status / ES: error con tipo y estado.
+ */
 function parserError(type: string) {
 	const err = new Error(type) as Error & { type: string; status: number };
 	err.type = type;

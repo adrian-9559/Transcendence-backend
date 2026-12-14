@@ -34,6 +34,14 @@ const MISSING = '55555555-5555-5555-8555-555555555555';
 const getUser = jest.fn();
 const getUserById = jest.fn();
 
+/**
+ * EN: Builds an auth user fixture with optional display name.
+ * ES: Construye un usuario de Auth con nombre opcional.
+ * @param id EN: User id. / ES: Identificador del usuario.
+ * @param email EN: User email. / ES: Email del usuario.
+ * @param name EN: Display name or null. / ES: Nombre visible o nulo.
+ * @returns EN: Auth user object. / ES: Objeto de usuario Auth.
+ */
 function authUser(id: string, email: string, name: string | null = null) {
 	return {
 		...supabaseUserFixture,
@@ -43,23 +51,36 @@ function authUser(id: string, email: string, name: string | null = null) {
 	};
 }
 
-/** Usuarios de Auth que devuelve el admin por id. */
+/**
+ * EN: Wires Auth admin users returned by id.
+ * ES: Conecta usuarios admin de Auth devueltos por id.
+ * @param users EN: Map of user id to email and name. / ES: Mapa de id a email y nombre.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 function wireAdmin(
 	users: Record<string, { email: string; name: string | null }>,
 ) {
-	getUserById.mockImplementation((id: string) => {
-		const found = users[id];
-		if (!found) {
+	getUserById.mockImplementation(
+		/**
+		 * EN: Resolves one user id into its auth fixture or an error.
+		 * ES: Resuelve un id en su fixture de Auth o un error.
+		 * @param id EN: User id to resolve. / ES: Identificador a resolver.
+		 * @returns EN: Auth result promise. / ES: Promesa con resultado Auth.
+		 */
+		(id: string) => {
+			const found = users[id];
+			if (!found) {
+				return Promise.resolve({
+					data: { user: null },
+					error: { message: 'no' },
+				});
+			}
 			return Promise.resolve({
-				data: { user: null },
-				error: { message: 'no' },
+				data: { user: authUser(id, found.email, found.name) },
+				error: null,
 			});
-		}
-		return Promise.resolve({
-			data: { user: authUser(id, found.email, found.name) },
-			error: null,
-		});
-	});
+		},
+	);
 }
 
 /**
@@ -67,9 +88,19 @@ function wireAdmin(
  * proveedor Auth responde detrás de `getUser` (identidad) y
  * `getUserById` (detalle). La RLS es la de producción.
  */
+/**
+ * EN: Suites the friends service with PGlite and mocked Auth.
+ * ES: Suite del servicio de amigos con PGlite y Auth simulado.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 describe('friends.service', () => {
 	let testDb: TestDatabase;
 
+	/**
+	 * EN: Creates the test database with auth users once.
+	 * ES: Crea la base de datos de test con usuarios una vez.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	beforeAll(async () => {
 		testDb = await createTestDatabase();
 		await createAuthUser(testDb.sql, ME);
@@ -79,11 +110,21 @@ describe('friends.service', () => {
 		useTestDatabase(testDb);
 	});
 
+	/**
+	 * EN: Closes the test database.
+	 * ES: Cierra la base de datos de test.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	afterAll(async () => {
 		await closeTestDatabase();
 		await testDb.close();
 	});
 
+	/**
+	 * EN: Resets mocks, wires Auth and cleans friendships.
+	 * ES: Reinicia dobles, conecta Auth y limpia amistades.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	beforeEach(async () => {
 		jest.mocked(getSupabaseClient).mockReturnValue({
 			auth: { getUser },
@@ -106,6 +147,14 @@ describe('friends.service', () => {
 		await testDb.sql`delete from friendships`;
 	});
 
+	/**
+	 * EN: Seeds one friendship row with the given status.
+	 * ES: Inserta una fila de amistad con el estado dado.
+	 * @param requester EN: Id of the requester. / ES: Identificador del solicitante.
+	 * @param addressee EN: Id of the addressee. / ES: Identificador del destinatario.
+	 * @param status EN: Friendship status. / ES: Estado de amistad.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	async function seed(
 		requester: string,
 		addressee: string,
@@ -116,7 +165,17 @@ describe('friends.service', () => {
 			values (${requester}, ${addressee}, ${status}, '2024-01-01T00:00:00Z')`;
 	}
 
+	/**
+	 * EN: Suites listFriends.
+	 * ES: Suite de listFriends.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	describe('listFriends', () => {
+		/**
+		 * EN: Partitions accepted, incoming and outgoing with full profiles.
+		 * ES: Separa aceptados, entrantes y salientes con perfiles completos.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('partitions accepted, incoming and outgoing with full profiles', async () => {
 			await seed(ME, THEM, 'accepted');
 			await seed(OTHER, ME, 'pending');
@@ -136,6 +195,11 @@ describe('friends.service', () => {
 			expect(result.friends[0]).toMatchObject({ name: 'Grace' });
 		});
 
+		/**
+		 * EN: Throws 500 when a friend profile cannot be resolved.
+		 * ES: Lanza 500 cuando un perfil no se puede resolver.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('throws 500 when a friend profile cannot be resolved', async () => {
 			await seed(ME, THEM, 'accepted');
 			getUserById.mockResolvedValue({
@@ -148,6 +212,11 @@ describe('friends.service', () => {
 			});
 		});
 
+		/**
+		 * EN: Returns empty groups without friends.
+		 * ES: Devuelve grupos vacíos sin amigos.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('returns empty groups without friends', async () => {
 			await expect(listFriends('token')).resolves.toEqual({
 				friends: [],
@@ -158,7 +227,17 @@ describe('friends.service', () => {
 		});
 	});
 
+	/**
+	 * EN: Suites getFriendship.
+	 * ES: Suite de getFriendship.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	describe('getFriendship', () => {
+		/**
+		 * EN: Returns the relationship with the friend profile.
+		 * ES: Devuelve la relación con el perfil del amigo.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('returns the relationship with the friend profile', async () => {
 			await seed(ME, THEM, 'accepted');
 
@@ -171,6 +250,11 @@ describe('friends.service', () => {
 			expect(result.friend.email).toBe('grace@example.com');
 		});
 
+		/**
+		 * EN: Throws 404 without a relationship.
+		 * ES: Lanza 404 sin relación.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('throws 404 without a relationship', async () => {
 			await expect(getFriendship('token', THEM)).rejects.toMatchObject({
 				status: 404,
@@ -178,13 +262,28 @@ describe('friends.service', () => {
 		});
 	});
 
+	/**
+	 * EN: Suites addFriend.
+	 * ES: Suite de addFriend.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	describe('addFriend', () => {
+		/**
+		 * EN: Throws 400 when befriending yourself.
+		 * ES: Lanza 400 al invitarse a uno mismo.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('throws 400 when befriending yourself', async () => {
 			await expect(addFriend('token', ME)).rejects.toMatchObject({
 				status: 400,
 			});
 		});
 
+		/**
+		 * EN: Creates a pending request.
+		 * ES: Crea una solicitud pendiente.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('creates a pending request with 201', async () => {
 			const { response, created } = await addFriend('token', THEM);
 
@@ -193,6 +292,11 @@ describe('friends.service', () => {
 			expect(response.friend.email).toBe('grace@example.com');
 		});
 
+		/**
+		 * EN: Throws 404 when the target does not exist.
+		 * ES: Lanza 404 cuando el destino no existe.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('throws 404 when the target does not exist', async () => {
 			wireAdmin({ [ME]: { email: 'ada@example.com', name: null } });
 
@@ -201,6 +305,11 @@ describe('friends.service', () => {
 			});
 		});
 
+		/**
+		 * EN: Throws 409 when already friends.
+		 * ES: Lanza 409 si ya son amigos.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('throws 409 when already friends', async () => {
 			await seed(ME, THEM, 'accepted');
 
@@ -209,6 +318,11 @@ describe('friends.service', () => {
 			});
 		});
 
+		/**
+		 * EN: Throws 409 when the request is already outgoing.
+		 * ES: Lanza 409 cuando la solicitud ya es saliente.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('throws 409 when the request is already outgoing', async () => {
 			await seed(ME, THEM, 'pending');
 
@@ -217,6 +331,11 @@ describe('friends.service', () => {
 			});
 		});
 
+		/**
+		 * EN: Accepts an incoming request directly.
+		 * ES: Acepta directamente una solicitud entrante.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('accepts an incoming request directly with 200', async () => {
 			await seed(THEM, ME, 'pending');
 
@@ -227,7 +346,17 @@ describe('friends.service', () => {
 		});
 	});
 
+	/**
+	 * EN: Suites acceptFriend.
+	 * ES: Suite de acceptFriend.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	describe('acceptFriend', () => {
+		/**
+		 * EN: Accepts an incoming request.
+		 * ES: Acepta una solicitud entrante.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('accepts an incoming request', async () => {
 			await seed(THEM, ME, 'pending');
 
@@ -237,26 +366,56 @@ describe('friends.service', () => {
 			expect(result.friend.email).toBe('grace@example.com');
 		});
 
+		/**
+		 * EN: Documents the 404 cases for acceptFriend.
+		 * ES: Documenta los casos 404 de acceptFriend.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it.each([
 			['sin fila', null],
 			['ya aceptada', 'accepted'],
 			['saliente en vez de entrante', 'pending'],
-		])('throws 404 cuando la solicitud es %s', async (_label, status) => {
-			if (status) await seed(ME, THEM, status);
+		])(
+			'throws 404 cuando la solicitud es %s',
+			/**
+			 * EN: Checks one 404 case for acceptFriend.
+			 * ES: Comprueba un caso 404 de acceptFriend.
+			 * @param _label EN: Case label. / ES: Etiqueta del caso.
+			 * @param status EN: Seeded status or null. / ES: Estado sembrado o nulo.
+			 * @returns EN: Nothing. / ES: Nada.
+			 */
+			async (_label, status) => {
+				if (status) await seed(ME, THEM, status);
 
-			await expect(acceptFriend('token', THEM)).rejects.toMatchObject({
-				status: 404,
-			});
-		});
+				await expect(acceptFriend('token', THEM)).rejects.toMatchObject({
+					status: 404,
+				});
+			},
+		);
 	});
 
+	/**
+	 * EN: Suites removeFriend.
+	 * ES: Suite de removeFriend.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	describe('removeFriend', () => {
+		/**
+		 * EN: Always returns success.
+		 * ES: Siempre devuelve éxito.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('always returns success', async () => {
 			await expect(removeFriend('token', THEM)).resolves.toEqual({
 				removed: true,
 			});
 		});
 
+		/**
+		 * EN: Deletes the friendship row.
+		 * ES: Borra la fila de amistad.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('deletes the row', async () => {
 			await seed(ME, THEM, 'accepted');
 

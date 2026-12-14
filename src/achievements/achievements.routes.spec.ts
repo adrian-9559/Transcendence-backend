@@ -26,6 +26,11 @@ const app = createApp();
 const client = api(app);
 const AUTH = { Authorization: 'Bearer access-token-abc' };
 
+/**
+ * EN: Wires the auth mock so the bearer belongs to ME.
+ * ES: Conecta el mock de autenticación para que el portador sea ME.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 function wireMe() {
 	getUser.mockResolvedValue({
 		data: { user: { ...supabaseUserFixture, id: ME } },
@@ -38,6 +43,11 @@ function wireMe() {
 
 let testDb: TestDatabase;
 
+/**
+ * EN: Creates the test database and the pilot auth users once.
+ * ES: Crea la base de datos de prueba y los usuarios de autenticación una vez.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 beforeAll(async () => {
 	testDb = await createTestDatabase();
 	await createAuthUser(testDb.sql, ME);
@@ -45,18 +55,38 @@ beforeAll(async () => {
 	useTestDatabase(testDb);
 });
 
+/**
+ * EN: Closes the test database after the suite.
+ * ES: Cierra la base de datos de prueba tras la suite.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 afterAll(async () => {
 	await closeTestDatabase();
 	await testDb.close();
 });
 
+/**
+ * EN: Resets auth mocks and clears progress and matches before each test.
+ * ES: Reinicia los mocks de autenticación y limpia progreso y partidas antes de cada test.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 beforeEach(async () => {
 	getUser.mockReset();
 	await testDb.sql`delete from achievement_progress`;
 	await testDb.sql`delete from matches`;
 });
 
+/**
+ * EN: Groups the GET /api/achievements cases.
+ * ES: Agrupa los casos de GET /api/achievements.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 describe('GET /api/achievements', () => {
+	/**
+	 * EN: Rejects requests without Authorization header.
+	 * ES: Rechaza las peticiones sin cabecera Authorization.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('401 sin cabecera Authorization', async () => {
 		wireMe();
 
@@ -66,6 +96,11 @@ describe('GET /api/achievements', () => {
 		expect(apiError(res).message).toBe('Missing Authorization header');
 	});
 
+	/**
+	 * EN: Returns the whole catalog at zero without progress.
+	 * ES: Devuelve el catálogo entero a cero sin progreso.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('200 con el catálogo entero a 0 sin progreso', async () => {
 		wireMe();
 
@@ -106,6 +141,11 @@ describe('GET /api/achievements', () => {
 		});
 	});
 
+	/**
+	 * EN: Returns the pilot progress on top with updatedAt.
+	 * ES: Devuelve el progreso del piloto encima con updatedAt.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('200 con el progreso del piloto encima y updatedAt', async () => {
 		wireMe();
 		await testDb.sql`insert into achievement_progress (user_id, code, value)
@@ -123,6 +163,11 @@ describe('GET /api/achievements', () => {
 		expect(second?.updatedAt).toBeUndefined();
 	});
 
+	/**
+	 * EN: Hides another pilot progress via RLS.
+	 * ES: Oculta el progreso de otro piloto vía RLS.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('no enseña el progreso de otro piloto (RLS)', async () => {
 		wireMe();
 		await testDb.sql`insert into achievement_progress (user_id, code, value)
@@ -135,6 +180,11 @@ describe('GET /api/achievements', () => {
 		expect(body.achievements.find((a) => a.code === 'ACH-001')?.value).toBe(0);
 	});
 
+	/**
+	 * EN: Omits inactive achievements without breaking saved progress.
+	 * ES: Omite los logros inactivos sin romper el progreso guardado.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('omite los logros inactivos sin romper el progreso guardado', async () => {
 		wireMe();
 		await testDb.sql`insert into achievement_progress (user_id, code, value)

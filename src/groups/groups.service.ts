@@ -30,10 +30,11 @@ import {
 } from '../chat/chat.events';
 
 /**
- * `POST /api/groups` — crea un grupo con nombre e invitados. El creador
- * queda incluido siempre y es su administrador (`created_by`): el único
- * que puede eliminarlo. No hace falta ser amigos entre sí: basta
- * coincidir en el grupo.
+ * EN: Creates a group with name and guests, including the creator as admin.
+ * ES: Crea un grupo con nombre e invitados, incluyendo al creador como admin.
+ * @param accessToken EN: Bearer token of the creator. / ES: Token portador del creador.
+ * @param input EN: Group name and member ids. / ES: Nombre del grupo e ids de miembros.
+ * @returns EN: Created group with members. / ES: Grupo creado con miembros.
  */
 export async function createGroup(
 	accessToken: string,
@@ -56,8 +57,10 @@ export async function createGroup(
 }
 
 /**
- * `GET /api/groups` — grupos donde participa el portador, cada uno con
- * sus miembros enriquecidos. Sin query params, por convención del repo.
+ * EN: Lists groups where the bearer takes part with enriched members.
+ * ES: Lista grupos donde participa el portador con miembros enriquecidos.
+ * @param accessToken EN: Bearer token of the requester. / ES: Token portador de quien pide.
+ * @returns EN: Group list. / ES: Lista de grupos.
  */
 export async function listGroups(
 	accessToken: string,
@@ -65,24 +68,35 @@ export async function listGroups(
 	const me = await fetchAuthUser(accessToken);
 	const groupIds = await withUserDb(me.id, (db) => listMyGroupIds(db, me.id));
 	const groups = await Promise.all(
-		groupIds.map(async (groupId) => {
-			const row = await withUserDb(me.id, (db) => getGroupRow(db, groupId));
-			if (!row) return null;
-			return toChatGroup(
-				row,
-				await enrichUsers(await withAdminDb((db) => listMembers(db, groupId))),
-			);
-		}),
+		groupIds.map(
+			/**
+			 * EN: Resolves one group id into its public group or null.
+			 * ES: Resuelve un id de grupo en su grupo público o nulo.
+			 * @param groupId EN: Group id to resolve. / ES: Identificador a resolver.
+			 * @returns EN: Public group on membership / null when hidden by RLS or missing. / ES: Grupo público si es miembro / nulo si RLS lo oculta o no existe.
+			 */
+			async (groupId) => {
+				const row = await withUserDb(me.id, (db) => getGroupRow(db, groupId));
+				if (!row) return null;
+				return toChatGroup(
+					row,
+					await enrichUsers(
+						await withAdminDb((db) => listMembers(db, groupId)),
+					),
+				);
+			},
+		),
 	);
 	return { groups: groups.filter((group) => group !== null) };
 }
 
 /**
- * `POST /api/groups/:groupId/members` — añade un miembro. Solo un
- * miembro puede invitar (404 si no lo eres). Idempotente.
- *
- * Los conectados se enteran por el WebSocket: `member_added` para los
- * que ya estaban y para el que entra.
+ * EN: Adds a member to the group idempotently and announces it.
+ * ES: Añade un miembro al grupo de forma idempotente y lo anuncia.
+ * @param accessToken EN: Bearer token of the inviter. / ES: Token portador de quien invita.
+ * @param groupId EN: Id of the group. / ES: Identificador del grupo.
+ * @param userId EN: Id of the user to add. / ES: Identificador del usuario a añadir.
+ * @returns EN: Updated group. / ES: Grupo actualizado.
  */
 export async function addGroupMember(
 	accessToken: string,
@@ -106,17 +120,12 @@ export async function addGroupMember(
 }
 
 /**
- * `DELETE /api/groups/:groupId/members/:userId` — saca a un miembro
- * (o sale uno mismo). Solo un miembro puede hacerlo. Idempotente.
- *
- * Al administrador solo se le saca él mismo: si cualquier miembro
- * pudiera echarlo, el grupo se disolvería sin que su administrador lo
- * hubiera decidido. Si el administrador se va, el grupo se disuelve
- * (sus mensajes caen en cascada): no queda nadie con autoridad para
- * eliminarlo.
- *
- * Los conectados se enteran por el WebSocket: `group_deleted` si el
- * grupo desaparece, `member_removed` si solo se va un miembro.
+ * EN: Removes a member or leaves the group, dissolving it if the admin leaves.
+ * ES: Saca a un miembro o sale del grupo, disolviéndolo si sale el admin.
+ * @param accessToken EN: Bearer token of the requester. / ES: Token portador de quien pide.
+ * @param groupId EN: Id of the group. / ES: Identificador del grupo.
+ * @param userId EN: Id of the user to remove. / ES: Identificador del usuario a sacar.
+ * @returns EN: Removal confirmation. / ES: Confirmación de borrado.
  */
 export async function removeGroupMember(
 	accessToken: string,
@@ -143,10 +152,11 @@ export async function removeGroupMember(
 }
 
 /**
- * `DELETE /api/groups/:groupId` — elimina el grupo entero (con sus
- * mensajes). Solo el administrador —el creador— puede hacerlo: el resto
- * de miembros recibe 403 y quien no es miembro, 404 (no se revela si el
- * grupo existe).
+ * EN: Deletes the whole group with its messages as admin.
+ * ES: Elimina el grupo entero con sus mensajes como admin.
+ * @param accessToken EN: Bearer token of the requester. / ES: Token portador de quien pide.
+ * @param groupId EN: Id of the group. / ES: Identificador del grupo.
+ * @returns EN: Deletion confirmation. / ES: Confirmación de borrado.
  */
 export async function deleteGroup(
 	accessToken: string,
@@ -165,8 +175,11 @@ export async function deleteGroup(
 }
 
 /**
- * Avisa por el WebSocket a los miembros conectados de que el grupo ya
- * no existe: el gateway reparte el frame `group_deleted` a sus sockets.
+ * EN: Announces group deletion to connected members.
+ * ES: Anuncia el borrado del grupo a los miembros conectados.
+ * @param row EN: Group row. / ES: Fila del grupo.
+ * @param memberIds EN: Ids of members to notify. / ES: Identificadores de miembros a avisar.
+ * @returns EN: Nothing. / ES: Nada.
  */
 function announceGroupDeleted(row: GroupRow, memberIds: string[]): void {
 	publishGroupDeleted({
@@ -177,9 +190,13 @@ function announceGroupDeleted(row: GroupRow, memberIds: string[]): void {
 }
 
 /**
- * Avisa por el WebSocket de que un miembro ha entrado. Lo reciben los
- * que ya estaban y el que entra: así este último abre la conversación
- * sin recargar y el resto actualiza su lista de miembros.
+ * EN: Announces a member addition to old members and the newcomer.
+ * ES: Anuncia la entrada de un miembro a los anteriores y al nuevo.
+ * @param row EN: Group row. / ES: Fila del grupo.
+ * @param memberIds EN: Updated member ids. / ES: Identificadores actualizados.
+ * @param userId EN: Id of the added user. / ES: Identificador del usuario añadido.
+ * @param addedBy EN: Id of the inviter. / ES: Identificador de quien invita.
+ * @returns EN: Nothing. / ES: Nada.
  */
 function announceMemberAdded(
 	row: GroupRow,
@@ -197,9 +214,13 @@ function announceMemberAdded(
 }
 
 /**
- * Avisa por el WebSocket de que un miembro ha salido (o ha sido
- * expulsado). Lo reciben los que quedaban y también el que se va: así
- * cierra la conversación y los demás actualizan su lista de miembros.
+ * EN: Announces a member removal to remaining members and the leaver.
+ * ES: Anuncia la salida de un miembro a los que quedan y al que se va.
+ * @param row EN: Group row. / ES: Fila del grupo.
+ * @param memberIds EN: Member ids before removal. / ES: Identificadores antes de la salida.
+ * @param userId EN: Id of the removed user. / ES: Identificador del usuario sacado.
+ * @param removedBy EN: Id of who removed them. / ES: Identificador de quien lo saca.
+ * @returns EN: Nothing. / ES: Nada.
  */
 function announceMemberRemoved(
 	row: GroupRow,
@@ -217,10 +238,12 @@ function announceMemberRemoved(
 }
 
 /**
- * `GET /api/groups/:groupId/messages` — historial del grupo en
- * ascendente, paginado igual que el 1:1 (`?before=<iso>&limit=<1-100>`).
- * Solo miembros: cualquier otro caso es 404, sin revelar nada (misma
- * regla que el resto de rutas de grupo).
+ * EN: Returns the group message history paginated by cursor.
+ * ES: Devuelve el historial de mensajes del grupo paginado por cursor.
+ * @param accessToken EN: Bearer token of the requester. / ES: Token portador de quien pide.
+ * @param groupId EN: Id of the group. / ES: Identificador del grupo.
+ * @param query EN: Pagination query. / ES: Consulta de paginación.
+ * @returns EN: Message history. / ES: Historial de mensajes.
  */
 export async function getGroupHistory(
 	accessToken: string,
@@ -238,14 +261,11 @@ export async function getGroupHistory(
 }
 
 /**
- * 404 si el usuario no es miembro (ni revela si el grupo existe).
- * Devuelve la fila del grupo (con su administrador) y la lista de
- * miembros para reutilizarlos sin releer.
- *
- * Son dos consultas con dos personas distintas: la fila del grupo se
- * lee con el rol del usuario (la RLS la limita a sus grupos) y la lista
- * de miembros con `service_role`, porque la RLS de `group_members` solo
- * deja ver la fila propia y aquí hacen falta los demás.
+ * EN: Requires membership, throwing 404 otherwise, with row and members.
+ * ES: Exige membresía, o lanza 404, con fila y miembros.
+ * @param groupId EN: Id of the group. / ES: Identificador del grupo.
+ * @param userId EN: Id of the user. / ES: Identificador del usuario.
+ * @returns EN: Group row plus member ids on membership; throws 404 otherwise. / ES: Fila más ids si es miembro; lanza 404 en otro caso.
  */
 async function requireMember(
 	groupId: string,
@@ -260,6 +280,13 @@ async function requireMember(
 	return { row, members };
 }
 
+/**
+ * EN: Converts a group row plus members into the public model.
+ * ES: Convierte una fila de grupo más miembros en el modelo público.
+ * @param row EN: Group row. / ES: Fila del grupo.
+ * @param members EN: Enriched members. / ES: Miembros enriquecidos.
+ * @returns EN: Public chat group. / ES: Grupo de chat público.
+ */
 function toChatGroup(row: GroupRow, members: User[]): ChatGroup {
 	return {
 		id: row.id,

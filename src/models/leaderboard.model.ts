@@ -77,6 +77,12 @@ const isoInput = z
 	.string()
 	.trim()
 	.refine(
+		/**
+		 * EN: Accepts only non-empty strings parseable as a date.
+		 * ES: Acepta solo cadenas no vacías interpretables como fecha.
+		 * @param value EN: Candidate value. / ES: Valor candidato.
+		 * @returns EN: True when the value parses as a date. / ES: Verdadero cuando el valor se interpreta como fecha.
+		 */
 		(value) => value !== '' && !Number.isNaN(Date.parse(value)),
 		'must be an ISO date (YYYY-MM-DD) or ISO datetime',
 	);
@@ -100,27 +106,36 @@ export const leaderboardQuerySchema = z
 		limit: z.coerce.number().int().min(1).max(100).default(50),
 		offset: z.coerce.number().int().min(0).max(100_000).default(0),
 	})
-	.superRefine((query, ctx) => {
-		const hasRange = query.from !== undefined || query.to !== undefined;
-		if (query.period !== 'all' && hasRange) {
-			ctx.addIssue({
-				code: 'custom',
-				path: ['period'],
-				message: 'period cannot be combined with from/to',
-			});
-		}
-		if (query.from !== undefined && query.to !== undefined) {
-			const from = Date.parse(query.from);
-			const to = Date.parse(query.to);
-			if (from >= to) {
+	.superRefine(
+		/**
+		 * EN: Rejects rolling periods combined with explicit ranges and inverted ranges.
+		 * ES: Rechaza periodos rodantes combinados con rangos explícitos y rangos invertidos.
+		 * @param query EN: Parsed query filters. / ES: Filtros ya validados de la consulta.
+		 * @param ctx EN: Refinement context for issues. / ES: Contexto del refinamiento para los errores.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		(query, ctx) => {
+			const hasRange = query.from !== undefined || query.to !== undefined;
+			if (query.period !== 'all' && hasRange) {
 				ctx.addIssue({
 					code: 'custom',
-					path: ['from'],
-					message: 'from must be earlier than to',
+					path: ['period'],
+					message: 'period cannot be combined with from/to',
 				});
 			}
-		}
-	});
+			if (query.from !== undefined && query.to !== undefined) {
+				const from = Date.parse(query.from);
+				const to = Date.parse(query.to);
+				if (from >= to) {
+					ctx.addIssue({
+						code: 'custom',
+						path: ['from'],
+						message: 'from must be earlier than to',
+					});
+				}
+			}
+		},
+	);
 
 export type LeaderboardQuery = z.infer<typeof leaderboardQuerySchema>;
 

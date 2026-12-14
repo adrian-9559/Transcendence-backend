@@ -34,8 +34,9 @@ export interface TestDatabase {
 }
 
 /**
- * Levanta una base de datos nueva, con el esquema y las políticas que
- * tiene producción.
+ * EN: Starts a fresh test database with the production schema and policies.
+ * ES: Levanta una base de datos nueva, con el esquema y las políticas que tiene producción.
+ * @returns EN: Test database handles. / ES: Manejadores de la base de datos de pruebas.
  */
 export async function createTestDatabase(): Promise<TestDatabase> {
 	const pglite = await PGlite.create();
@@ -52,8 +53,6 @@ export async function createTestDatabase(): Promise<TestDatabase> {
 		prepare: false,
 		max: 2,
 		connect_timeout: 10,
-		// Los `DROP POLICY IF EXISTS` de la migración avisan por
-		// NOTICE: son el ruido esperado del arranque, no un problema.
 		onnotice: () => undefined,
 	});
 	const db = drizzle(sql, { schema });
@@ -66,6 +65,11 @@ export async function createTestDatabase(): Promise<TestDatabase> {
 		db,
 		sql,
 		url,
+		/**
+		 * EN: Stops the pool, the socket server and the database.
+		 * ES: Detiene el pool, el servidor de sockets y la base de datos.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		close: async () => {
 			await sql.end();
 			await server.stop();
@@ -75,12 +79,10 @@ export async function createTestDatabase(): Promise<TestDatabase> {
 }
 
 /**
- * Lo que Supabase ya tiene en la base de datos: los roles, el schema
- * `auth` con su función `auth.uid()` y la tabla de usuarios.
- *
- * `auth.uid()` se replica tal cual la define Supabase: primero
- * `request.jwt.claim.sub` y, si no está, el `sub` del JSON de
- * `request.jwt.claims`.
+ * EN: Recreates the Supabase-provided roles, auth schema, users table and auth.uid().
+ * ES: Recrea los roles, el esquema `auth`, la tabla de usuarios y `auth.uid()` que Supabase ya trae.
+ * @param sql EN: Raw connection for DDL. / ES: Conexión directa para el DDL.
+ * @returns EN: Nothing. / ES: Nada.
  */
 async function bootstrapRoles(sql: Sql): Promise<void> {
 	await sql.unsafe(`
@@ -105,9 +107,10 @@ async function bootstrapRoles(sql: Sql): Promise<void> {
 }
 
 /**
- * Los permisos por defecto que Supabase da a los roles sobre el schema
- * `public`. Sin ellos, `authenticated` no podría ni leer su propia
- * fila y los tests medirían un error de permisos en vez de la RLS.
+ * EN: Grants the default Supabase privileges over the public schema.
+ * ES: Otorga los privilegios por defecto de Supabase sobre el esquema `public`.
+ * @param sql EN: Raw connection for DDL. / ES: Conexión directa para el DDL.
+ * @returns EN: Nothing. / ES: Nada.
  */
 async function grantPrivileges(sql: Sql): Promise<void> {
 	await sql.unsafe(`
@@ -119,16 +122,23 @@ async function grantPrivileges(sql: Sql): Promise<void> {
 }
 
 /**
- * Crea un usuario en `auth.users` (el "auth" de mentira) para poder
- * sembrar filas que lo referencian.
+ * EN: Creates a user in auth.users for seeding referenced rows.
+ * ES: Crea un usuario en `auth.users` para sembrar filas que lo referencian.
+ * @param sql EN: Raw connection for the insert. / ES: Conexión directa para la inserción.
+ * @param id EN: User id to insert. / ES: Identificador del usuario a insertar.
+ * @returns EN: Nothing. / ES: Nada.
  */
 export async function createAuthUser(sql: Sql, id: string): Promise<void> {
 	await sql`insert into auth.users (id) values (${id}) on conflict do nothing`;
 }
 
 /**
- * Ejecuta una función con el rol de un usuario (RLS activa). Es la
- * contrapartida de test de `withUserDb`.
+ * EN: Runs a function with a user role and RLS active.
+ * ES: Ejecuta una función con el rol de un usuario y la RLS activa.
+ * @param testDb EN: Test database handles. / ES: Manejadores de la base de datos de pruebas.
+ * @param userId EN: Id of the user to impersonate. / ES: Identificador del usuario a suplantar.
+ * @param fn EN: Callback receiving the scoped database. / ES: Función que recibe la base acotada.
+ * @returns EN: Whatever the callback resolves. / ES: Lo que resuelva la función.
  */
 export function asUser<T>(
 	testDb: TestDatabase,
@@ -138,7 +148,13 @@ export function asUser<T>(
 	return withRls(testDb.db, 'authenticated', userId, fn);
 }
 
-/** Ejecuta una función con `service_role` (sin RLS). */
+/**
+ * EN: Runs a function with the service_role role (RLS bypassed).
+ * ES: Ejecuta una función con `service_role` (sin RLS).
+ * @param testDb EN: Test database handles. / ES: Manejadores de la base de datos de pruebas.
+ * @param fn EN: Callback receiving the admin database. / ES: Función que recibe la base de administración.
+ * @returns EN: Whatever the callback resolves. / ES: Lo que resuelva la función.
+ */
 export function asAdmin<T>(
 	testDb: TestDatabase,
 	fn: (db: Db) => Promise<T>,

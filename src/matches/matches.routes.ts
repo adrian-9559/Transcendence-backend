@@ -16,9 +16,18 @@ export const matchesRouter = Router();
  */
 matchesRouter.post(
 	'/',
-	asyncHandler(async (req, res) => {
-		const token = parseBearerToken(req);
-		const input = parseOrThrow(recordMatchSchema, req.body);
-		sendOk<RecordMatchResponse>(res, await recordMatch(token, input), 201);
-	}),
+	asyncHandler(
+		/**
+		 * EN: Records the bearer match and responds 201.
+		 * ES: Registra la partida del portador y responde 201.
+		 * @param req EN: Express request with the match body. / ES: Petición Express con el cuerpo de la partida.
+		 * @param res EN: Express response sent with status 201. / ES: Respuesta Express enviada con estado 201.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		async (req, res) => {
+			const token = parseBearerToken(req);
+			const input = parseOrThrow(recordMatchSchema, req.body);
+			sendOk<RecordMatchResponse>(res, await recordMatch(token, input), 201);
+		},
+	),
 );

@@ -21,7 +21,15 @@ export interface MessageRow {
 	createdAt: string;
 }
 
-/** Guarda un mensaje 1:1. */
+/**
+ * EN: Persists a direct message between two users.
+ * ES: Guarda un mensaje directo entre dos usuarios.
+ * @param db EN: Database client with the sender session. / ES: Cliente de base de datos con la sesión del emisor.
+ * @param senderId EN: Sender user id. / ES: Identificador del usuario emisor.
+ * @param recipientId EN: Recipient user id. / ES: Identificador del usuario destinatario.
+ * @param body EN: Message body to store. / ES: Cuerpo del mensaje a guardar.
+ * @returns EN: Stored message in public contract. / ES: Mensaje guardado en formato público.
+ */
 export async function saveMessage(
 	db: Db,
 	senderId: string,
@@ -50,14 +58,13 @@ export async function saveMessage(
 }
 
 /**
- * Historial de la conversación entre dos usuarios, en ascendente para
- * pintarlo directo. Con `before` devuelve los anteriores a ese
- * instante (paginación); sin él, los últimos `limit`.
- *
- * Siempre se lee en descendente y se invierte al salir: con ascendente
- * + limit, el corte caería sobre los más antiguos en vez de sobre los
- * últimos (y también fallaría la página `before` cuando hay más de
- * `limit` mensajes por detrás del cursor).
+ * EN: Lists the conversation history between two users in ascending order.
+ * ES: Lista el historial de la conversación entre dos usuarios en orden ascendente.
+ * @param db EN: Database client with the reader session. / ES: Cliente de base de datos con la sesión del lector.
+ * @param firstId EN: First participant user id. / ES: Identificador del primer participante.
+ * @param secondId EN: Second participant user id. / ES: Identificador del segundo participante.
+ * @param query EN: Pagination cursor and limit. / ES: Cursor de paginación y límite.
+ * @returns EN: Messages ordered from oldest to newest. / ES: Mensajes ordenados de más antiguo a más nuevo.
  */
 export async function listMessages(
 	db: Db,
@@ -65,9 +72,6 @@ export async function listMessages(
 	secondId: string,
 	query: ChatHistoryQuery,
 ): Promise<ChatMessage[]> {
-	// Par ordenado para usar messages_conversation_idx; el tope `before`
-	// (siempre presente: por defecto "ahora") permite que RLS + índice
-	// resuelvan sin escanear.
 	const [low, high] =
 		firstId < secondId ? [firstId, secondId] : [secondId, firstId];
 	try {
@@ -100,8 +104,12 @@ export async function listMessages(
 }
 
 /**
- * Último mensaje de la conversación, o null si el hilo está vacío.
- * Reutiliza el historial con `limit: 1`: misma query, mismo orden.
+ * EN: Returns the latest message of a conversation or null when empty.
+ * ES: Devuelve el último mensaje de la conversación o null si está vacía.
+ * @param db EN: Database client with the reader session. / ES: Cliente de base de datos con la sesión del lector.
+ * @param firstId EN: First participant user id. / ES: Identificador del primer participante.
+ * @param secondId EN: Second participant user id. / ES: Identificador del segundo participante.
+ * @returns EN: Latest message or null for an empty thread. / ES: Último mensaje o null si el hilo está vacío.
  */
 export async function latestMessage(
 	db: Db,
@@ -113,8 +121,13 @@ export async function latestMessage(
 }
 
 /**
- * Guarda un mensaje de grupo (destino = grupo, sin recipient). La RLS
- * exige que el emisor sea miembro; si no, el insert falla.
+ * EN: Persists a message addressed to a group.
+ * ES: Guarda un mensaje dirigido a un grupo.
+ * @param db EN: Database client with the sender session. / ES: Cliente de base de datos con la sesión del emisor.
+ * @param senderId EN: Sender user id. / ES: Identificador del usuario emisor.
+ * @param groupId EN: Destination group id. / ES: Identificador del grupo destino.
+ * @param body EN: Message body to store. / ES: Cuerpo del mensaje a guardar.
+ * @returns EN: Stored message in public contract. / ES: Mensaje guardado en formato público.
  */
 export async function saveGroupMessage(
 	db: Db,
@@ -144,10 +157,12 @@ export async function saveGroupMessage(
 }
 
 /**
- * Historial de un grupo, en ascendente para pintarlo directo. Igual
- * que `listMessages` pero filtrando por `group_id` (usa
- * messages_group_idx): se lee en descendente y se invierte al salir
- * para que `limit` corte por el final del hilo, no por su comienzo.
+ * EN: Lists a group history in ascending order.
+ * ES: Lista el historial de un grupo en orden ascendente.
+ * @param db EN: Database client with the reader session. / ES: Cliente de base de datos con la sesión del lector.
+ * @param groupId EN: Group id to read. / ES: Identificador del grupo a leer.
+ * @param query EN: Pagination cursor and limit. / ES: Cursor de paginación y límite.
+ * @returns EN: Messages ordered from oldest to newest. / ES: Mensajes ordenados de más antiguo a más nuevo.
  */
 export async function listGroupMessages(
 	db: Db,
@@ -181,15 +196,21 @@ export async function listGroupMessages(
 }
 
 /**
- * El cursor `before` es una fecha ISO; la columna es `timestamptz`.
- * Se convierte a `Date` para que el driver la mande con su tipo y no
- * como texto.
+ * EN: Resolves the `before` cursor to a Date for the timestamptz column.
+ * ES: Convierte el cursor `before` a Date para la columna timestamptz.
+ * @param query EN: History query with an optional ISO cursor. / ES: Consulta de historial con cursor ISO opcional.
+ * @returns EN: Cursor date or now when absent. / ES: Fecha del cursor o ahora si no hay.
  */
 function beforeDate(query: ChatHistoryQuery): Date {
 	return query.before ? new Date(query.before) : new Date();
 }
 
-/** La fecha de la tabla es un `Date`; el modelo público, una cadena ISO. */
+/**
+ * EN: Converts a database row with Date into a MessageRow with ISO string.
+ * ES: Convierte una fila con Date a MessageRow con cadena ISO.
+ * @param row EN: Raw row with a Date timestamp. / ES: Fila cruda con marca de tiempo Date.
+ * @returns EN: Row with an ISO date string. / ES: Fila con fecha en cadena ISO.
+ */
 function toMessageRow(row: {
 	id: string;
 	senderId: string;
@@ -208,11 +229,16 @@ function toMessageRow(row: {
 	};
 }
 
+/**
+ * EN: Maps a MessageRow to the public ChatMessage contract.
+ * ES: Convierte un MessageRow al contrato público ChatMessage.
+ * @param row EN: Internal message row. / ES: Fila interna del mensaje.
+ * @returns EN: Public chat message. / ES: Mensaje de chat público.
+ */
 export function toChatMessage(row: MessageRow): ChatMessage {
 	return {
 		id: row.id,
 		from: row.senderId,
-		// El CHECK de la tabla garantiza que hay exactamente un destino.
 		to: (row.recipientId ?? row.groupId) as string,
 		body: row.body,
 		at: row.createdAt,
@@ -220,8 +246,11 @@ export function toChatMessage(row: MessageRow): ChatMessage {
 }
 
 /**
- * Traduce errores de Postgres a nuestro formato, sin filtrar detalles
- * del motor. Un 401/403 es token inválido (la RLS lo rechaza).
+ * EN: Translates database errors into public chat ApiErrors.
+ * ES: Traduce errores de base de datos a ApiError públicos del chat.
+ * @param error EN: Original unknown error. / ES: Error original desconocido.
+ * @param operation EN: Failed operation kind. / ES: Tipo de operación fallida.
+ * @returns EN: Public ApiError for the chat. / ES: ApiError público del chat.
  */
 export function mapChatError(
 	error: unknown,

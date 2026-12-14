@@ -33,29 +33,13 @@ export type Db = PgTransaction<
 >;
 
 /**
- * Abre una transacción con el rol de RLS indicado y la ejecuta.
- *
- * Cómo se emula la RLS sin PostgREST: Supabase no es magic; lo que
- * hace PostgREST es poner el claims del JWT en la sesión de Postgres
- * y cambiar al rol `authenticated`. Conectando directo hay que hacerlo
- * a mano, que es exactamente lo que hace esta función:
- *
- * 1. `set_config('request.jwt.claims', …, true)` deja el payload del
- *    token en la sesión: es lo que lee `auth.jwt()`.
- * 2. `set_config('request.jwt.claim.sub', …, true)` deja el id del
- *    usuario: es lo que lee `auth.uid()`.
- * 3. `set local role authenticated` baja los privilegios al rol de
- *    usuario, que es el que tiene RLS activado.
- *
- * El `true` final de `set_config` los marca como **locales**: viven
- * solo dentro de la transacción y desaparecen al terminar. Sin eso, el
- * rol y el usuario de una petición se filtrarían a la siguiente
- * (el pool reutiliza conexiones) y un usuario vería los datos de otro.
- *
- * El `sub` que se inyecta es el id **ya validado contra Supabase
- * Auth**, no el payload de un JWT sin verificar: el token llega a
- * `fetchAuthUser()` / `requireAuth()` y se valida contra el servidor
- * de Auth antes de tocar la base de datos.
+ * EN: Opens a transaction with the given RLS role and claims.
+ * ES: Abre una transacción con el rol RLS y claims indicados.
+ * @param db EN: Drizzle database client / ES: cliente Drizzle de base de datos.
+ * @param role EN: RLS role to assume / ES: rol RLS a asumir.
+ * @param userId EN: Validated user id, null for service_role / ES: id de usuario validado, null para service_role.
+ * @param fn EN: Callback receiving the transactional db / ES: callback que recibe la db transaccional.
+ * @returns EN: Whatever the callback resolves / ES: lo que resuelva el callback.
  */
 export async function withRls<T>(
 	db: PostgresJsDatabase<typeof schema>,
@@ -65,15 +49,11 @@ export async function withRls<T>(
 ): Promise<T> {
 	return db.transaction(async (tx) => {
 		const claims = JSON.stringify(userId ? { sub: userId, role } : { role });
-		// Los dos `set_config` van en la misma sentencia: cada viaje de
-		// red cuesta latencia y la transacción se paga en cada petición.
 		await tx.execute(sql`
 			select
 				set_config('request.jwt.claims', ${claims}, true),
 				set_config('request.jwt.claim.sub', ${userId ?? ''}, true)
 		`);
-		// `SET LOCAL ROLE` no admite parámetros: el rol viene de
-		// código, nunca de la entrada del usuario.
 		await tx.execute(sql`set local role ${sql.raw(role)}`);
 		return fn(tx);
 	});

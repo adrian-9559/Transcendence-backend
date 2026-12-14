@@ -40,20 +40,45 @@ const signUp = jest.fn();
 const deleteUser = jest.fn();
 const listUsers = jest.fn();
 
+/**
+ * EN: Covers the auth.service suite.
+ * ES: Cubre la suite auth.service.
+ * @param ninguno
+ * @returns EN: Nothing. / ES: Nada.
+ */
 describe('auth.service', () => {
 	let testDb: TestDatabase;
 
+	/**
+	 * EN: Creates the test database and wires it for the suite.
+	 * ES: Crea la base de datos de test y la conecta para la suite.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	beforeAll(async () => {
 		testDb = await createTestDatabase();
 		await createAuthUser(testDb.sql, supabaseUserFixture.id);
 		useTestDatabase(testDb);
 	});
 
+	/**
+	 * EN: Closes the test database after the suite.
+	 * ES: Cierra la base de datos de test después de la suite.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	afterAll(async () => {
 		await testDb.close();
 	});
 
-	/** Siembra la fila de ajustes del usuario de prueba. */
+	/**
+	 * EN: Seeds the test profile row for the fixture user.
+	 * ES: Siembra la fila de perfil de test para el usuario fixture.
+	 * @param theme EN: Theme to store. / ES: Tema a guardar.
+	 * @param avatarShape EN: Avatar shape to store. / ES: Forma del avatar a guardar.
+	 * @param avatarEyes EN: Avatar eyes to store. / ES: Ojos del avatar a guardar.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	async function seedProfile(
 		theme: string,
 		avatarShape: string,
@@ -65,6 +90,12 @@ describe('auth.service', () => {
 			on conflict (user_id) do nothing`;
 	}
 
+	/**
+	 * EN: Resets mocks and database state before each test.
+	 * ES: Reinicia los mocks y el estado de la base de datos antes de cada test.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	beforeEach(async () => {
 		process.env = {
 			...process.env,
@@ -87,11 +118,27 @@ describe('auth.service', () => {
 		listUsers.mockResolvedValue({ data: { users: [] }, error: null });
 	});
 
+	/**
+	 * EN: Covers the login suite.
+	 * ES: Cubre la suite login.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	describe('login', () => {
-		beforeEach(() => {
-			// Sin fila en `profiles`: es el caso de una cuenta nueva.
-		});
+		/**
+		 * EN: Resets mocks and database state before each test.
+		 * ES: Reinicia los mocks y el estado de la base de datos antes de cada test.
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		beforeEach(() => {});
 
+		/**
+		 * EN: Covers "returns the public user and the session on success".
+		 * ES: Cubre "returns the public user and the session on success".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('returns the public user and the session on success', async () => {
 			signInWithPassword.mockResolvedValue({
 				data: { user: supabaseUserFixture, session: supabaseSessionFixture },
@@ -129,6 +176,12 @@ describe('auth.service', () => {
 			});
 		});
 
+		/**
+		 * EN: Covers "brings the stored settings inside the user".
+		 * ES: Cubre "brings the stored settings inside the user".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('brings the stored settings inside the user', async () => {
 			await seedProfile('violet', 'Hex flat', 'Stars');
 			signInWithPassword.mockResolvedValue({
@@ -147,6 +200,12 @@ describe('auth.service', () => {
 			});
 		});
 
+		/**
+		 * EN: Covers "throws 401 on invalid credentials".
+		 * ES: Cubre "throws 401 on invalid credentials".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('throws 401 on invalid credentials', async () => {
 			signInWithPassword.mockResolvedValue({
 				data: { user: null, session: null },
@@ -159,6 +218,12 @@ describe('auth.service', () => {
 			});
 		});
 
+		/**
+		 * EN: Covers "throws 500 when the response is incomplete".
+		 * ES: Cubre "throws 500 when the response is incomplete".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('throws 500 when the response is incomplete', async () => {
 			signInWithPassword.mockResolvedValue({
 				data: { user: supabaseUserFixture, session: null },
@@ -171,6 +236,12 @@ describe('auth.service', () => {
 			});
 		});
 
+		/**
+		 * EN: Covers "resolves a username to its email, case-insensitively".
+		 * ES: Cubre "resolves a username to its email, case-insensitively".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('resolves a username to its email, case-insensitively', async () => {
 			listUsers.mockResolvedValue({
 				data: {
@@ -198,6 +269,12 @@ describe('auth.service', () => {
 			expect(result.session?.accessToken).toBe('access-token-abc');
 		});
 
+		/**
+		 * EN: Covers "throws 401 for an unknown username without calling sign-in".
+		 * ES: Cubre "throws 401 for an unknown username without calling sign-in".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('throws 401 for an unknown username without calling sign-in', async () => {
 			await expect(
 				login({ username: 'nadie', password: 'x' }),
@@ -208,6 +285,12 @@ describe('auth.service', () => {
 			expect(signInWithPassword).not.toHaveBeenCalled();
 		});
 
+		/**
+		 * EN: Covers "throws 401 for an ambiguous username (legacy duplicates)".
+		 * ES: Cubre "throws 401 for an ambiguous username (legacy duplicates)".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('throws 401 for an ambiguous username (legacy duplicates)', async () => {
 			listUsers.mockResolvedValue({
 				data: {
@@ -234,6 +317,12 @@ describe('auth.service', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers the register suite.
+	 * ES: Cubre la suite register.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	describe('register', () => {
 		const input = {
 			email: 'ada@example.com',
@@ -245,6 +334,12 @@ describe('auth.service', () => {
 			user_metadata: { name: 'Ada Lovelace' },
 		} as never;
 
+		/**
+		 * EN: Covers "sends the name in user_metadata and returns user and session".
+		 * ES: Cubre "sends the name in user_metadata and returns user and session".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('sends the name in user_metadata and returns user and session', async () => {
 			signUp.mockResolvedValue({
 				data: { user: namedUser, session: supabaseSessionFixture },
@@ -266,6 +361,12 @@ describe('auth.service', () => {
 			expect(result.emailConfirmationRequired).toBe(false);
 		});
 
+		/**
+		 * EN: Covers "returns a null session when email confirmation is required".
+		 * ES: Cubre "returns a null session when email confirmation is required".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('returns a null session when email confirmation is required', async () => {
 			signUp.mockResolvedValue({
 				data: { user: namedUser, session: null },
@@ -279,6 +380,12 @@ describe('auth.service', () => {
 			expect(result.user.name).toBe('Ada Lovelace');
 		});
 
+		/**
+		 * EN: Covers "throws 409 when the email is already registered".
+		 * ES: Cubre "throws 409 when the email is already registered".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('throws 409 when the email is already registered', async () => {
 			signUp.mockResolvedValue({
 				data: { user: null, session: null },
@@ -287,6 +394,12 @@ describe('auth.service', () => {
 			await expect(register(input)).rejects.toMatchObject({ status: 409 });
 		});
 
+		/**
+		 * EN: Covers "throws 500 when the response has no user".
+		 * ES: Cubre "throws 500 when the response has no user".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('throws 500 when the response has no user', async () => {
 			signUp.mockResolvedValue({
 				data: { user: null, session: supabaseSessionFixture },
@@ -295,6 +408,12 @@ describe('auth.service', () => {
 			await expect(register(input)).rejects.toMatchObject({ status: 500 });
 		});
 
+		/**
+		 * EN: Covers "throws 409 when the name belongs to another account".
+		 * ES: Cubre "throws 409 when the name belongs to another account".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('throws 409 when the name belongs to another account', async () => {
 			listUsers.mockResolvedValue({
 				data: {
@@ -315,6 +434,12 @@ describe('auth.service', () => {
 			expect(signUp).not.toHaveBeenCalled();
 		});
 
+		/**
+		 * EN: Covers "throws 409 when the name is in the profiles table".
+		 * ES: Cubre "throws 409 when the name is in the profiles table".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('throws 409 when the name is in the profiles table', async () => {
 			await createAuthUser(testDb.sql, '22222222-2222-4222-8222-222222222222');
 			await testDb.sql`insert into profiles (user_id, name)
@@ -323,6 +448,12 @@ describe('auth.service', () => {
 			expect(signUp).not.toHaveBeenCalled();
 		});
 
+		/**
+		 * EN: Covers "allows reusing the casing variant of no other name".
+		 * ES: Cubre "allows reusing the casing variant of no other name".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('allows reusing the casing variant of no other name', async () => {
 			signUp.mockResolvedValue({
 				data: { user: namedUser, session: supabaseSessionFixture },
@@ -333,12 +464,35 @@ describe('auth.service', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers the logout suite.
+	 * ES: Cubre la suite logout.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	describe('logout', () => {
+		/**
+		 * EN: Stubs the global fetch with a successful Auth response.
+		 * ES: Sustituye el fetch global con una respuesta exitosa de Auth.
+		 * @returns EN: Jest spy on global fetch. / ES: Espía Jest sobre el fetch global.
+		 */
 		const fetchMock = () =>
 			jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true } as Response);
 
+		/**
+		 * EN: Restores mocked globals after each test.
+		 * ES: Restaura los globales mockeados después de cada test.
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		afterEach(() => jest.restoreAllMocks());
 
+		/**
+		 * EN: Covers "calls the Auth logout endpoint with the user token".
+		 * ES: Cubre "calls the Auth logout endpoint with the user token".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('calls the Auth logout endpoint with the user token', async () => {
 			const spy = fetchMock();
 
@@ -357,6 +511,12 @@ describe('auth.service', () => {
 			expect(result).toEqual({ loggedOut: true, scope: 'local' });
 		});
 
+		/**
+		 * EN: Covers "appends scope=global when asked".
+		 * ES: Cubre "appends scope=global when asked".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('appends scope=global when asked', async () => {
 			const spy = fetchMock();
 
@@ -369,6 +529,12 @@ describe('auth.service', () => {
 			expect(result).toEqual({ loggedOut: true, scope: 'global' });
 		});
 
+		/**
+		 * EN: Covers "throws 401 when the provider rejects the token".
+		 * ES: Cubre "throws 401 when the provider rejects the token".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('throws 401 when the provider rejects the token', async () => {
 			jest
 				.spyOn(global, 'fetch')
@@ -377,6 +543,12 @@ describe('auth.service', () => {
 			await expect(logout('caducado')).rejects.toMatchObject({ status: 401 });
 		});
 
+		/**
+		 * EN: Covers "throws 429 when the provider rate-limits".
+		 * ES: Cubre "throws 429 when the provider rate-limits".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('throws 429 when the provider rate-limits', async () => {
 			jest
 				.spyOn(global, 'fetch')
@@ -385,6 +557,12 @@ describe('auth.service', () => {
 			await expect(logout('token')).rejects.toMatchObject({ status: 429 });
 		});
 
+		/**
+		 * EN: Covers "throws 503 when the provider is down".
+		 * ES: Cubre "throws 503 when the provider is down".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('throws 503 when the provider is down', async () => {
 			jest
 				.spyOn(global, 'fetch')
@@ -393,12 +571,24 @@ describe('auth.service', () => {
 			await expect(logout('token')).rejects.toMatchObject({ status: 503 });
 		});
 
+		/**
+		 * EN: Covers "throws 503 on network failure".
+		 * ES: Cubre "throws 503 on network failure".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('throws 503 on network failure', async () => {
 			jest.spyOn(global, 'fetch').mockRejectedValue(new Error('down'));
 
 			await expect(logout('token')).rejects.toMatchObject({ status: 503 });
 		});
 
+		/**
+		 * EN: Covers "throws 400 on any other provider error".
+		 * ES: Cubre "throws 400 on any other provider error".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('throws 400 on any other provider error', async () => {
 			jest
 				.spyOn(global, 'fetch')
@@ -408,9 +598,21 @@ describe('auth.service', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers the deleteAccount suite.
+	 * ES: Cubre la suite deleteAccount.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	describe('deleteAccount', () => {
 		const userId = '11111111-1111-4111-8111-111111111111';
 
+		/**
+		 * EN: Covers "deletes the user through the admin API".
+		 * ES: Cubre "deletes the user through the admin API".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('deletes the user through the admin API', async () => {
 			deleteUser.mockResolvedValue({
 				data: { user: supabaseUserFixture },
@@ -423,6 +625,12 @@ describe('auth.service', () => {
 			expect(result).toEqual({ deleted: true, userId });
 		});
 
+		/**
+		 * EN: Covers "is idempotent when the user is already gone".
+		 * ES: Cubre "is idempotent when the user is already gone".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('is idempotent when the user is already gone', async () => {
 			deleteUser.mockResolvedValue({
 				data: { user: null },
@@ -435,6 +643,12 @@ describe('auth.service', () => {
 			});
 		});
 
+		/**
+		 * EN: Covers "is idempotent on a 404 without a known code".
+		 * ES: Cubre "is idempotent on a 404 without a known code".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('is idempotent on a 404 without a known code', async () => {
 			deleteUser.mockResolvedValue({
 				data: { user: null },
@@ -447,6 +661,12 @@ describe('auth.service', () => {
 			});
 		});
 
+		/**
+		 * EN: Covers "is idempotent on a bare 404".
+		 * ES: Cubre "is idempotent on a bare 404".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('is idempotent on a bare 404', async () => {
 			deleteUser.mockResolvedValue({
 				data: { user: null },
@@ -459,6 +679,12 @@ describe('auth.service', () => {
 			});
 		});
 
+		/**
+		 * EN: Covers "throws 500 on an invalid service role key".
+		 * ES: Cubre "throws 500 on an invalid service role key".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('throws 500 on an invalid service role key', async () => {
 			deleteUser.mockResolvedValue({
 				data: { user: null },
@@ -471,7 +697,19 @@ describe('auth.service', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers the getSettings suite.
+	 * ES: Cubre la suite getSettings.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	describe('getSettings', () => {
+		/**
+		 * EN: Covers "extracts theme and avatar from an already validated user".
+		 * ES: Cubre "extracts theme and avatar from an already validated user".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('extracts theme and avatar from an already validated user', () => {
 			expect(
 				getSettings({
@@ -492,7 +730,19 @@ describe('auth.service', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers the updateSettings suite.
+	 * ES: Cubre la suite updateSettings.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	describe('updateSettings', () => {
+		/**
+		 * EN: Resets mocks and database state before each test.
+		 * ES: Reinicia los mocks y el estado de la base de datos antes de cada test.
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		beforeEach(() => {
 			getUser.mockResolvedValue({
 				data: { user: supabaseUserFixture },
@@ -500,6 +750,12 @@ describe('auth.service', () => {
 			});
 		});
 
+		/**
+		 * EN: Covers "merges the input with the stored row and upserts it".
+		 * ES: Cubre "merges the input with the stored row and upserts it".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('merges the input with the stored row and upserts it', async () => {
 			await seedProfile('violet', 'Hex flat', 'Stars');
 
@@ -520,6 +776,12 @@ describe('auth.service', () => {
 			});
 		});
 
+		/**
+		 * EN: Covers "throws 401 when the token is rejected before touching profiles".
+		 * ES: Cubre "throws 401 when the token is rejected before touching profiles".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('throws 401 when the token is rejected before touching profiles', async () => {
 			getUser.mockResolvedValue({
 				data: { user: null },
@@ -534,11 +796,29 @@ describe('auth.service', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers the getCurrentUser suite.
+	 * ES: Cubre la suite getCurrentUser.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	describe('getCurrentUser', () => {
+		/**
+		 * EN: Resets mocks and database state before each test.
+		 * ES: Reinicia los mocks y el estado de la base de datos antes de cada test.
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		beforeEach(async () => {
 			await testDb.sql`delete from profiles`;
 		});
 
+		/**
+		 * EN: Covers "resolves the user behind a valid token".
+		 * ES: Cubre "resolves the user behind a valid token".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('resolves the user behind a valid token', async () => {
 			getUser.mockResolvedValue({
 				data: { user: supabaseUserFixture },
@@ -549,6 +829,12 @@ describe('auth.service', () => {
 			expect(user.email).toBe('ada@example.com');
 		});
 
+		/**
+		 * EN: Covers "throws 401 when the token is rejected".
+		 * ES: Cubre "throws 401 when the token is rejected".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('throws 401 when the token is rejected', async () => {
 			getUser.mockResolvedValue({
 				data: { user: null },
@@ -559,6 +845,12 @@ describe('auth.service', () => {
 			});
 		});
 
+		/**
+		 * EN: Covers "throws 401 when there is no user but no error".
+		 * ES: Cubre "throws 401 when there is no user but no error".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('throws 401 when there is no user but no error', async () => {
 			getUser.mockResolvedValue({ data: { user: null }, error: null });
 			await expect(getCurrentUser('raro')).rejects.toMatchObject({
@@ -567,7 +859,19 @@ describe('auth.service', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers the toPublicUser suite.
+	 * ES: Cubre la suite toPublicUser.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	describe('toPublicUser', () => {
+		/**
+		 * EN: Covers "never leaks supabase auth metadata".
+		 * ES: Cubre "never leaks supabase auth metadata".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('never leaks supabase auth metadata', () => {
 			const user = toPublicUser(
 				supabaseUserFixture,
@@ -588,6 +892,12 @@ describe('auth.service', () => {
 			expect(user.raw_app_meta_data).toBeUndefined();
 		});
 
+		/**
+		 * EN: Covers "maps a missing email to an empty string".
+		 * ES: Cubre "maps a missing email to an empty string".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('maps a missing email to an empty string', () => {
 			const user = toPublicUser(
 				{
@@ -599,6 +909,12 @@ describe('auth.service', () => {
 			expect(user.email).toBe('');
 		});
 
+		/**
+		 * EN: Covers "maps a missing last sign-in to null".
+		 * ES: Cubre "maps a missing last sign-in to null".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('maps a missing last sign-in to null', () => {
 			const user = toPublicUser(
 				{
@@ -610,6 +926,12 @@ describe('auth.service', () => {
 			expect(user.lastSignInAt).toBeNull();
 		});
 
+		/**
+		 * EN: Covers "maps the name from user_metadata".
+		 * ES: Cubre "maps the name from user_metadata".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('maps the name from user_metadata', () => {
 			const user = toPublicUser(
 				{
@@ -621,12 +943,24 @@ describe('auth.service', () => {
 			expect(user.name).toBe('Ada Lovelace');
 		});
 
+		/**
+		 * EN: Covers "maps a missing name to null".
+		 * ES: Cubre "maps a missing name to null".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('maps a missing name to null', () => {
 			expect(
 				toPublicUser(supabaseUserFixture, emptyProfileView()).name,
 			).toBeNull();
 		});
 
+		/**
+		 * EN: Covers "maps a blank or non-string name to null, never a 500".
+		 * ES: Cubre "maps a blank or non-string name to null, never a 500".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('maps a blank or non-string name to null, never a 500', () => {
 			for (const name of ['   ', 42, null, undefined]) {
 				const user = toPublicUser(
@@ -640,6 +974,12 @@ describe('auth.service', () => {
 			}
 		});
 
+		/**
+		 * EN: Covers "attaches the settings from the profiles table".
+		 * ES: Cubre "attaches the settings from the profiles table".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('attaches the settings from the profiles table', () => {
 			const user = toPublicUser(supabaseUserFixture, {
 				...emptyProfileView(),
@@ -654,6 +994,12 @@ describe('auth.service', () => {
 			});
 		});
 
+		/**
+		 * EN: Covers "maps an absent user_metadata to a null name, never a 500".
+		 * ES: Cubre "maps an absent user_metadata to a null name, never a 500".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('maps an absent user_metadata to a null name, never a 500', () => {
 			const user = toPublicUser(
 				{
@@ -666,7 +1012,19 @@ describe('auth.service', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers the toSession suite.
+	 * ES: Cubre la suite toSession.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	describe('toSession', () => {
+		/**
+		 * EN: Covers "falls back to 0 when the session has no expiry timestamp".
+		 * ES: Cubre "falls back to 0 when the session has no expiry timestamp".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('falls back to 0 when the session has no expiry timestamp', () => {
 			const session = toSession({
 				access_token: 'a',
@@ -678,12 +1036,36 @@ describe('auth.service', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers the mapLoginError suite.
+	 * ES: Cubre la suite mapLoginError.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	describe('mapLoginError', () => {
+		/**
+		 * EN: Resets mocks and database state before each test.
+		 * ES: Reinicia los mocks y el estado de la base de datos antes de cada test.
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		beforeEach(() =>
 			jest.spyOn(logger, 'warn').mockImplementation(() => undefined),
 		);
+		/**
+		 * EN: Restores mocked globals after each test.
+		 * ES: Restaura los globales mockeados después de cada test.
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		afterEach(() => jest.restoreAllMocks());
 
+		/**
+		 * EN: Covers this case.
+		 * ES: Cubre este caso.
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it.each([
 			[{ code: 'invalid_credentials' }, 401, 'INVALID_CREDENTIALS'],
 			[{ code: 'user_not_found' }, 401, 'INVALID_CREDENTIALS'],
@@ -702,6 +1084,12 @@ describe('auth.service', () => {
 			expect(mapped.code).toBe(code);
 		});
 
+		/**
+		 * EN: Covers "never reveals that an email exists".
+		 * ES: Cubre "never reveals that an email exists".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('never reveals that an email exists', () => {
 			expect(mapLoginError({ code: 'email_exists' }).message).toBe(
 				mapLoginError({ code: 'invalid_credentials' }).message,
@@ -711,6 +1099,12 @@ describe('auth.service', () => {
 			);
 		});
 
+		/**
+		 * EN: Covers "falls back to the provider message when there is no code".
+		 * ES: Cubre "falls back to the provider message when there is no code".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('falls back to the provider message when there is no code', () => {
 			expect(mapLoginError({ message: 'Email not confirmed' }).code).toBe(
 				'EMAIL_NOT_CONFIRMED',
@@ -720,6 +1114,12 @@ describe('auth.service', () => {
 			);
 		});
 
+		/**
+		 * EN: Covers "pasa el mensaje del proveedor si el email no es válido".
+		 * ES: Cubre "pasa el mensaje del proveedor si el email no es válido".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('pasa el mensaje del proveedor si el email no es válido', () => {
 			const mapped = mapLoginError({
 				code: 'validation_failed',
@@ -734,6 +1134,12 @@ describe('auth.service', () => {
 			);
 		});
 
+		/**
+		 * EN: Covers "has a message for every login error code".
+		 * ES: Cubre "has a message for every login error code".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('has a message for every login error code', () => {
 			for (const code of loginErrorCodes) {
 				const mapped = mapLoginError({
@@ -749,6 +1155,12 @@ describe('auth.service', () => {
 			}
 		});
 
+		/**
+		 * EN: Covers "logs the real supabase code".
+		 * ES: Cubre "logs the real supabase code".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('logs the real supabase code', () => {
 			mapLoginError({ code: 'email_not_confirmed' });
 			expect(logger.warn).toHaveBeenCalledWith(
@@ -757,12 +1169,36 @@ describe('auth.service', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers the mapRegisterError suite.
+	 * ES: Cubre la suite mapRegisterError.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	describe('mapRegisterError', () => {
+		/**
+		 * EN: Resets mocks and database state before each test.
+		 * ES: Reinicia los mocks y el estado de la base de datos antes de cada test.
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		beforeEach(() =>
 			jest.spyOn(logger, 'warn').mockImplementation(() => undefined),
 		);
+		/**
+		 * EN: Restores mocked globals after each test.
+		 * ES: Restaura los globales mockeados después de cada test.
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		afterEach(() => jest.restoreAllMocks());
 
+		/**
+		 * EN: Covers this case.
+		 * ES: Cubre este caso.
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it.each([
 			[{ code: 'user_already_exists' }, 409],
 			[{ code: 'email_exists' }, 409],
@@ -779,18 +1215,36 @@ describe('auth.service', () => {
 			expect(mapRegisterError(error).status).toBe(status);
 		});
 
+		/**
+		 * EN: Covers "falls back to a generic message on a 422 without one".
+		 * ES: Cubre "falls back to a generic message on a 422 without one".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('falls back to a generic message on a 422 without one', () => {
 			expect(mapRegisterError({ status: 422 }).message).toBe(
 				'Password does not meet the requirements',
 			);
 		});
 
+		/**
+		 * EN: Covers "tells the user the email is taken".
+		 * ES: Cubre "tells the user the email is taken".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('tells the user the email is taken', () => {
 			expect(mapRegisterError({ code: 'user_already_exists' }).message).toBe(
 				'This email is already registered',
 			);
 		});
 
+		/**
+		 * EN: Covers "passes the provider password message through".
+		 * ES: Cubre "passes the provider password message through".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('passes the provider password message through', () => {
 			expect(
 				mapRegisterError({
@@ -800,12 +1254,24 @@ describe('auth.service', () => {
 			).toBe('Password should be at least 6 characters.');
 		});
 
+		/**
+		 * EN: Covers "hides unknown provider messages behind a generic 400".
+		 * ES: Cubre "hides unknown provider messages behind a generic 400".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('hides unknown provider messages behind a generic 400', () => {
 			expect(mapRegisterError({ code: 'odd' }).message).toBe(
 				'Registration failed',
 			);
 		});
 
+		/**
+		 * EN: Covers "passes other provider 4xx messages through".
+		 * ES: Cubre "passes other provider 4xx messages through".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('passes other provider 4xx messages through', () => {
 			expect(
 				mapRegisterError({
@@ -815,6 +1281,12 @@ describe('auth.service', () => {
 			).toBe('Signups not allowed for this instance');
 		});
 
+		/**
+		 * EN: Covers "passes the provider rate-limit message through".
+		 * ES: Cubre "passes the provider rate-limit message through".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('passes the provider rate-limit message through', () => {
 			expect(
 				mapRegisterError({
@@ -824,6 +1296,12 @@ describe('auth.service', () => {
 			).toBe('Email rate limit exceeded');
 		});
 
+		/**
+		 * EN: Covers "falls back to a generic message on a 429 without one".
+		 * ES: Cubre "falls back to a generic message on a 429 without one".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('falls back to a generic message on a 429 without one', () => {
 			expect(mapRegisterError({ status: 429 }).message).toBe(
 				'Too many attempts. Try again later',
@@ -831,12 +1309,36 @@ describe('auth.service', () => {
 		});
 	});
 
+	/**
+	 * EN: Covers the mapDeleteError suite.
+	 * ES: Cubre la suite mapDeleteError.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	describe('mapDeleteError', () => {
+		/**
+		 * EN: Resets mocks and database state before each test.
+		 * ES: Reinicia los mocks y el estado de la base de datos antes de cada test.
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		beforeEach(() =>
 			jest.spyOn(logger, 'warn').mockImplementation(() => undefined),
 		);
+		/**
+		 * EN: Restores mocked globals after each test.
+		 * ES: Restaura los globales mockeados después de cada test.
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		afterEach(() => jest.restoreAllMocks());
 
+		/**
+		 * EN: Covers "maps %p to %i".
+		 * ES: Cubre "maps %p to %i".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it.each([
 			[{ status: 429 }, 429],
 			[{ status: 503 }, 503],
@@ -846,6 +1348,12 @@ describe('auth.service', () => {
 			expect(mapDeleteError(error).status).toBe(status);
 		});
 
+		/**
+		 * EN: Covers "hides misconfiguration details behind a generic 500".
+		 * ES: Cubre "hides misconfiguration details behind a generic 500".
+		 * @param ninguno
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		it('hides misconfiguration details behind a generic 500', () => {
 			expect(
 				mapDeleteError({ code: 'invalid_api_key', status: 401 }).message,

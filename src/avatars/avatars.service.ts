@@ -44,8 +44,11 @@ export interface AvatarResponse {
 }
 
 /**
- * `POST /api/auth/avatar` — sube (o reemplaza) la foto del portador del
- * token. Responde con la URL pública; la fila guarda solo la ruta.
+ * EN: Uploads or replaces the bearer avatar photo and returns its URL.
+ * ES: Sube o reemplaza la foto del avatar del portador y devuelve su URL.
+ * @param accessToken EN: Bearer access token of the requester. / ES: Token Bearer del solicitante.
+ * @param file EN: Buffer and mimetype to upload. / ES: Buffer y mimetype a subir.
+ * @returns EN: Public URL of the new photo. / ES: URL pública de la foto nueva.
  */
 export async function uploadAvatar(
 	accessToken: string,
@@ -72,8 +75,10 @@ export async function uploadAvatar(
 }
 
 /**
- * `DELETE /api/auth/avatar` — quita la foto del portador del token y
- * borra el objeto. Idempotente: sin foto se responde éxito igual.
+ * EN: Removes the bearer avatar photo and its storage object.
+ * ES: Quita la foto del avatar del portador y su objeto almacenado.
+ * @param accessToken EN: Bearer access token of the requester. / ES: Token Bearer del solicitante.
+ * @returns EN: Response with null URL. / ES: Respuesta con URL nula.
  */
 export async function removeAvatar(
 	accessToken: string,
@@ -89,7 +94,14 @@ export async function removeAvatar(
 	return { avatarUrl: null };
 }
 
-/** Borra el objeto anterior; si falla, aviso al log sin romper la petición. */
+/**
+ * EN: Deletes the previous storage object unless it is the current one.
+ * ES: Borra el objeto anterior salvo que sea el actual.
+ * @param admin EN: Supabase admin client. / ES: Cliente admin de Supabase.
+ * @param previousUrl EN: Previous public URL or null. / ES: URL pública anterior o null.
+ * @param currentPath EN: Current object path or null. / ES: Ruta del objeto actual o null.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 async function removeObjectIfExists(
 	admin: ReturnType<typeof getSupabaseAdminClient>,
 	previousUrl: string | null,
@@ -103,14 +115,24 @@ async function removeObjectIfExists(
 	}
 }
 
-/** Extensión para un MIME ya validado por el `fileFilter` de la ruta. */
+/**
+ * EN: Resolves the file extension for an already validated MIME type.
+ * ES: Resuelve la extensión para un MIME ya validado.
+ * @param mimetype EN: Validated MIME type. / ES: MIME ya validado.
+ * @returns EN: File extension. / ES: Extensión del fichero.
+ */
 function extensionFor(mimetype: string): string {
 	const ext = (AVATAR_MIME_TYPES as Record<string, string>)[mimetype];
 	if (!ext) throw ApiError.badRequest('Avatar file must be JPEG, PNG or WebP');
 	return ext;
 }
 
-/** Ruta del objeto a partir de su URL pública, o null si no es nuestra. */
+/**
+ * EN: Extracts the bucket path from a public URL, or null when foreign.
+ * ES: Extrae la ruta del bucket desde una URL pública, o null si es ajena.
+ * @param url EN: Public avatar URL. / ES: URL pública del avatar.
+ * @returns EN: Bucket path or null. / ES: Ruta del bucket o null.
+ */
 function pathFromPublicUrl(url: string): string | null {
 	const prefix = `${validateEnv().SUPABASE_URL}/storage/v1/object/public/${AVATAR_BUCKET}/`;
 	return url.startsWith(prefix) ? url.slice(prefix.length) : null;
