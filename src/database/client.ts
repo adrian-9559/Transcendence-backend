@@ -22,28 +22,22 @@ export type { Db } from './rls';
  * `auth.uid()`, así que la consulta no necesita ni saber ni filtrar
  * por el propietario de la fila. El filtro va **además** en el
  * código (defensa en profundidad): si el filtro falla, la RLS sigue
- *挡住了.
+ * 挡住了.
  */
 
 let pool: Sql | null = null;
 let db: PostgresJsDatabase<typeof schema> | null = null;
 
 /**
- * Conexión (pool) a Postgres. Se cachea: abrir una conexión por
- * petición es caro y el pooler de Supabase no lo agradece.
+ * EN: Returns the cached Postgres connection pool.
+ * ES: Devuelve el pool de conexiones Postgres cacheado.
+ * @returns EN: Shared Sql pool instance / ES: instancia compartida del pool Sql.
  */
 function getPool(): Sql {
 	if (pool) return pool;
 	const env = validateEnv();
 	pool = postgres(env.SUPABASE_DB_URL, {
-		// Obligatorio con el pooler de Supabase en modo transacción: las
-		// sentencias preparadas sobreviven al cambio de conexión de
-		// backend y Postgres se queja ("prepared statement already
-		// exists").
 		prepare: false,
-		// Pocas conexiones: el plan de Render es de 0,1 CPU y el pooler
-		// de Supabase multiplexa. Menos conexiones, menos latencia por
-		// culpa del propio servidor.
 		max: 5,
 		idle_timeout: 20,
 		connect_timeout: 10,
@@ -52,8 +46,9 @@ function getPool(): Sql {
 }
 
 /**
- * Cliente de Drizzle sobre el pool. Sin rol: es el nivel "crudo", con
- * el rol `postgres` (que ignora la RLS). Solo lo usa el migrador.
+ * EN: Returns the raw Drizzle client without RLS role.
+ * ES: Devuelve el cliente Drizzle crudo sin rol de RLS.
+ * @returns EN: Shared Drizzle database client / ES: cliente Drizzle compartido.
  */
 export function getDb(): PostgresJsDatabase<typeof schema> {
 	if (db) return db;
@@ -62,10 +57,11 @@ export function getDb(): PostgresJsDatabase<typeof schema> {
 }
 
 /**
- * Transacción con el rol del usuario y sus claims de RLS.
- *
- * `userId` es el id **validado contra Supabase Auth**: es lo que
- * acaba viendo `auth.uid()` en las políticas.
+ * EN: Runs a callback in a transaction with the user's RLS role.
+ * ES: Ejecuta un callback en una transacción con el rol RLS del usuario.
+ * @param userId EN: Validated user id seen as auth.uid() / ES: id de usuario validado visto como auth.uid().
+ * @param fn EN: Callback receiving the transactional db / ES: callback que recibe la db transaccional.
+ * @returns EN: Whatever the callback resolves / ES: lo que resuelva el callback.
  */
 export function withUserDb<T>(
 	userId: string,
@@ -75,18 +71,20 @@ export function withUserDb<T>(
 }
 
 /**
- * Transacción con `service_role`: ignora la RLS.
- *
- * Se usa para lo que las políticas no pueden expresar (invitar a
- * alguien a un grupo, listar los miembros, enriquecer perfiles de
- * otros). Cada uso debe estar justificado por una comprobación
- * previa en el código.
+ * EN: Runs a callback in a transaction with service_role bypassing RLS.
+ * ES: Ejecuta un callback en una transacción con service_role sin RLS.
+ * @param fn EN: Callback receiving the transactional db / ES: callback que recibe la db transaccional.
+ * @returns EN: Whatever the callback resolves / ES: lo que resuelva el callback.
  */
 export function withAdminDb<T>(fn: (db: Db) => Promise<T>): Promise<T> {
 	return withRls(getDb(), 'service_role', null, fn);
 }
 
-/** Cierra el pool. Se llama al apagar el servidor. */
+/**
+ * EN: Closes the pool when the server shuts down.
+ * ES: Cierra el pool al apagar el servidor.
+ * @returns EN: Nothing; returns early when no pool is open / ES: Nada; retorna antes si no hay pool abierto.
+ */
 export async function closeDb(): Promise<void> {
 	if (!pool) return;
 	const closing = pool;
@@ -96,7 +94,11 @@ export async function closeDb(): Promise<void> {
 	logger.log('Database pool closed');
 }
 
-/** Solo para tests: cierra el pool aunque el proceso siga vivo. */
+/**
+ * EN: Closes the pool for tests while the process stays alive.
+ * ES: Cierra el pool para los tests aunque el proceso siga vivo.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 export async function resetDb(): Promise<void> {
 	await closeDb();
 }

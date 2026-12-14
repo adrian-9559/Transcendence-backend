@@ -7,11 +7,10 @@ type AsyncRequestHandler = (
 ) => unknown;
 
 /**
- * Express no captura rechazos de handlers `async`: sin esto, un `await`
- * fallido tumba el proceso en vez de llegar al errorHandler. Encadena el
- * handler en una promesa para absorber tanto los throws síncronos como
- * las promesas rechazadas. El valor que devuelve el handler se ignora:
- * la respuesta se escribe con `sendOk` o se lanza un `ApiError`.
+ * EN: Wraps an async handler so rejections reach the error middleware.
+ * ES: Envuelve un handler async para que los rechazos lleguen al middleware de errores.
+ * @param handler EN: Async handler to wrap / ES: handler async a envolver.
+ * @returns EN: Sync Express handler that forwards errors to next / ES: handler Express síncrono que reenvía errores a next.
  */
 export function asyncHandler(handler: AsyncRequestHandler): RequestHandler {
 	return (req, res, next) => {

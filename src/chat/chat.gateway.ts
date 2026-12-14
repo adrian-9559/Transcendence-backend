@@ -49,14 +49,20 @@ export interface ConnectionRegistry {
 }
 
 /**
- * Conexiones abiertas por usuario. En memoria: con una sola instancia
- * (nuestro caso en Render) basta. Si algún día hay varias, este es el
- * punto a sustituir por Redis pub/sub; el gateway solo usa esta
- * interfaz y no sabría la diferencia.
+ * EN: Creates an in-memory registry of open sockets per user.
+ * ES: Crea un registro en memoria de sockets abiertos por usuario.
+ * @returns EN: Registry backed by a user-to-sockets map. / ES: Registro basado en un mapa de usuario a sockets.
  */
 export function createConnectionRegistry(): ConnectionRegistry {
 	const connections = new Map<string, Set<WebSocket>>();
 	return {
+		/**
+		 * EN: Registers a socket for a user, creating the set when missing.
+		 * ES: Registra un socket para un usuario, creando el conjunto si falta.
+		 * @param userId EN: Owner user id. / ES: Identificador del usuario dueño.
+		 * @param socket EN: Open socket to track. / ES: Socket abierto a registrar.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		add(userId, socket) {
 			let sockets = connections.get(userId);
 			if (!sockets) {
@@ -65,20 +71,43 @@ export function createConnectionRegistry(): ConnectionRegistry {
 			}
 			sockets.add(socket);
 		},
+		/**
+		 * EN: Unregisters a socket and drops the user entry when empty.
+		 * ES: Elimina un socket y borra la entrada si queda vacía.
+		 * @param userId EN: Owner user id. / ES: Identificador del usuario dueño.
+		 * @param socket EN: Socket to remove. / ES: Socket a eliminar.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		remove(userId, socket) {
 			const sockets = connections.get(userId);
 			if (!sockets) return;
 			sockets.delete(socket);
 			if (sockets.size === 0) connections.delete(userId);
 		},
+		/**
+		 * EN: Returns the open sockets of a user or an empty set.
+		 * ES: Devuelve los sockets abiertos de un usuario o un conjunto vacío.
+		 * @param userId EN: Owner user id. / ES: Identificador del usuario dueño.
+		 * @returns EN: Stored socket set / empty set when the user has none. / ES: Conjunto guardado / conjunto vacío si el usuario no tiene.
+		 */
 		get(userId) {
 			return connections.get(userId) ?? new Set();
 		},
+		/**
+		 * EN: Counts every open socket across all users.
+		 * ES: Cuenta todos los sockets abiertos de todos los usuarios.
+		 * @returns EN: Total number of sockets. / ES: Número total de sockets.
+		 */
 		count() {
 			let total = 0;
 			for (const sockets of connections.values()) total += sockets.size;
 			return total;
 		},
+		/**
+		 * EN: Lists user ids with at least one open socket.
+		 * ES: Lista los userId con al menos un socket abierto.
+		 * @returns EN: Online user ids without duplicates. / ES: Identificadores en línea sin duplicados.
+		 */
 		ids() {
 			return [...connections.keys()];
 		},
@@ -98,8 +127,10 @@ export interface HeartbeatSocket {
 }
 
 /**
- * Una pasada del heartbeat: termina los sockets que no respondieron
- * al último ping y marca el resto para comprobar en la siguiente.
+ * EN: Runs one heartbeat pass over the given sockets.
+ * ES: Ejecuta una pasada de latido sobre los sockets dados.
+ * @param clients EN: Sockets to probe with ping. / ES: Sockets a comprobar con ping.
+ * @returns EN: Nothing. / ES: Nada.
  */
 export function heartbeatTick(clients: Set<HeartbeatSocket>): void {
 	for (const socket of clients) {
@@ -113,11 +144,11 @@ export function heartbeatTick(clients: Set<HeartbeatSocket>): void {
 }
 
 /**
- * Engancha el chat al servidor HTTP ya existente (`ws` con `path`:
- * solo atiende upgrades a `/api/chat`). El primer frame debe ser
- * `auth` con el Bearer (nunca en query: acabaría en los logs de
- * acceso); a partir de ahí, frames `send` que se persisten y se
- * entregan si el destinatario está conectado.
+ * EN: Attaches the chat WebSocket gateway to an existing HTTP server.
+ * ES: Conecta el gateway WebSocket del chat a un servidor HTTP existente.
+ * @param server EN: HTTP server receiving /api/chat upgrades. / ES: Servidor HTTP que recibe upgrades a /api/chat.
+ * @param options EN: Registry and timeout overrides. / ES: Registro y tiempos opcionales.
+ * @returns EN: Close function and connection registry. / ES: Función de cierre y registro de conexiones.
  */
 export function attachChatGateway(
 	server: HttpServer,
@@ -128,53 +159,109 @@ export function attachChatGateway(
 	const heartbeatMs = options.heartbeatMs ?? HEARTBEAT_MS;
 	const wss = new WebSocketServer({ server, path: '/api/chat' });
 
-	wss.on('connection', (socket: ChatSocket) => {
-		socket.isAlive = true;
-		socket.on('pong', () => {
+	wss.on(
+		'connection',
+		/**
+		 * EN: Registers a new socket and enforces the auth timeout.
+		 * ES: Registra un socket nuevo y aplica el tiempo límite de auth.
+		 * @param socket EN: Freshly connected chat socket. / ES: Socket de chat recién conectado.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		(socket: ChatSocket) => {
 			socket.isAlive = true;
-		});
-
-		const authTimer = setTimeout(() => {
-			socket.close(CLOSE_AUTH_REQUIRED, 'Authentication required');
-		}, authTimeoutMs);
-		// Que el timer no mantenga vivo el proceso en tests.
-		authTimer.unref();
-
-		socket.on('message', (raw) => {
-			void handleMessage(
-				socket,
-				rawDataToString(raw),
-				authTimer,
-				registry,
-				wss,
+			socket.on(
+				'pong',
+				/**
+				 * EN: Marks the socket as alive after a pong.
+				 * ES: Marca el socket como vivo tras un pong.
+				 * @returns EN: Nothing. / ES: Nada.
+				 */
+				() => {
+					socket.isAlive = true;
+				},
 			);
-		});
-		socket.on('close', () => {
-			clearTimeout(authTimer);
-			if (!socket.userId) return;
-			const userId = socket.userId;
-			registry.remove(userId, socket);
-			if (registry.get(userId).size > 0) return;
-			broadcastAll(wss, {
-				type: 'presence_changed',
-				userId,
-				online: false,
-			} satisfies ChatPresenceChangedFrame);
-		});
-		socket.on('error', () => {
-			// El 'close' posterior limpia el registro; aquí no se hace nada.
-		});
-	});
+
+			const authTimer = setTimeout(
+				/**
+				 * EN: Closes sockets missing the first auth frame in time.
+				 * ES: Cierra sockets sin primer frame de auth a tiempo.
+				 * @returns EN: Nothing. / ES: Nada.
+				 */
+				() => {
+					socket.close(CLOSE_AUTH_REQUIRED, 'Authentication required');
+				},
+				authTimeoutMs,
+			);
+			authTimer.unref();
+
+			socket.on(
+				'message',
+				/**
+				 * EN: Routes one raw frame to the message handler.
+				 * ES: Deriva un frame crudo al manejador de mensajes.
+				 * @param raw EN: Raw WebSocket frame payload. / ES: Contenido crudo del frame.
+				 * @returns EN: Nothing. / ES: Nada.
+				 */
+				(raw) => {
+					void handleMessage(
+						socket,
+						rawDataToString(raw),
+						authTimer,
+						registry,
+						wss,
+					);
+				},
+			);
+			socket.on(
+				'close',
+				/**
+				 * EN: Cleans the registry and broadcasts offline presence.
+				 * ES: Limpia el registro y difunde la presencia offline.
+				 * @returns EN: Nothing. / ES: Nada.
+				 */
+				() => {
+					clearTimeout(authTimer);
+					if (!socket.userId) return;
+					const userId = socket.userId;
+					registry.remove(userId, socket);
+					if (registry.get(userId).size > 0) return;
+					broadcastAll(wss, {
+						type: 'presence_changed',
+						userId,
+						online: false,
+					} satisfies ChatPresenceChangedFrame);
+				},
+			);
+			socket.on(
+				'error',
+				/**
+				 * EN: Ignores socket errors handled later by close.
+				 * ES: Ignora errores del socket que cierra después.
+				 * @returns EN: Nothing. / ES: Nada.
+				 */
+				() => {},
+			);
+		},
+	);
 
 	const heartbeat = setInterval(
+		/**
+		 * EN: Runs the heartbeat pass over all clients.
+		 * ES: Ejecuta la pasada de latido sobre todos los clientes.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		() => heartbeatTick(wss.clients as Set<HeartbeatSocket>),
 		heartbeatMs,
 	);
 	heartbeat.unref();
 
-	// Los avisos de grupo llegan por REST (borrado, salidas): el bus los
-	// reparte a los sockets de los miembros (ver chat.events.ts). Un
-	// fallo al avisar no puede tumbar lo que ya ocurrió en la BD.
+	/**
+	 * EN: Announces a group event without failing the REST caller.
+	 * ES: Anuncia un evento de grupo sin fallar a quien llamó por REST.
+	 * @param what EN: Short description for the warning log. / ES: Descripción corta para el aviso.
+	 * @param send EN: Broadcast action to attempt. / ES: Acción de difusión a intentar.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	const announce = (what: string, send: () => void) => {
 		try {
 			send();
@@ -187,25 +274,51 @@ export function attachChatGateway(
 		}
 	};
 	const unsubscribers = [
-		onGroupDeleted((event) =>
-			announce(`the deleted group ${event.groupId}`, () =>
-				broadcastGroupDeleted(registry, event),
-			),
+		onGroupDeleted(
+			/**
+			 * EN: Forwards a group-deleted event to member sockets.
+			 * ES: Reenvía un evento de grupo borrado a los sockets miembros.
+			 * @param event EN: Deleted group payload. / ES: Datos del grupo borrado.
+			 * @returns EN: Nothing. / ES: Nada.
+			 */
+			(event) =>
+				announce(`the deleted group ${event.groupId}`, () =>
+					broadcastGroupDeleted(registry, event),
+				),
 		),
-		onMemberAdded((event) =>
-			announce(`the member added to ${event.groupId}`, () =>
-				broadcastMemberAdded(registry, event),
-			),
+		onMemberAdded(
+			/**
+			 * EN: Forwards a member-added event to member sockets.
+			 * ES: Reenvía un evento de miembro añadido a los sockets miembros.
+			 * @param event EN: Added member payload. / ES: Datos del miembro añadido.
+			 * @returns EN: Nothing. / ES: Nada.
+			 */
+			(event) =>
+				announce(`the member added to ${event.groupId}`, () =>
+					broadcastMemberAdded(registry, event),
+				),
 		),
-		onMemberRemoved((event) =>
-			announce(`the member removed from ${event.groupId}`, () =>
-				broadcastMemberRemoved(registry, event),
-			),
+		onMemberRemoved(
+			/**
+			 * EN: Forwards a member-removed event to member sockets.
+			 * ES: Reenvía un evento de miembro eliminado a los sockets miembros.
+			 * @param event EN: Removed member payload. / ES: Datos del miembro eliminado.
+			 * @returns EN: Nothing. / ES: Nada.
+			 */
+			(event) =>
+				announce(`the member removed from ${event.groupId}`, () =>
+					broadcastMemberRemoved(registry, event),
+				),
 		),
 	];
 
 	return {
 		registry,
+		/**
+		 * EN: Stops timers, listeners and closes every client socket.
+		 * ES: Detiene temporizadores, suscripciones y cierra cada socket.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
 		close: () => {
 			clearInterval(heartbeat);
 			for (const unsubscribe of unsubscribers) {
@@ -220,9 +333,11 @@ export function attachChatGateway(
 }
 
 /**
- * Avisa a los sockets de los miembros de que el grupo ya no existe.
- * Silencioso con los sockets cerrados: no es un error, simplemente no
- * hay a quién avisar.
+ * EN: Notifies member sockets that a group no longer exists.
+ * ES: Avisa a los sockets miembros de que el grupo ya no existe.
+ * @param registry EN: Registry of open sockets. / ES: Registro de sockets abiertos.
+ * @param event EN: Deleted group payload. / ES: Datos del grupo borrado.
+ * @returns EN: Nothing. / ES: Nada.
  */
 export function broadcastGroupDeleted(
 	registry: ConnectionRegistry,
@@ -237,9 +352,11 @@ export function broadcastGroupDeleted(
 }
 
 /**
- * Avisa a los sockets de los miembros de que alguien ha entrado en el
- * grupo. El que entra también lo recibe: así su cliente puede abrir la
- * conversación sin recargar.
+ * EN: Notifies member sockets that someone joined the group.
+ * ES: Avisa a los sockets miembros de que alguien entró al grupo.
+ * @param registry EN: Registry of open sockets. / ES: Registro de sockets abiertos.
+ * @param event EN: Added member payload. / ES: Datos del miembro añadido.
+ * @returns EN: Nothing. / ES: Nada.
  */
 export function broadcastMemberAdded(
 	registry: ConnectionRegistry,
@@ -256,9 +373,11 @@ export function broadcastMemberAdded(
 }
 
 /**
- * Avisa a los sockets de los miembros de que alguien ha salido (o ha
- * sido expulsado) del grupo. El que se va también lo recibe: así sabe
- * que ya no forma parte de él.
+ * EN: Notifies member sockets that someone left or was removed.
+ * ES: Avisa a los sockets miembros de que alguien salió o fue expulsado.
+ * @param registry EN: Registry of open sockets. / ES: Registro de sockets abiertos.
+ * @param event EN: Removed member payload. / ES: Datos del miembro eliminado.
+ * @returns EN: Nothing. / ES: Nada.
  */
 export function broadcastMemberRemoved(
 	registry: ConnectionRegistry,
@@ -274,7 +393,14 @@ export function broadcastMemberRemoved(
 	sendToMembers(registry, event.memberIds, frame);
 }
 
-/** Reparte un frame a los sockets abiertos de una lista de miembros. */
+/**
+ * EN: Sends a frame to the open sockets of the listed members.
+ * ES: Envía un frame a los sockets abiertos de los miembros listados.
+ * @param registry EN: Registry of open sockets. / ES: Registro de sockets abiertos.
+ * @param memberIds EN: Member ids to notify. / ES: Identificadores de miembros a avisar.
+ * @param frame EN: Frame object to serialize. / ES: Objeto frame a serializar.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 function sendToMembers(
 	registry: ConnectionRegistry,
 	memberIds: string[],
@@ -290,7 +416,13 @@ function sendToMembers(
 	}
 }
 
-/** Reparte un frame a TODOS los sockets abiertos, no a unos miembros. */
+/**
+ * EN: Sends a frame to every open socket on the server.
+ * ES: Envía un frame a todos los sockets abiertos del servidor.
+ * @param wss EN: WebSocket server with clients. / ES: Servidor WebSocket con clientes.
+ * @param frame EN: Frame object to serialize. / ES: Objeto frame a serializar.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 function broadcastAll(wss: WebSocketServer, frame: object): void {
 	const payload = JSON.stringify(frame);
 	for (const peer of wss.clients as Set<WebSocket>) {
@@ -298,7 +430,12 @@ function broadcastAll(wss: WebSocketServer, frame: object): void {
 	}
 }
 
-/** Frames de `ws` llegan como `RawData`: normaliza a texto. */
+/**
+ * EN: Normalizes a ws RawData frame to text.
+ * ES: Normaliza un frame RawData de ws a texto.
+ * @param raw EN: Raw frame payload. / ES: Contenido crudo del frame.
+ * @returns EN: Text as-is for strings / UTF-8 text for buffers, arrays and views. / ES: Texto tal cual para cadenas / texto UTF-8 para buffers, arrays y vistas.
+ */
 function rawDataToString(raw: RawData): string {
 	if (typeof raw === 'string') return raw;
 	if (Buffer.isBuffer(raw)) return raw.toString('utf-8');
@@ -306,6 +443,16 @@ function rawDataToString(raw: RawData): string {
 	return Buffer.from(raw).toString('utf-8');
 }
 
+/**
+ * EN: Parses one raw frame and routes it to auth or send handling.
+ * ES: Interpreta un frame crudo y lo deriva a auth o a envío.
+ * @param socket EN: Socket that sent the frame. / ES: Socket que envió el frame.
+ * @param raw EN: Frame payload as text. / ES: Contenido del frame como texto.
+ * @param authTimer EN: Timer closed after successful auth. / ES: Temporizador cancelado tras auth correcta.
+ * @param registry EN: Registry of open sockets. / ES: Registro de sockets abiertos.
+ * @param wss EN: WebSocket server for broadcasts. / ES: Servidor WebSocket para difusiones.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 async function handleMessage(
 	socket: ChatSocket,
 	raw: string,
@@ -334,6 +481,16 @@ async function handleMessage(
 	await handleSendFrame(socket, send.data.to, send.data.body, registry);
 }
 
+/**
+ * EN: Validates the auth frame and registers the socket presence.
+ * ES: Valida el frame de auth y registra la presencia del socket.
+ * @param socket EN: Socket pending authentication. / ES: Socket pendiente de autenticación.
+ * @param parsed EN: Parsed frame payload. / ES: Contenido del frame interpretado.
+ * @param authTimer EN: Timer closed after successful auth. / ES: Temporizador cancelado tras auth correcta.
+ * @param registry EN: Registry of open sockets. / ES: Registro de sockets abiertos.
+ * @param wss EN: WebSocket server for broadcasts. / ES: Servidor WebSocket para difusiones.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 async function handleAuthFrame(
 	socket: ChatSocket,
 	parsed: unknown,
@@ -374,6 +531,15 @@ async function handleAuthFrame(
 	}
 }
 
+/**
+ * EN: Persists a send frame and delivers it to sender and recipient.
+ * ES: Persiste un frame de envío y lo entrega a emisor y destinatario.
+ * @param socket EN: Authenticated sender socket. / ES: Socket autenticado del emisor.
+ * @param to EN: Recipient user or group id. / ES: Identificador del usuario o grupo destino.
+ * @param body EN: Message body to store. / ES: Cuerpo del mensaje a guardar.
+ * @param registry EN: Registry of open sockets. / ES: Registro de sockets abiertos.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 async function handleSendFrame(
 	socket: ChatSocket,
 	to: string,
@@ -383,22 +549,38 @@ async function handleSendFrame(
 	const userId = socket.userId as string;
 
 	try {
-		const isGroup = await withUserDb(userId, (db) =>
-			isGroupMember(db, to, userId),
+		const isGroup = await withUserDb(
+			userId,
+			/**
+			 * EN: Checks whether the destination is a group of the sender.
+			 * ES: Comprueba si el destino es un grupo del emisor.
+			 * @param db EN: Database client with the user session. / ES: Cliente de base de datos con la sesión del usuario.
+			 * @returns EN: True when the sender belongs to the group. / ES: Verdadero si el emisor pertenece al grupo.
+			 */
+			(db) => isGroupMember(db, to, userId),
 		);
 		if (isGroup) {
 			await handleGroupSend(socket, registry, userId, to, body);
 			return;
 		}
 
-		const saved = await withUserDb(userId, async (db) => {
-			const relation = await findBetween(db, userId, to);
-			if (!relation || relation.status !== 'accepted') {
-				sendError(socket, 'NOT_FRIENDS');
-				return null;
-			}
-			return saveMessage(db, userId, to, body);
-		});
+		const saved = await withUserDb(
+			userId,
+			/**
+			 * EN: Validates friendship and persists the direct message.
+			 * ES: Valida la amistad y persiste el mensaje directo.
+			 * @param db EN: Database client with the user session. / ES: Cliente de base de datos con la sesión del usuario.
+			 * @returns EN: Saved message or null without friendship. / ES: Mensaje guardado o null sin amistad.
+			 */
+			async (db) => {
+				const relation = await findBetween(db, userId, to);
+				if (!relation || relation.status !== 'accepted') {
+					sendError(socket, 'NOT_FRIENDS');
+					return null;
+				}
+				return saveMessage(db, userId, to, body);
+			},
+		);
 		if (!saved) return;
 		const delivered: ChatMessageFrame = {
 			type: 'message',
@@ -426,9 +608,14 @@ async function handleSendFrame(
 }
 
 /**
- * Mensaje a un grupo: persiste con destino = grupo y lo entrega a los
- * sockets abiertos de todos los miembros menos el propio (que recibe
- * la confirmación, como en 1:1).
+ * EN: Persists a group message and delivers it to other members.
+ * ES: Persiste un mensaje de grupo y lo entrega a los demás miembros.
+ * @param socket EN: Authenticated sender socket. / ES: Socket autenticado del emisor.
+ * @param registry EN: Registry of open sockets. / ES: Registro de sockets abiertos.
+ * @param senderId EN: Sender user id. / ES: Identificador del usuario emisor.
+ * @param groupId EN: Destination group id. / ES: Identificador del grupo destino.
+ * @param body EN: Message body to store. / ES: Cuerpo del mensaje a guardar.
+ * @returns EN: Nothing. / ES: Nada.
  */
 async function handleGroupSend(
 	socket: ChatSocket,
@@ -438,13 +625,25 @@ async function handleGroupSend(
 	body: string,
 ): Promise<void> {
 	try {
-		const saved: ChatMessage = await withUserDb(senderId, (db) =>
-			saveGroupMessage(db, senderId, groupId, body),
+		const saved: ChatMessage = await withUserDb(
+			senderId,
+			/**
+			 * EN: Persists the group message as the sender.
+			 * ES: Persiste el mensaje de grupo como emisor.
+			 * @param db EN: Database client with the user session. / ES: Cliente de base de datos con la sesión del usuario.
+			 * @returns EN: Saved group message. / ES: Mensaje de grupo guardado.
+			 */
+			(db) => saveGroupMessage(db, senderId, groupId, body),
 		);
-		// Con admin: la RLS de group_members solo deja ver la fila propia
-		// y el abanico necesita todos los miembros. La membresía del
-		// emisor ya se comprobó antes con su token.
-		const members = await withAdminDb((db) => listMembers(db, groupId));
+		const members = await withAdminDb(
+			/**
+			 * EN: Lists every member of the group with admin rights.
+			 * ES: Lista todos los miembros del grupo con permisos de admin.
+			 * @param db EN: Admin database client. / ES: Cliente de base de datos admin.
+			 * @returns EN: Member user ids. / ES: Identificadores de los miembros.
+			 */
+			(db) => listMembers(db, groupId),
+		);
 		for (const memberId of members) {
 			if (memberId === senderId) continue;
 			for (const peer of registry.get(memberId)) {
@@ -475,9 +674,11 @@ async function handleGroupSend(
 }
 
 /**
- * Envía un frame de error si el socket sigue abierto. Exportada para
- * testearla directa: provocarla por integración exigiría una carrera
- * entre cierre y error.
+ * EN: Sends an error frame when the socket is still open.
+ * ES: Envía un frame de error si el socket sigue abierto.
+ * @param socket EN: Socket receiving the error. / ES: Socket que recibe el error.
+ * @param code EN: Error code to report. / ES: Código de error a informar.
+ * @returns EN: Nothing. / ES: Nada.
  */
 export function sendError(
 	socket: WebSocket,

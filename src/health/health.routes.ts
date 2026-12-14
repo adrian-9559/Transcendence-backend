@@ -24,12 +24,22 @@ export const healthRouter = Router();
  * (que devolvía 503 sin Supabase), una caída del proveedor provocaba
  * un ciclo de reinicios de instancias.
  */
-healthRouter.get('/', (_req, res) => {
-	sendOk<LivenessPayload>(res, {
-		status: 'ok',
-		uptime: Math.round(process.uptime()),
-	});
-});
+healthRouter.get(
+	'/',
+	/**
+	 * EN: Responds liveness without checking dependencies.
+	 * ES: Responde liveness sin consultar dependencias.
+	 * @param _req EN: Express request, ignored. / ES: Petición Express, ignorada.
+	 * @param res EN: Express response sent with status 200. / ES: Respuesta Express enviada con estado 200.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	(_req, res) => {
+		sendOk<LivenessPayload>(res, {
+			status: 'ok',
+			uptime: Math.round(process.uptime()),
+		});
+	},
+);
 
 /**
  * `GET /health/ready` — readiness: vida de la API más conectividad con
@@ -39,15 +49,24 @@ healthRouter.get('/', (_req, res) => {
  */
 healthRouter.get(
 	'/ready',
-	asyncHandler(async (_req, res) => {
-		const connected = await pingSupabase();
-		if (!connected)
-			throw ApiError.serviceUnavailable('Supabase is unreachable');
+	asyncHandler(
+		/**
+		 * EN: Responds readiness after checking Supabase connectivity.
+		 * ES: Responde readiness tras comprobar la conectividad con Supabase.
+		 * @param _req EN: Express request, ignored. / ES: Petición Express, ignorada.
+		 * @param res EN: Express response sent with status 200. / ES: Respuesta Express enviada con estado 200.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		async (_req, res) => {
+			const connected = await pingSupabase();
+			if (!connected)
+				throw ApiError.serviceUnavailable('Supabase is unreachable');
 
-		sendOk<ReadinessPayload>(res, {
-			status: 'ok',
-			supabase: 'connected',
-			uptime: Math.round(process.uptime()),
-		});
-	}),
+			sendOk<ReadinessPayload>(res, {
+				status: 'ok',
+				supabase: 'connected',
+				uptime: Math.round(process.uptime()),
+			});
+		},
+	),
 );

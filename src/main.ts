@@ -6,8 +6,13 @@ import { createApp } from './app';
 import { attachChatGateway } from './chat/chat.gateway';
 import { logger } from './common/logger';
 
+/**
+ * EN: Migrates the schema and starts the API with the chat gateway.
+ * ES: Migra el esquema y arranca la API con la pasarela de chat.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 async function bootstrap(): Promise<void> {
-	const env = validateEnv(); // fail-fast si falta SUPABASE_URL / SUPABASE_ANON_KEY
+	const env = validateEnv();
 
 	const report = await migrateSchema();
 	logger.log(
@@ -27,11 +32,22 @@ async function bootstrap(): Promise<void> {
 	}
 
 	const app = createApp();
+	/**
+	 * EN: Logs the listening address once the server is ready.
+	 * ES: Registra la dirección de escucha cuando el servidor está listo.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	const server = app.listen(env.PORT, () => {
 		logger.log(`API listening on http://localhost:${env.PORT}`);
 	});
 	const chat = attachChatGateway(server);
 
+	/**
+	 * EN: Closes chat, server and pool on process signals.
+	 * ES: Cierra chat, servidor y pool ante señales del proceso.
+	 * @param signal EN: Received signal name. / ES: Nombre de la señal recibida.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	const shutdown = (signal: string) => {
 		logger.log(`${signal} received, shutting down the server`);
 		chat.close();
@@ -39,7 +55,17 @@ async function bootstrap(): Promise<void> {
 			void closeDb().finally(() => process.exit(0));
 		});
 	};
+	/**
+	 * EN: Forwards SIGINT to the graceful shutdown.
+	 * ES: Reenvía SIGINT al apagado ordenado.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	process.on('SIGINT', () => shutdown('SIGINT'));
+	/**
+	 * EN: Forwards SIGTERM to the graceful shutdown.
+	 * ES: Reenvía SIGTERM al apagado ordenado.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	process.on('SIGTERM', () => shutdown('SIGTERM'));
 }
 

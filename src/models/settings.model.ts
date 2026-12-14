@@ -85,8 +85,17 @@ export const updateSettingsSchema = z
 		avatar: avatarSchema.optional(),
 	})
 	.strict()
-	.refine((v) => v.theme !== undefined || v.avatar !== undefined, {
-		message: 'At least one setting must be provided',
-	});
+	.refine(
+		/**
+		 * EN: Requires at least one setting in the request body.
+		 * ES: Exige al menos un ajuste en el cuerpo de la petición.
+		 * @param v EN: Candidate body. / ES: Cuerpo candidato.
+		 * @returns EN: True when theme or avatar is present. / ES: Verdadero cuando hay tema o avatar.
+		 */
+		(v) => v.theme !== undefined || v.avatar !== undefined,
+		{
+			message: 'At least one setting must be provided',
+		},
+	);
 
 export type UpdateSettingsRequest = z.infer<typeof updateSettingsSchema>;

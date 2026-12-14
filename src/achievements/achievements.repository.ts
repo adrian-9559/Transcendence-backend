@@ -35,6 +35,12 @@ export interface ProgressRow {
  * Catálogo activo ordenado por `code` (`ACH-001`…`ACH-009`). El orden en
  * pantalla sale del código, así que no hay columna de orden.
  */
+/**
+ * EN: Lists the active catalog ordered by code.
+ * ES: Lista el catálogo activo ordenado por código.
+ * @param db EN: Database handle. / ES: Conexión a la base de datos.
+ * @returns EN: Sanitized catalog rows. / ES: Filas saneadas del catálogo.
+ */
 export async function listActiveCatalog(db: Db): Promise<AchievementRow[]> {
 	try {
 		const rows = await db
@@ -65,6 +71,13 @@ export async function listActiveCatalog(db: Db): Promise<AchievementRow[]> {
 /**
  * Progreso del piloto por `code`. Sin fila no hay progreso: quien llama
  * lee `0` y omite `updatedAt`.
+ */
+/**
+ * EN: Reads the pilot progress keyed by achievement code.
+ * ES: Lee el progreso del piloto indexado por código de logro.
+ * @param db EN: Database handle. / ES: Conexión a la base de datos.
+ * @param userId EN: Owner pilot id. / ES: Id del piloto propietario.
+ * @returns EN: Progress map by code. / ES: Mapa de progreso por código.
  */
 export async function findProgressForUser(
 	db: Db,
@@ -99,6 +112,15 @@ export async function findProgressForUser(
  * el valor sube: los de `scope='match'` nunca bajan y los globales son
  * un acumulado.
  */
+/**
+ * EN: Saves the progress value, creating the row when missing.
+ * ES: Guarda el valor de progreso, creando la fila cuando falta.
+ * @param db EN: Database handle. / ES: Conexión a la base de datos.
+ * @param userId EN: Owner pilot id. / ES: Id del piloto propietario.
+ * @param code EN: Achievement code. / ES: Código del logro.
+ * @param value EN: New progress value. / ES: Nuevo valor de progreso.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 export async function upsertProgress(
 	db: Db,
 	userId: string,
@@ -122,6 +144,12 @@ export async function upsertProgress(
  * Sanea una fila del catálogo. Aunque los CHECK lo garantizan, un valor
  * insertado a mano nunca debe romper la API: la fila que no sea
  * pintable se descarta aquí (la web hace lo mismo por su lado).
+ */
+/**
+ * EN: Sanitizes one catalog row, discarding rows that cannot be painted.
+ * ES: Sanea una fila del catálogo, descartando las que no se pueden pintar.
+ * @param row EN: Raw catalog row. / ES: Fila cruda del catálogo.
+ * @returns EN: Sanitized row; null when code or title is missing, scope or mode is invalid, or tiers are invalid. / ES: Fila saneada; null cuando falta code o title, scope o mode es inválido, o los tiers son inválidos.
  */
 function toAchievementRow(row: {
 	code: string;
@@ -159,6 +187,12 @@ function toAchievementRow(row: {
  * `tiers` de `jsonb` a `number[]` de menor a mayor. Vacío o con valores
  * no numéricos → fila descartada.
  */
+/**
+ * EN: Converts the jsonb tiers value into an ascending number array.
+ * ES: Convierte el valor jsonb de tiers en un array numérico ascendente.
+ * @param value EN: Raw jsonb value. / ES: Valor jsonb en crudo.
+ * @returns EN: Tiers sorted ascending; null when not an array, empty, or holding a non-numeric value. / ES: Niveles ordenados ascendentes; null cuando no es un array, está vacío o tiene un valor no numérico.
+ */
 function toTiers(value: unknown): number[] | null {
 	if (!Array.isArray(value)) return null;
 	const tiers: number[] = [];
@@ -174,6 +208,13 @@ function toTiers(value: unknown): number[] | null {
 }
 
 /** Traduce un error de Postgres al formato de la API. */
+/**
+ * EN: Translates a database error into the API format.
+ * ES: Traduce un error de base de datos al formato de la API.
+ * @param error EN: Original caught error. / ES: Error original capturado.
+ * @param operation EN: Operation being performed. / ES: Operación que se realizaba.
+ * @returns EN: Same error when already an ApiError, otherwise a mapped database error. / ES: El mismo error si ya es ApiError, si no un error de base de datos mapeado.
+ */
 export function mapAchievementsError(
 	error: unknown,
 	operation: 'read' | 'write',

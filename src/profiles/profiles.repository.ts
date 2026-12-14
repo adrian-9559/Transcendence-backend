@@ -56,7 +56,11 @@ export interface ProfileView {
 	level: number;
 }
 
-/** Perfil sin fila: nulos y nivel inicial (cuentas anteriores). */
+/**
+ * EN: Returns the default profile view for accounts without a row.
+ * ES: Devuelve la vista de perfil por defecto para cuentas sin fila.
+ * @returns EN: Empty profile view with default level. / ES: Vista de perfil vacía con nivel por defecto.
+ */
 export function emptyProfileView(): ProfileView {
 	return {
 		name: null,
@@ -68,9 +72,10 @@ export function emptyProfileView(): ProfileView {
 }
 
 /**
- * URL pública de una foto a partir de su ruta en el bucket `avatars`.
- * El bucket es de lectura pública, así que la URL es estable y
- * cacheable; la escritura la media el backend (ver `avatars.service`).
+ * EN: Builds the public URL of an avatar object from its bucket path.
+ * ES: Construye la URL pública de un objeto avatar desde su ruta del bucket.
+ * @param path EN: Object path inside the avatars bucket. / ES: Ruta del objeto dentro del bucket avatars.
+ * @returns EN: Stable public URL of the photo. / ES: URL pública estable de la foto.
  */
 export function avatarPublicUrl(path: string): string {
 	const { SUPABASE_URL } = validateEnv();
@@ -78,8 +83,11 @@ export function avatarPublicUrl(path: string): string {
 }
 
 /**
- * Perfil del portador del token. Sin fila → valores por defecto: es el
- * caso de las cuentas anteriores a los ajustes.
+ * EN: Reads the bearer profile, falling back to defaults without a row.
+ * ES: Lee el perfil del portador, con valores por defecto si no hay fila.
+ * @param db EN: Open database handler. / ES: Manejador de base de datos abierto.
+ * @param userId EN: Owner user id. / ES: Id del usuario propietario.
+ * @returns EN: Validated profile view. / ES: Vista de perfil validada.
  */
 export async function findProfile(
 	db: Db,
@@ -94,12 +102,11 @@ export async function findProfile(
 }
 
 /**
- * Perfiles de varios usuarios de una vez (para enriquecer listas como
- * la de amigos o el perfil público de otro piloto). Sin fila →
- * valores por defecto, igual que en lectura individual.
- *
- * Se usa con `service_role`: la RLS solo deja leer la fila propia, y
- * aquí se necesitan los perfiles de otras personas.
+ * EN: Reads profiles for several users at once, defaulting missing rows.
+ * ES: Lee los perfiles de varios usuarios a la vez, con defecto si falta fila.
+ * @param db EN: Open database handler with service_role. / ES: Manejador de base de datos abierto con service_role.
+ * @param userIds EN: User ids to fetch. / ES: Ids de usuario a leer.
+ * @returns EN: Profile views mapped by user id. / ES: Vistas de perfil indexadas por id de usuario.
  */
 export async function findProfilesMany(
 	db: Db,
@@ -146,10 +153,12 @@ export async function findProfilesMany(
 }
 
 /**
- * Guarda los ajustes (crea la fila si no existe). Lee primero y
- * fusiona: un PATCH parcial no debe borrar lo no enviado, y el upsert
- * sustituiría la fila entera. Solo toca theme y avatar: `name`,
- * `level` y `avatarUrl` se conservan.
+ * EN: Saves theme and avatar settings, creating the row if needed.
+ * ES: Guarda los ajustes de tema y avatar, creando la fila si hace falta.
+ * @param db EN: Open database handler. / ES: Manejador de base de datos abierto.
+ * @param userId EN: Owner user id. / ES: Id del usuario propietario.
+ * @param input EN: Partial settings to merge. / ES: Ajustes parciales a fusionar.
+ * @returns EN: Merged user settings. / ES: Ajustes de usuario fusionados.
  */
 export async function saveSettings(
 	db: Db,
@@ -187,9 +196,12 @@ export async function saveSettings(
 }
 
 /**
- * Guarda el nombre visible (crea la fila si no existe). Solo toca
- * `name`: es la copia de lectura de `user_metadata.name` de Auth, y el
- * servicio de perfil las mantiene juntas.
+ * EN: Saves the visible name, creating the row if needed.
+ * ES: Guarda el nombre visible, creando la fila si hace falta.
+ * @param db EN: Open database handler. / ES: Manejador de base de datos abierto.
+ * @param userId EN: Owner user id. / ES: Id del usuario propietario.
+ * @param name EN: Visible name to store. / ES: Nombre visible a guardar.
+ * @returns EN: Nothing. / ES: Nada.
  */
 export async function saveProfileName(
 	db: Db,
@@ -214,8 +226,12 @@ export async function saveProfileName(
 }
 
 /**
- * Fija el nivel (crea la fila si no existe). Solo toca `level`: solo
- * lo llama el servidor (p. ej. `recordMatch`), nunca el cliente.
+ * EN: Sets the level, creating the row if needed.
+ * ES: Fija el nivel, creando la fila si hace falta.
+ * @param db EN: Open database handler. / ES: Manejador de base de datos abierto.
+ * @param userId EN: Owner user id. / ES: Id del usuario propietario.
+ * @param level EN: Level to store. / ES: Nivel a guardar.
+ * @returns EN: Stored level. / ES: Nivel guardado.
  */
 export async function setLevel(
 	db: Db,
@@ -241,8 +257,12 @@ export async function setLevel(
 }
 
 /**
- * Guarda la ruta de la foto (`null` para quitarla). Solo toca
- * `avatarUrl`.
+ * EN: Saves the avatar photo path, null to remove it.
+ * ES: Guarda la ruta de la foto del avatar, null para quitarla.
+ * @param db EN: Open database handler. / ES: Manejador de base de datos abierto.
+ * @param userId EN: Owner user id. / ES: Id del usuario propietario.
+ * @param path EN: Bucket path or null to clear. / ES: Ruta del bucket o null para limpiar.
+ * @returns EN: Nothing. / ES: Nada.
  */
 export async function setAvatarUrl(
 	db: Db,
@@ -267,8 +287,12 @@ export async function setAvatarUrl(
 }
 
 /**
- * Crea la fila si no existe, sin tocarla si ya la hay. Para el alta:
- * la cuenta existe en Auth pero aún no tiene perfil.
+ * EN: Creates the profile row if missing, without touching existing rows.
+ * ES: Crea la fila de perfil si falta, sin tocar las existentes.
+ * @param db EN: Open database handler. / ES: Manejador de base de datos abierto.
+ * @param userId EN: Owner user id. / ES: Id del usuario propietario.
+ * @param name EN: Initial visible name. / ES: Nombre visible inicial.
+ * @returns EN: Nothing. / ES: Nada.
  */
 export async function ensureProfileRow(
 	db: Db,
@@ -285,7 +309,13 @@ export async function ensureProfileRow(
 	}
 }
 
-/** Lectura cruda: la fila validada o null si la cuenta aún no tiene. */
+/**
+ * EN: Reads the raw profile row or null when the account has none.
+ * ES: Lee la fila cruda del perfil o null si la cuenta no tiene.
+ * @param db EN: Open database handler. / ES: Manejador de base de datos abierto.
+ * @param userId EN: Owner user id. / ES: Id del usuario propietario.
+ * @returns EN: Raw row or null. / ES: Fila cruda o null.
+ */
 async function readProfileRow(
 	db: Db,
 	userId: string,
@@ -307,10 +337,11 @@ async function readProfileRow(
 }
 
 /**
- * Dueño de un nombre visible (comparación insensible a mayúsculas), o
- * null si nadie lo tiene en la tabla. Segunda pata de la unicidad del
- * nombre junto al `user_metadata` de Auth: cubre filas escritas a mano
- * o desincronizadas. Quien llama excluye al propio usuario.
+ * EN: Finds the owner of a visible name, case-insensitive, or null.
+ * ES: Busca el dueño de un nombre visible, insensible a mayúsculas, o null.
+ * @param db EN: Open database handler. / ES: Manejador de base de datos abierto.
+ * @param lowerName EN: Lowercased name to look up. / ES: Nombre en minúsculas a buscar.
+ * @returns EN: Owner user id or null. / ES: Id del dueño o null.
  */
 export async function findProfileNameOwner(
 	db: Db,
@@ -329,10 +360,10 @@ export async function findProfileNameOwner(
 }
 
 /**
- * Valida la fila contra los esquemas del contrato. Aunque los CHECK de
- * la tabla lo garantizan, un valor insertado a mano (o de una versión
- * anterior del enum) nunca debe romper la API: se cae a null. Las filas
- * antiguas con forma y ojos pero sin color leen `mono` por defecto.
+ * EN: Validates a raw row into the public profile contract.
+ * ES: Valida una fila cruda al contrato público del perfil.
+ * @param row EN: Raw database row. / ES: Fila cruda de la base de datos.
+ * @returns EN: Validated profile view. / ES: Vista de perfil validada.
  */
 export function toProfileView(row: ProfileRow): ProfileView {
 	const name =
@@ -359,9 +390,11 @@ export function toProfileView(row: ProfileRow): ProfileView {
 }
 
 /**
- * Traduce un error de Postgres al formato de la API. Un 401/403 es
- * token inválido (la RLS lo rechaza); el resto no filtra detalles del
- * motor.
+ * EN: Translates a Postgres error into the API error format.
+ * ES: Traduce un error de Postgres al formato de error de la API.
+ * @param error EN: Raw caught error. / ES: Error crudo capturado.
+ * @param operation EN: Failed operation kind. / ES: Tipo de operación fallida.
+ * @returns EN: Mapped API error. / ES: Error de API traducido.
  */
 export function mapProfileError(
 	error: unknown,

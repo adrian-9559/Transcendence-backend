@@ -29,6 +29,13 @@ import type {
  */
 const LIST_PAGE_SIZE = 100;
 
+/**
+ * EN: Searches users by name or email, excluding the requester.
+ * ES: Busca usuarios por nombre o email, excluyendo al solicitante.
+ * @param accessToken EN: Bearer access token of the requester. / ES: Token Bearer del solicitante.
+ * @param query EN: Search text and result limit. / ES: Texto de búsqueda y límite de resultados.
+ * @returns EN: Matching users. / ES: Usuarios coincidentes.
+ */
 export async function searchUsers(
 	accessToken: string,
 	query: UserSearchQuery,
@@ -68,10 +75,11 @@ export async function searchUsers(
 }
 
 /**
- * `GET /api/users/:id` — perfil público de un piloto: identidad de Auth
- * sin correo ni fechas de sesión, más el perfil de `profiles` (nombre,
- * theme, avatar con su color, nivel y foto). Sin fila en `profiles`
- * se devuelven los valores por defecto. El piloto inexistente es 404.
+ * EN: Returns the public pilot profile without private data.
+ * ES: Devuelve el perfil público del piloto sin datos privados.
+ * @param accessToken EN: Bearer access token of the requester. / ES: Token Bearer del solicitante.
+ * @param userId EN: Target user id. / ES: Id del usuario objetivo.
+ * @returns EN: Public profile of the pilot. / ES: Perfil público del piloto.
  */
 export async function getPublicPilot(
 	accessToken: string,
@@ -88,6 +96,12 @@ export async function getPublicPilot(
 	return toPublicPilot(data.user, viewsById.get(userId) ?? emptyProfileView());
 }
 
+/**
+ * EN: Reads the display name from auth metadata.
+ * ES: Lee el nombre visible de los metadatos de auth.
+ * @param user EN: Auth user carrying user_metadata. / ES: Usuario de auth con user_metadata.
+ * @returns EN: Display name or empty string. / ES: Nombre visible o cadena vacía.
+ */
 function metadataName(user: { user_metadata: unknown }): string {
 	const metadata = user.user_metadata as Record<string, unknown> | null;
 	return typeof metadata?.name === 'string' ? metadata.name : '';

@@ -9,6 +9,11 @@ export interface FakeResponse {
 	locals: Record<string, unknown>;
 }
 
+/**
+ * EN: Builds a chainable fake Express response for unit tests.
+ * ES: Construye una respuesta falsa encadenable de Express para tests unitarios.
+ * @returns EN: Fake response with mocked status and json. / ES: Respuesta falsa con status y json simulados.
+ */
 export function fakeResponse(): FakeResponse {
 	const res: Partial<FakeResponse> = { headersSent: false, locals: {} };
 	const chainable = res as FakeResponse;

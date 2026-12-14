@@ -31,6 +31,11 @@ const client = api(app);
 const AUTH = { Authorization: 'Bearer access-token-abc' };
 
 /** Identidad válida: el portador del token es siempre `ME`. */
+/**
+ * EN: Wires the auth mock so the bearer belongs to ME.
+ * ES: Conecta el mock de autenticación para que el portador sea ME.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 function wireMe() {
 	getUser.mockResolvedValue({
 		data: { user: { ...supabaseUserFixture, id: ME } },
@@ -43,6 +48,11 @@ function wireMe() {
 
 let testDb: TestDatabase;
 
+/**
+ * EN: Creates the test database and the pilot auth users once.
+ * ES: Crea la base de datos de prueba y los usuarios de autenticación una vez.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 beforeAll(async () => {
 	testDb = await createTestDatabase();
 	for (const id of [ME, BRAVO, CHARLIE, DELTA, ECHO, FRIEND]) {
@@ -51,11 +61,21 @@ beforeAll(async () => {
 	useTestDatabase(testDb);
 });
 
+/**
+ * EN: Closes the test database after the suite.
+ * ES: Cierra la base de datos de prueba tras la suite.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 afterAll(async () => {
 	await closeTestDatabase();
 	await testDb.close();
 });
 
+/**
+ * EN: Resets auth mocks and clears matches, friendships and profiles before each test.
+ * ES: Reinicia los mocks de autenticación y limpia partidas, amistades y perfiles antes de cada test.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 beforeEach(async () => {
 	getUser.mockReset();
 	wireMe();
@@ -65,6 +85,14 @@ beforeEach(async () => {
 });
 
 /** Partida sembrada a mano (más rápido y más fino que la API). */
+/**
+ * EN: Seeds one match row by hand with the given stats and date.
+ * ES: Siembra una fila de partida a mano con las estadísticas y fecha dadas.
+ * @param userId EN: Owner pilot id. / ES: Id del piloto propietario.
+ * @param stats EN: Partial stats with mode, score, maxSpeed and fuel. / ES: Estadísticas parciales con modo, puntuación, velocidad máxima y fuel.
+ * @param createdAt EN: Creation date of the match. / ES: Fecha de creación de la partida.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 async function seedMatch(
 	userId: string,
 	stats: {
@@ -88,6 +116,14 @@ async function seedMatch(
 	`;
 }
 
+/**
+ * EN: Seeds or replaces the profile row of a pilot.
+ * ES: Siembra o reemplaza la fila de perfil de un piloto.
+ * @param userId EN: Owner pilot id. / ES: Id del piloto propietario.
+ * @param name EN: Display name or null. / ES: Nombre visible o null.
+ * @param level EN: Pilot level. / ES: Nivel del piloto.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 async function seedProfile(
 	userId: string,
 	name: string | null,
@@ -100,6 +136,14 @@ async function seedProfile(
 	`;
 }
 
+/**
+ * EN: Seeds one friendship row between two pilots.
+ * ES: Siembra una fila de amistad entre dos pilotos.
+ * @param requesterId EN: Requesting pilot id. / ES: Id del piloto solicitante.
+ * @param addresseeId EN: Addressee pilot id. / ES: Id del piloto destinatario.
+ * @param status EN: Friendship status. / ES: Estado de la amistad.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 async function seedFriendship(
 	requesterId: string,
 	addresseeId: string,
@@ -112,6 +156,12 @@ async function seedFriendship(
 }
 
 /** Pide el ranking y devuelve la respuesta ya tipada. */
+/**
+ * EN: Requests the leaderboard and returns the typed response.
+ * ES: Pide el ranking y devuelve la respuesta ya tipada.
+ * @param query EN: Query string appended to the path. / ES: Cadena de query añadida a la ruta.
+ * @returns EN: Typed leaderboard response. / ES: Respuesta del ranking ya tipada.
+ */
 async function leaderboard(query = ''): Promise<LeaderboardResponse> {
 	const res = await client.get(`/api/leaderboard${query}`).set(AUTH);
 	expect(res.status).toBe(200);
@@ -119,30 +169,53 @@ async function leaderboard(query = ''): Promise<LeaderboardResponse> {
 }
 
 /** Pide y devuelve el status sin lanzar (para los 400). */
+/**
+ * EN: Requests the leaderboard and returns the status without throwing.
+ * ES: Pide el ranking y devuelve el estado sin lanzar.
+ * @param query EN: Query string appended to the path. / ES: Cadena de query añadida a la ruta.
+ * @returns EN: HTTP status code. / ES: Código de estado HTTP.
+ */
 async function status(query: string): Promise<number> {
 	const res = await client.get(`/api/leaderboard${query}`).set(AUTH);
 	return res.status;
 }
 
+/**
+ * EN: Groups the GET /api/leaderboard cases.
+ * ES: Agrupa los casos de GET /api/leaderboard.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 describe('GET /api/leaderboard', () => {
+	/**
+	 * EN: Rejects requests without Authorization header.
+	 * ES: Rechaza las peticiones sin cabecera Authorization.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('401 sin cabecera Authorization', async () => {
 		const res = await client.get('/api/leaderboard');
 		expect(res.status).toBe(401);
 	});
 
+	/**
+	 * EN: Rejects unknown metrics, out-of-range limits and invalid ranges with 400.
+	 * ES: Rechaza métricas desconocidas, límites fuera de rango y rangos inválidos con 400.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('400 con métrica, límite o rango inválidos', async () => {
 		expect(await status('?metric=banana')).toBe(400);
 		expect(await status('?limit=0')).toBe(400);
 		expect(await status('?limit=101')).toBe(400);
 		expect(await status('?offset=-1')).toBe(400);
-		// `period` y `from`/`to` son excluyentes.
 		expect(await status('?period=day&from=2026-01-01')).toBe(400);
-		// Rango invertido.
 		expect(await status('?from=2026-01-02&to=2026-01-01')).toBe(400);
-		// Fecha ilegible.
 		expect(await status('?from=ayer')).toBe(400);
 	});
 
+	/**
+	 * EN: Sorts by accumulated score and shares tied ranks.
+	 * ES: Ordena por puntuación acumulada y reparte los empates.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('ordena por puntuación acumulada y reparte los empates', async () => {
 		await seedProfile(ME, 'Ada', 3);
 		await seedProfile(BRAVO, 'Bravo', 5);
@@ -178,6 +251,11 @@ describe('GET /api/leaderboard', () => {
 		expect(board.offset).toBe(0);
 	});
 
+	/**
+	 * EN: Uses the best match for metric bestScore instead of the sum.
+	 * ES: Usa la mejor partida para la métrica bestScore en vez de la suma.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('metric=bestScore usa la mejor partida en vez de la suma', async () => {
 		await seedProfile(BRAVO, 'Bravo');
 		await seedProfile(CHARLIE, 'Charlie');
@@ -196,6 +274,11 @@ describe('GET /api/leaderboard', () => {
 		expect(board.entries[0].matchesPlayed).toBe(2);
 	});
 
+	/**
+	 * EN: Keeps the maximum for metric maxSpeed instead of the sum.
+	 * ES: Guarda el máximo para la métrica maxSpeed en vez de la suma.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('metric=maxSpeed guarda el máximo y no la suma', async () => {
 		await seedProfile(BRAVO, 'Bravo');
 		await seedMatch(BRAVO, { maxSpeed: 900 });
@@ -206,6 +289,11 @@ describe('GET /api/leaderboard', () => {
 		expect(board.entries[0].value).toBe(1200);
 	});
 
+	/**
+	 * EN: Separates landing from race matches by mode.
+	 * ES: Separa las partidas de aterrizaje y carrera por modo.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('mode separa aterrizaje de carrera', async () => {
 		await seedProfile(BRAVO, 'Bravo');
 		await seedProfile(CHARLIE, 'Charlie');
@@ -217,7 +305,6 @@ describe('GET /api/leaderboard', () => {
 		const race = await leaderboard('?mode=race');
 		expect(race.entries.map((e) => e.pilot.name)).toEqual(['Bravo', 'Charlie']);
 		expect(race.entries.map((e) => e.value)).toEqual([900, 500]);
-		// ME no tiene carreras: no entra en el ranking ni en `me`.
 		expect(race.total).toBe(2);
 		expect(race.me).toBeNull();
 
@@ -226,6 +313,11 @@ describe('GET /api/leaderboard', () => {
 		expect(landing.total).toBe(1);
 	});
 
+	/**
+	 * EN: Filters by date with period windows and explicit from/to ranges.
+	 * ES: Filtra por fecha con ventanas de periodo y rangos explícitos from/to.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('period recorta por fecha y from/to aceptan rangos explícitos', async () => {
 		await seedProfile(BRAVO, 'Bravo');
 		await seedProfile(CHARLIE, 'Charlie');
@@ -237,14 +329,12 @@ describe('GET /api/leaderboard', () => {
 		const day = await leaderboard('?period=day');
 		expect(day.entries.map((e) => e.pilot.name)).toEqual(['Charlie']);
 		expect(day.total).toBe(1);
-		// El eco de filtros refleja lo pedido: `period` sin rango explícito.
 		expect(day.filters.period).toBe('day');
 		expect(day.filters.from).toBeNull();
 
 		const week = await leaderboard('?period=week');
 		expect(week.entries.map((e) => e.value)).toEqual([100, 50]);
 
-		// Rango explícito: `to` es exclusivo, `from` inclusivo.
 		const explicit = await leaderboard('?from=2026-01-15&to=2026-01-25');
 		expect(explicit.entries).toEqual([]);
 		expect(explicit.total).toBe(0);
@@ -252,6 +342,11 @@ describe('GET /api/leaderboard', () => {
 		expect(explicit.filters.to).toBe('2026-01-25T00:00:00.000Z');
 	});
 
+	/**
+	 * EN: Shares the ranking only with accepted friends.
+	 * ES: Comparte el ranking solo con los amigos aceptados.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('scope=friends comparte solo con los amigos aceptados', async () => {
 		await seedProfile(ME, 'Ada');
 		await seedProfile(BRAVO, 'Bravo');
@@ -260,7 +355,6 @@ describe('GET /api/leaderboard', () => {
 		await seedMatch(ME, { score: 100 });
 		await seedMatch(BRAVO, { score: 999 });
 		await seedMatch(FRIEND, { score: 300 });
-		// Una solicitud pendiente no cuenta como amistad.
 		await seedFriendship(ME, BRAVO, 'pending');
 		await seedFriendship(ME, FRIEND, 'accepted');
 
@@ -275,6 +369,11 @@ describe('GET /api/leaderboard', () => {
 		expect(all.total).toBe(3);
 	});
 
+	/**
+	 * EN: Returns the requested page with the full total.
+	 * ES: Devuelve la página pedida con el total completo.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('limit y offset devuelven la página con el total completo', async () => {
 		await seedProfile(ME, 'Ada');
 		await seedMatch(ME, { score: 100 });
@@ -290,11 +389,15 @@ describe('GET /api/leaderboard', () => {
 		expect(page.total).toBe(5);
 		expect(page.limit).toBe(2);
 		expect(page.offset).toBe(2);
-		// `me` sigue informando aunque la página no incluya al piloto.
 		expect(page.me).toEqual({ rank: 5, value: 100, matchesPlayed: 1 });
 		expect(page.entries.some((e) => e.pilot.id === ME)).toBe(false);
 	});
 
+	/**
+	 * EN: Responds empty but with total and me when the offset overflows.
+	 * ES: Responde vacío pero con total y me cuando el offset se pasa.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('responde vacío pero con total y me cuando el offset se pasa', async () => {
 		await seedMatch(BRAVO, { score: 200 });
 		await seedMatch(ME, { score: 100 });
@@ -306,6 +409,11 @@ describe('GET /api/leaderboard', () => {
 		expect(board.me).toEqual({ rank: 2, value: 100, matchesPlayed: 1 });
 	});
 
+	/**
+	 * EN: Returns null me when the pilot has no matches.
+	 * ES: Devuelve me null cuando el piloto no tiene partidas.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('me es null cuando el piloto no tiene partidas', async () => {
 		await seedMatch(BRAVO, { score: 200 });
 
@@ -315,6 +423,11 @@ describe('GET /api/leaderboard', () => {
 		expect(board.me).toBeNull();
 	});
 
+	/**
+	 * EN: Shows null name and level 1 for a pilot without a profiles row.
+	 * ES: Muestra nombre null y nivel 1 para un piloto sin fila en profiles.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('piloto sin fila en profiles sale con nombre null y nivel 1', async () => {
 		await seedMatch(DELTA, { score: 700 });
 
@@ -329,6 +442,11 @@ describe('GET /api/leaderboard', () => {
 		});
 	});
 
+	/**
+	 * EN: Reads the fuel recorded by POST /api/matches.
+	 * ES: Lee el fuel que registró POST /api/matches.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	it('lee el fuel que registró POST /api/matches', async () => {
 		await seedProfile(ME, 'Ada');
 		await seedProfile(BRAVO, 'Bravo');

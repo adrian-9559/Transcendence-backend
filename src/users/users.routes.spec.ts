@@ -29,6 +29,14 @@ const app = createApp();
 const client = api(app);
 const AUTH = { Authorization: 'Bearer access-token-abc' };
 
+/**
+ * EN: Builds an auth user fixture with the given identity.
+ * ES: Construye un usuario de auth de prueba con la identidad dada.
+ * @param id EN: User id. / ES: Id de usuario.
+ * @param email EN: User email. / ES: Correo del usuario.
+ * @param name EN: Display name or null for no metadata. / ES: Nombre visible o null sin metadatos.
+ * @returns EN: Auth user fixture. / ES: Usuario de auth de prueba.
+ */
 function authUser(id: string, email: string, name: string | null = null) {
 	return {
 		...supabaseUserFixture,
@@ -40,6 +48,12 @@ function authUser(id: string, email: string, name: string | null = null) {
 
 const getUserById = jest.fn();
 
+/**
+ * EN: Wires mocked auth and directory listing for the given users.
+ * ES: Conecta los dobles de auth y listado de directorio para esos usuarios.
+ * @param users EN: Directory entries to list. / ES: Entradas de directorio a listar.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 function wireDirectory(
 	users: { id: string; email: string; name: string | null }[],
 ) {
@@ -92,6 +106,14 @@ describe('GET /api/users/:id', () => {
 		} as never);
 	});
 
+	/**
+	 * EN: Wires mocked auth and single-user fetch for a pilot.
+	 * ES: Conecta los dobles de auth y lectura de un piloto.
+	 * @param id EN: Target pilot id. / ES: Id del piloto objetivo.
+	 * @param email EN: Pilot email. / ES: Correo del piloto.
+	 * @param name EN: Pilot display name. / ES: Nombre visible del piloto.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
 	function wirePilot(id: string, email: string, name: string | null) {
 		const named = { ...supabaseUserFixture, user_metadata: { name } };
 		getUser.mockResolvedValue({

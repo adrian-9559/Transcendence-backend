@@ -34,7 +34,14 @@ const upload = multer({
 	},
 });
 
-/** Traduce los errores de multer a la envoltura de la API. */
+/**
+ * EN: Runs the multer upload and maps its errors to the API format.
+ * ES: Ejecuta la subida de multer y traduce sus errores al formato de la API.
+ * @param req EN: Express request. / ES: Petición de Express.
+ * @param res EN: Express response. / ES: Respuesta de Express.
+ * @param next EN: Next middleware callback. / ES: Callback al siguiente middleware.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 function uploadSingle(req: Request, res: Response, next: NextFunction): void {
 	upload.single('file')(req, res, (err: unknown) => {
 		if (err instanceof multer.MulterError) {

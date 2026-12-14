@@ -14,8 +14,17 @@ export const achievementsRouter = Router();
  */
 achievementsRouter.get(
 	'/',
-	asyncHandler(async (req, res) => {
-		const token = parseBearerToken(req);
-		sendOk<AchievementsListResponse>(res, await listAchievements(token));
-	}),
+	asyncHandler(
+		/**
+		 * EN: Returns the active catalog with the bearer progress on top.
+		 * ES: Devuelve el catálogo activo con el progreso del portador encima.
+		 * @param req EN: Express request with the bearer token. / ES: Petición Express con el token del portador.
+		 * @param res EN: Express response sent with status 200. / ES: Respuesta Express enviada con estado 200.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		async (req, res) => {
+			const token = parseBearerToken(req);
+			sendOk<AchievementsListResponse>(res, await listAchievements(token));
+		},
+	),
 );

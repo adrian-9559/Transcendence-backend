@@ -30,6 +30,11 @@ const client = api(app);
 const AUTH = { Authorization: 'Bearer access-token-abc' };
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
 
+/**
+ * EN: Wires mocked auth and storage upload and removal.
+ * ES: Conecta los dobles de auth y subida y borrado de almacenamiento.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 function wireStorage() {
 	getUser.mockResolvedValue({
 		data: { user: { ...supabaseUserFixture, id: ME } },
@@ -66,6 +71,11 @@ beforeEach(async () => {
 	await testDb.sql`delete from profiles`;
 });
 
+/**
+ * EN: Reads the stored avatar path of the test user.
+ * ES: Lee la ruta de avatar guardada del usuario de prueba.
+ * @returns EN: Stored path or null. / ES: Ruta guardada o null.
+ */
 async function avatarPath(): Promise<string | null> {
 	const rows = await testDb.sql<{ avatar_url: string | null }[]>`
 		select avatar_url from profiles where user_id = ${ME}

@@ -81,20 +81,21 @@ export const AVATAR_EYES = [
 /** Estados de una amistad. Gemelo del CHECK `friendships_status_check`. */
 export const FRIENDSHIP_STATUSES = ['pending', 'accepted'] as const;
 
-/** `timestamptz` en modo `date`: el driver devuelve un `Date` y aquí
- * se convierte a ISO. El modo `string` no sirve: postgres.js ya
- * devuelve `Date` y la cadena sería una `Date` disfrazada. */
+/**
+ * EN: Defines a timestamptz created_at column defaulting to now.
+ * ES: Define una columna created_at timestamptz con valor now por defecto.
+ * @returns EN: Drizzle timestamp column / ES: columna timestamp de Drizzle.
+ */
 const createdAt = () =>
 	timestamp('created_at', { withTimezone: true, mode: 'date' })
 		.notNull()
 		.defaultNow();
 
 /**
- * Lista de literales para un CHECK: `'a', 'b', 'c'`. Se usa `sql.raw`
- * a propósito: los valores son constantes del propio código (no
- * entrada de usuario) y deben acabar **en el texto del CHECK**, no
- * como parámetros. Con parámetros, `drizzle-kit` genera `in ($1, $2)`
- * y el runner no tiene con qué sustituirlos.
+ * EN: Builds a quoted literal list for a CHECK constraint.
+ * ES: Construye una lista de literales entrecomillados para un CHECK.
+ * @param values EN: Constant values to quote / ES: valores constantes a entrecomillar.
+ * @returns EN: Comma-separated quoted literals / ES: literales entrecomillados separados por comas.
  */
 const literalList = (values: readonly string[]): string =>
 	values.map((value) => `'${value}'`).join(', ');

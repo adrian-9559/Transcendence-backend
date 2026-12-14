@@ -7,12 +7,9 @@ let cached: SupabaseClient | null = null;
 let cachedAdmin: SupabaseClient | null = null;
 
 /**
- * Cliente Supabase compartido (Postgres + Auth + Realtime vía API REST).
- * Usa la anon key: respeta RLS. La service_role (bypass RLS) solo entrará
- * cuando un caso lo exija, y jamás saldrá del servidor.
- *
- * Se cachea porque crear un cliente por petición abriría una conexión
- * nueva en cada login. En tests, `resetSupabaseClient()` lo descarta.
+ * EN: Returns the shared Supabase client (anon key, RLS enforced).
+ * ES: Devuelve el cliente Supabase compartido (anon key, respeta la RLS).
+ * @returns EN: Cached client when present, otherwise a freshly built client. / ES: Cliente cacheado si existe; si no, uno recién construido.
  */
 export function getSupabaseClient(): SupabaseClient {
 	if (cached) return cached;
@@ -21,24 +18,20 @@ export function getSupabaseClient(): SupabaseClient {
 	return cached;
 }
 
+/**
+ * EN: Drops the cached clients so tests start clean.
+ * ES: Descarta los clientes cacheados para que los tests empiecen limpios.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 export function resetSupabaseClient(): void {
 	cached = null;
 	cachedAdmin = null;
 }
 
 /**
- * Cliente con `service_role` (bypass RLS + Admin API). Solo para
- * operaciones que la anon key no puede hacer: borrado de cuenta,
- * búsqueda de usuarios y enriquecimiento de perfiles.
- * La key vive solo en el servidor y jamás sale en una respuesta.
- *
- * Es perezoso a propósito: la app arranca sin la key y solo falla la
- * ruta que la necesite, con un 500 genérico que no filtra nada. El
- * mensaje es deliberadamente neutro: no dice qué falta ni para qué,
- * para no orientar a nadie sobre la configuración interna.
- *
- * Ojo: este cliente ya **no** se usa para leer datos. Los datos van
- * por Drizzle (ver `src/database/client.ts`); aquí solo queda Auth.
+ * EN: Returns the service_role admin client for server-only operations.
+ * ES: Devuelve el cliente de administración con `service_role` para operaciones solo de servidor.
+ * @returns EN: Cached admin client when present, otherwise a freshly built one. / ES: Cliente de administración cacheado si existe; si no, uno recién construido.
  */
 export function getSupabaseAdminClient(): SupabaseClient {
 	if (cachedAdmin) return cachedAdmin;
@@ -54,9 +47,9 @@ export function getSupabaseAdminClient(): SupabaseClient {
 }
 
 /**
- * Comprueba que Supabase Auth responde con la anon key (200 aunque aún
- * no haya tablas ni usuarios). Nota: la raíz de PostgREST (/rest/v1/)
- * exige service_role, por eso se usa el endpoint de health de Auth.
+ * EN: Checks that Supabase Auth answers with the anon key.
+ * ES: Comprueba que Supabase Auth responde con la anon key.
+ * @returns EN: True when Auth answers with 200, false on network failure or bad env. / ES: Verdadero cuando Auth responde 200; falso ante fallo de red o entorno no válido.
  */
 export async function pingSupabase(): Promise<boolean> {
 	try {

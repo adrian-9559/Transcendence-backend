@@ -33,9 +33,18 @@ export const loginRequestSchema = z
 			.max(200, 'Password is too long'),
 	})
 	.strict()
-	.refine((v) => (v.email === undefined) !== (v.username === undefined), {
-		message: 'Provide either email or username',
-	});
+	.refine(
+		/**
+		 * EN: Requires exactly one identifier: email or username.
+		 * ES: Exige exactamente un identificador: email o nombre de usuario.
+		 * @param v EN: Candidate body. / ES: Cuerpo candidato.
+		 * @returns EN: True when only one identifier is present. / ES: Verdadero cuando solo hay un identificador.
+		 */
+		(v) => (v.email === undefined) !== (v.username === undefined),
+		{
+			message: 'Provide either email or username',
+		},
+	);
 
 export type LoginRequest = z.infer<typeof loginRequestSchema>;
 
@@ -282,9 +291,18 @@ export const updateProfileSchema = z
 			.optional(),
 	})
 	.strict()
-	.refine((v) => v.name !== undefined || v.email !== undefined, {
-		message: 'At least one field must be provided',
-	});
+	.refine(
+		/**
+		 * EN: Requires at least one profile field in the body.
+		 * ES: Exige al menos un campo de perfil en el cuerpo.
+		 * @param v EN: Candidate body. / ES: Cuerpo candidato.
+		 * @returns EN: True when name or email is present. / ES: Verdadero cuando hay nombre o email.
+		 */
+		(v) => v.name !== undefined || v.email !== undefined,
+		{
+			message: 'At least one field must be provided',
+		},
+	);
 
 export type UpdateProfileRequest = z.infer<typeof updateProfileSchema>;
 

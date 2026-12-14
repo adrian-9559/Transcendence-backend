@@ -4,6 +4,11 @@ import { asyncHandler } from './async-handler';
 type FakeRequest = Request;
 type FakeResponse = Response;
 
+/**
+ * EN: Builds empty request, response and mocked next for tests.
+ * ES: Crea request, response vacíos y un next simulado para los tests.
+ * @returns EN: Fake req, res, next and the jest spy / ES: req, res y next simulados junto al espía de jest.
+ */
 function fake() {
 	const res = {} as FakeResponse;
 	const next = jest.fn();
@@ -15,6 +20,11 @@ function fake() {
 	};
 }
 
+/**
+ * EN: Waits one event-loop tick so pending promises settle.
+ * ES: Espera un tick del event loop para que se resuelvan las promesas pendientes.
+ * @returns EN: Promise resolved on next tick / ES: promesa resuelta en el siguiente tick.
+ */
 const tick = () => new Promise(process.nextTick);
 
 describe('asyncHandler', () => {

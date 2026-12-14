@@ -24,8 +24,10 @@ import type {
 } from '../models';
 
 /**
- * `GET /api/friends` — amigos aceptados más solicitudes entrantes y
- * salientes del portador del token, cada grupo con perfiles completos.
+ * EN: Lists accepted friends plus incoming and outgoing requests with full profiles.
+ * ES: Lista amigos aceptados más solicitudes entrantes y salientes con perfiles completos.
+ * @param accessToken EN: Bearer token of the requester. / ES: Token portador de quien pide.
+ * @returns EN: Friends, incoming and outgoing user lists. / ES: Listas de amigos, entrantes y salientes.
  */
 export async function listFriends(
 	accessToken: string,
@@ -56,7 +58,11 @@ export async function listFriends(
 }
 
 /**
- * `GET /api/friends/:userId` — la relación con ese usuario, si existe.
+ * EN: Returns the friendship with the given user or throws 404.
+ * ES: Devuelve la amistad con el usuario indicado o lanza 404.
+ * @param accessToken EN: Bearer token of the requester. / ES: Token portador de quien pide.
+ * @param friendId EN: Id of the other user. / ES: Identificador del otro usuario.
+ * @returns EN: Friendship plus friend profile on success; throws 404 without relation. / ES: Amistad más perfil si hay relación; lanza 404 sin relación.
  */
 export async function getFriendship(
 	accessToken: string,
@@ -71,9 +77,11 @@ export async function getFriendship(
 }
 
 /**
- * `POST /api/friends` — envía una solicitud. Si ya existe una pendiente
- * entrante de ese usuario, se acepta directamente (200) en vez de
- * dejar dos filas cruzadas: la PK del par lo impediría de todos modos.
+ * EN: Sends a request, or accepts a crossed incoming one directly.
+ * ES: Envía una solicitud, o acepta directamente una entrante cruzada.
+ * @param accessToken EN: Bearer token of the requester. / ES: Token portador de quien pide.
+ * @param friendId EN: Id of the target user. / ES: Identificador del usuario destino.
+ * @returns EN: Created pending request with created true on success; accepted friendship with created false on crossed incoming; throws 400/404/409 otherwise. / ES: Solicitud creada con created true si es nueva; amistad aceptada con created false si había entrante cruzada; lanza 400/404/409 en otro caso.
  */
 export async function addFriend(
 	accessToken: string,
@@ -116,9 +124,11 @@ export async function addFriend(
 }
 
 /**
- * `POST /api/friends/:userId/accept` — acepta la solicitud entrante de
- * ese usuario. Cualquier otro caso (sin fila, ya aceptada, saliente)
- * es 404: no se revela nada sobre relaciones ajenas o inexistentes.
+ * EN: Accepts the incoming request from the given user or throws 404.
+ * ES: Acepta la solicitud entrante del usuario indicado o lanza 404.
+ * @param accessToken EN: Bearer token of the requester. / ES: Token portador de quien pide.
+ * @param friendId EN: Id of the requester to accept. / ES: Identificador del solicitante a aceptar.
+ * @returns EN: Friendship plus friend profile. / ES: Amistad más perfil del amigo.
  */
 export async function acceptFriend(
 	accessToken: string,
@@ -145,9 +155,11 @@ export async function acceptFriend(
 }
 
 /**
- * `DELETE /api/friends/:userId` — rechaza, cancela o deshace la
- * amistad. Idempotente: sin fila se responde éxito igual, como en el
- * borrado de cuenta.
+ * EN: Rejects, cancels or removes the friendship idempotently.
+ * ES: Rechaza, cancela o deshace la amistad de forma idempotente.
+ * @param accessToken EN: Bearer token of the requester. / ES: Token portador de quien pide.
+ * @param friendId EN: Id of the other user. / ES: Identificador del otro usuario.
+ * @returns EN: Removal confirmation. / ES: Confirmación de borrado.
  */
 export async function removeFriend(
 	accessToken: string,
@@ -158,14 +170,22 @@ export async function removeFriend(
 	return { removed: true };
 }
 
+/**
+ * EN: Returns the id of the other party in the row.
+ * ES: Devuelve el identificador de la otra parte de la fila.
+ * @param row EN: Friendship row. / ES: Fila de amistad.
+ * @param meId EN: Id of the current user. / ES: Identificador del usuario actual.
+ * @returns EN: Id of the other user. / ES: Identificador del otro usuario.
+ */
 function otherParty(row: FriendshipRow, meId: string): string {
 	return row.requesterId === meId ? row.addresseeId : row.requesterId;
 }
 
 /**
- * Comprueba que el destinatario existe antes de crear la fila, para
- * responder 404 en vez de dejar que la FK falle con un 500.
- * Se reutiliza desde groups (invitaciones).
+ * EN: Checks the target user exists, throwing 404 otherwise.
+ * ES: Comprueba que el usuario destino existe, o lanza 404.
+ * @param userId EN: Id of the user to check. / ES: Identificador del usuario a comprobar.
+ * @returns EN: Nothing. / ES: Nada.
  */
 export async function ensureUserExists(userId: string): Promise<void> {
 	const admin = getSupabaseAdminClient();
@@ -177,10 +197,10 @@ export async function ensureUserExists(userId: string): Promise<void> {
 }
 
 /**
- * Convierte ids en perfiles públicos completos (identidad de Auth +
- * ajustes de profiles). Falla cerrado: con cascade de borrado toda
- * fila apunta a usuarios existentes, así que un fallo aquí es del
- * proveedor, no del cliente. Se reutiliza desde chat (conversaciones).
+ * EN: Converts ids into full public profiles.
+ * ES: Convierte identificadores en perfiles públicos completos.
+ * @param ids EN: User ids to enrich. / ES: Identificadores a enriquecer.
+ * @returns EN: Empty array when ids is empty; public users in the same order otherwise. / ES: Arreglo vacío si no hay ids; usuarios públicos en el mismo orden en otro caso.
  */
 export async function enrichUsers(ids: string[]): Promise<User[]> {
 	if (ids.length === 0) return [];
@@ -188,12 +208,20 @@ export async function enrichUsers(ids: string[]): Promise<User[]> {
 	const viewsById = await withAdminDb((db) => findProfilesMany(db, ids));
 
 	return Promise.all(
-		ids.map(async (id) => {
-			const { data, error } = await admin.auth.admin.getUserById(id);
-			if (error || !data.user) {
-				throw ApiError.internal('Could not resolve friend profile');
-			}
-			return toPublicUser(data.user, viewsById.get(id) ?? emptyProfileView());
-		}),
+		ids.map(
+			/**
+			 * EN: Resolves one id into its public user.
+			 * ES: Resuelve un identificador en su usuario público.
+			 * @param id EN: User id to resolve. / ES: Identificador a resolver.
+			 * @returns EN: Public user. / ES: Usuario público.
+			 */
+			async (id) => {
+				const { data, error } = await admin.auth.admin.getUserById(id);
+				if (error || !data.user) {
+					throw ApiError.internal('Could not resolve friend profile');
+				}
+				return toPublicUser(data.user, viewsById.get(id) ?? emptyProfileView());
+			},
+		),
 	);
 }

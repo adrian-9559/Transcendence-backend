@@ -46,8 +46,10 @@ const envSchema = z.object({
 export type Env = z.infer<typeof envSchema>;
 
 /**
- * Valida las variables de entorno al arrancar. Falla rápido (fail-fast)
- * si falta la URL o la key de Supabase, en vez de petar en la primera query.
+ * EN: Validates process environment and returns typed config.
+ * ES: Valida las variables de entorno y devuelve la configuración tipada.
+ * @param source EN: Raw environment variables / ES: variables de entorno sin validar.
+ * @returns EN: Validated environment config / ES: configuración de entorno validada.
  */
 export function validateEnv(source: NodeJS.ProcessEnv = process.env): Env {
 	const parsed = envSchema.safeParse(source);

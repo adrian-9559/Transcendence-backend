@@ -21,6 +21,14 @@ export interface GroupRow {
 	createdAt: string;
 }
 
+/**
+ * EN: Creates a group row with the given creator.
+ * ES: Crea una fila de grupo con el creador indicado.
+ * @param db EN: Database client. / ES: Cliente de base de datos.
+ * @param name EN: Group name. / ES: Nombre del grupo.
+ * @param createdBy EN: Id of the creator. / ES: Identificador del creador.
+ * @returns EN: Created group row. / ES: Fila de grupo creada.
+ */
 export async function createGroupRow(
 	db: Db,
 	name: string,
@@ -42,6 +50,13 @@ export async function createGroupRow(
 	}
 }
 
+/**
+ * EN: Lists group ids where the user is a member.
+ * ES: Lista ids de grupos donde el usuario es miembro.
+ * @param db EN: Database client. / ES: Cliente de base de datos.
+ * @param userId EN: Id of the user. / ES: Identificador del usuario.
+ * @returns EN: Group ids. / ES: Identificadores de grupo.
+ */
 export async function listMyGroupIds(
 	db: Db,
 	userId: string,
@@ -57,6 +72,13 @@ export async function listMyGroupIds(
 	}
 }
 
+/**
+ * EN: Returns the group row by id or null.
+ * ES: Devuelve la fila del grupo por id o nulo.
+ * @param db EN: Database client. / ES: Cliente de base de datos.
+ * @param groupId EN: Id of the group. / ES: Identificador del grupo.
+ * @returns EN: Group row or null. / ES: Fila de grupo o nulo.
+ */
 export async function getGroupRow(
 	db: Db,
 	groupId: string,
@@ -80,8 +102,12 @@ export async function getGroupRow(
 }
 
 /**
- * ¿Pertenece el usuario al grupo? Lectura mínima (una fila) para las
- * comprobaciones de escritura: enviar al grupo e historial.
+ * EN: Checks whether the user belongs to the group with one row.
+ * ES: Comprueba si el usuario pertenece al grupo con una fila.
+ * @param db EN: Database client. / ES: Cliente de base de datos.
+ * @param groupId EN: Id of the group. / ES: Identificador del grupo.
+ * @param userId EN: Id of the user. / ES: Identificador del usuario.
+ * @returns EN: True when member. / ES: Verdadero si es miembro.
  */
 export async function isGroupMember(
 	db: Db,
@@ -102,6 +128,13 @@ export async function isGroupMember(
 	}
 }
 
+/**
+ * EN: Lists member ids of the group.
+ * ES: Lista identificadores de miembros del grupo.
+ * @param db EN: Database client. / ES: Cliente de base de datos.
+ * @param groupId EN: Id of the group. / ES: Identificador del grupo.
+ * @returns EN: Member ids. / ES: Identificadores de miembros.
+ */
 export async function listMembers(db: Db, groupId: string): Promise<string[]> {
 	try {
 		const rows = await db
@@ -115,8 +148,12 @@ export async function listMembers(db: Db, groupId: string): Promise<string[]> {
 }
 
 /**
- * Añade miembros al grupo. Idempotente: quien ya estaba no se toca
- * (la PK del par lo impide duplicar).
+ * EN: Adds members idempotently without duplicating pairs.
+ * ES: Añade miembros de forma idempotente sin duplicar pares.
+ * @param db EN: Database client. / ES: Cliente de base de datos.
+ * @param groupId EN: Id of the group. / ES: Identificador del grupo.
+ * @param userIds EN: Ids of users to add. / ES: Identificadores a añadir.
+ * @returns EN: Nothing. / ES: Nada.
  */
 export async function addMembers(
 	db: Db,
@@ -136,6 +173,14 @@ export async function addMembers(
 	}
 }
 
+/**
+ * EN: Removes one member row from the group.
+ * ES: Borra una fila de miembro del grupo.
+ * @param db EN: Database client. / ES: Cliente de base de datos.
+ * @param groupId EN: Id of the group. / ES: Identificador del grupo.
+ * @param userId EN: Id of the user. / ES: Identificador del usuario.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 export async function removeMember(
 	db: Db,
 	groupId: string,
@@ -152,6 +197,13 @@ export async function removeMember(
 	}
 }
 
+/**
+ * EN: Deletes the group by id.
+ * ES: Borra el grupo por identificador.
+ * @param db EN: Database client. / ES: Cliente de base de datos.
+ * @param groupId EN: Id of the group. / ES: Identificador del grupo.
+ * @returns EN: Nothing. / ES: Nada.
+ */
 export async function deleteGroup(db: Db, groupId: string): Promise<void> {
 	try {
 		await db.delete(groups).where(eq(groups.id, groupId));
@@ -160,7 +212,12 @@ export async function deleteGroup(db: Db, groupId: string): Promise<void> {
 	}
 }
 
-/** La fecha de la tabla es un `Date`; el modelo público, una cadena ISO. */
+/**
+ * EN: Converts a database row with Date into an ISO string row.
+ * ES: Convierte una fila con Date en una fila con cadena ISO.
+ * @param row EN: Database row. / ES: Fila de base de datos.
+ * @returns EN: Group row. / ES: Fila de grupo.
+ */
 function toGroupRow(row: {
 	id: string;
 	name: string;
@@ -176,9 +233,11 @@ function toGroupRow(row: {
 }
 
 /**
- * Traduce errores de Postgres a nuestro formato, sin filtrar detalles
- * del motor. Los 404 de "no es miembro / no existe" los decide el
- * servicio con contexto; aquí solo viaja lo genérico.
+ * EN: Translates Postgres errors into our format.
+ * ES: Traduce errores de Postgres a nuestro formato.
+ * @param error EN: Unknown engine error. / ES: Error desconocido del motor.
+ * @param operation EN: Operation being performed. / ES: Operación en curso.
+ * @returns EN: API error. / ES: Error de API.
  */
 export function mapGroupError(
 	error: unknown,
