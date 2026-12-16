@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { ApiError } from '../common/http/api-error';
 import { asyncHandler } from '../common/http/async-handler';
 import { sendOk } from '../common/http/respond';
 import { parseOrThrow } from '../common/http/validate';
@@ -8,6 +9,7 @@ import {
 	requireAuth,
 } from '../common/middleware/require-auth';
 import {
+	accountLookupRequestSchema,
 	googleLoginRequestSchema,
 	loginRequestSchema,
 	logoutRequestSchema,
@@ -16,6 +18,7 @@ import {
 	registerRequestSchema,
 	updateProfileSchema,
 	updateSettingsSchema,
+	type AccountLookupResponse,
 	type DeleteAccountResponse,
 	type GoogleLoginResponse,
 	type GoogleOAuthUrlResponse,
@@ -35,6 +38,7 @@ import {
 	login,
 	loginWithGoogle,
 	logout,
+	lookupAccount,
 	register,
 	requestPasswordRecovery,
 	resetPassword,
@@ -43,6 +47,72 @@ import {
 } from './auth.service';
 
 export const authRouter = Router();
+
+/**
+ * Límite de `POST /api/auth/lookup`: como mucho `LOOKUP_LIMIT`
+ * consultas por minuto en total (no por IP: las peticiones llegan
+ * desde el servidor del frontend, así que la IP es siempre la suya, y
+ * una cabecera con la IP del usuario se puede inventar). Basta para que
+ * nadie pruebe miles de correos seguidos; quien lo intente se lleva un
+ * 429 y la gente normal, que mira una vez por login, no lo nota.
+ */
+const LOOKUP_LIMIT = 60;
+const LOOKUP_WINDOW_MS = 60_000;
+let lookupWindowStart = 0;
+let lookupCount = 0;
+
+/**
+ * EN: Counts one lookup and reports whether it is over the per-minute limit.
+ * ES: Cuenta una consulta y dice si se pasa del límite por minuto.
+ * @param now EN: Current time in ms. / ES: Hora actual en ms.
+ * @returns EN: True when the request must be rejected. / ES: True si hay que rechazarla.
+ */
+function lookupOverLimit(now: number): boolean {
+	if (now - lookupWindowStart >= LOOKUP_WINDOW_MS) {
+		lookupWindowStart = now;
+		lookupCount = 0;
+	}
+	lookupCount += 1;
+	return lookupCount > LOOKUP_LIMIT;
+}
+
+/**
+ * EN: Resets the lookup limit (tests only).
+ * ES: Reinicia el límite de consultas (solo para tests).
+ * @returns EN: Nothing. / ES: Nada.
+ */
+export function resetLookupLimit(): void {
+	lookupWindowStart = 0;
+	lookupCount = 0;
+}
+
+/**
+ * `POST /api/auth/lookup`
+ * Body: `{ identifier }` (correo o nombre de usuario). Responde 200 con
+ * `{ exists }`: el login lo usa para pedir la contraseña o abrir el
+ * alta. 429 si se pasa del límite, 503 si el proveedor no responde.
+ */
+authRouter.post(
+	'/lookup',
+	asyncHandler(
+		/**
+		 * EN: Handles POST /api/auth/lookup telling whether the account exists.
+		 * ES: Gestiona POST /api/auth/lookup diciendo si la cuenta existe.
+		 * @param req EN: Express request carrying the identifier. / ES: Petición Express con el identificador.
+		 * @param res EN: Express response used to send the result. / ES: Respuesta Express usada para enviar el resultado.
+		 * @returns EN: Nothing; the result is sent through the response. / ES: Nada; el resultado se envía por la respuesta.
+		 */
+		async (req, res) => {
+			const input = parseOrThrow(accountLookupRequestSchema, req.body);
+			if (lookupOverLimit(Date.now())) {
+				throw ApiError.tooManyRequests(
+					'Too many attempts, wait a minute and try again',
+				);
+			}
+			sendOk<AccountLookupResponse>(res, await lookupAccount(input));
+		},
+	),
+);
 
 /**
  * `POST /api/auth/login`
