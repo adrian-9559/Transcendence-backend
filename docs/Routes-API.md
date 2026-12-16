@@ -40,7 +40,7 @@ Base local: `http://localhost:3000` · Producción:
 | 29  | `DELETE` | `/api/groups/:groupId`   | Bearer | Eliminar el grupo (solo el admin)  |
 | 30  | `GET`    | `/api/achievements`           | Bearer | Catálogo de logros con el progreso propio |
 | 31  | `POST`   | `/api/matches`                | Bearer | Registrar una partida y sus desbloqueos   |
-| 32  | `GET`    | `/api/leaderboard`            | Bearer | Ranking de pilotos con filtros           |
+| 32  | `GET`    | `/api/leaderboard`            | Opcional | Ranking de pilotos con filtros (sin token: público, `me: null`)           |
 
 ---
 
