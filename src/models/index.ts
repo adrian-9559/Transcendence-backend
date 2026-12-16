@@ -53,17 +53,29 @@ export {
 	achievementModeSchema,
 	achievementScopeSchema,
 	matchModeSchema,
+	matchOutcomeSchema,
 	recordMatchSchema,
 	type AchievementMode,
 	type AchievementScope,
 	type AchievementWithProgress,
 	type AchievementsListResponse,
 	type MatchMode,
+	type MatchOutcome,
 	type RecordMatchRequest,
 	type RecordMatchResponse,
 	type RecordedMatch,
 	type UnlockedTier,
 } from './achievement.model';
+export {
+	matchHistoryQuerySchema,
+	matchIdParamsSchema,
+	setMatchOutcomeSchema,
+	type MatchHistoryEntry,
+	type MatchHistoryQuery,
+	type MatchHistoryResponse,
+	type SetMatchOutcomeRequest,
+	type SetMatchOutcomeResponse,
+} from './match.model';
 export { sessionSchema, type Session } from './session.model';
 export {
 	LEADERBOARD_METRICS,

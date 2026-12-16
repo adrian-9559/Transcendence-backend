@@ -50,6 +50,8 @@ Formato de todo el tráfico: **JSON UTF-8**.
 | 30  | `GET`    | `/api/achievements`           | Bearer | Catálogo de logros con el progreso propio   |
 | 31  | `POST`   | `/api/matches`                | Bearer | Registrar una partida y sus desbloqueos     |
 | 32  | `GET`    | `/api/leaderboard`            | Opcional | Ranking de pilotos con filtros (sin token: público, `me: null`)             |
+| 33  | `GET`    | `/api/matches`                | Bearer | Mi historial de partidas, con total y mejor puntuación |
+| 34  | `PATCH`  | `/api/matches/:id/outcome`    | Bearer | Apuntar cómo acabó una partida mía (una vez) |
 
 Lo que cuelgue de `/api` es el contrato versionado del producto. `/` y
 `/health` son operativos y quedan fuera de ese contrato. Si vienes del
@@ -1177,6 +1179,7 @@ recalcula el `level` desde el `totalScore` nuevo con los umbrales de
 | `hitAllPlayers`      | boolean           | Golpeó a todos en la partida |
 | `fuel`               | number ≥ 0        | Combustible (no desbloquea; va al leaderboard) |
 | `timeMs`             | number > 0        | Duración (obligatorio; no desbloquea) |
+| `outcome`            | `landed` \| `hard` \| `crash` | Cómo acabó (opcional; el juego de hoy no lo manda: ver §40) |
 
 ```bash
 curl -X POST http://localhost:3000/api/matches \
@@ -1672,3 +1675,85 @@ Detalles del contrato:
 **Errores:** 400 (métrica/valores de query inválidos, `limit` fuera de
 rango, `period` + `from`/`to`, `from` ≥ `to`, fecha ilegible) · 401 ·
 503.
+
+---
+
+## 39. `GET /api/matches`
+
+El historial de partidas del **portador del token** (nunca las de otro:
+lo impone la RLS), de la más nueva a la más vieja.
+
+**Admite — query:** `limit` (1–50, por defecto 10) y `offset` (≥ 0,
+por defecto 0).
+
+```bash
+curl "http://localhost:3000/api/matches?limit=10&offset=0" \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+**Devuelve** (200):
+
+```json
+{
+	"success": true,
+	"data": {
+		"entries": [
+			{
+				"id": "…",
+				"mode": "landing",
+				"score": 140,
+				"timeMs": 5000,
+				"outcome": "landed",
+				"recordedAt": "2026-12-16T18:04:11.000Z"
+			}
+		],
+		"total": 21,
+		"best": 1550,
+		"limit": 10,
+		"offset": 0
+	},
+	"error": null
+}
+```
+
+`total` cuenta todas las partidas del piloto, no solo las de la página.
+`best` es la mejor puntuación en **una sola** partida (`null` sin
+partidas). `outcome` es `null` en las partidas sin resultado apuntado.
+
+**Errores:** 400 (`limit`/`offset` fuera de rango), 401 y 503.
+
+---
+
+## 40. `PATCH /api/matches/:id/outcome`
+
+Apunta cómo acabó una partida del portador: `landed` (aterrizaje),
+`hard` (aterrizaje duro) o `crash` (explosión). Existe porque el juego
+no lo manda en el `POST`: la web lo sabe al acabar (evento
+`moonlander:match-result`) y lo apunta con el id que le llega en
+`moonlander:match-saved`.
+
+Solo una vez: repetir el **mismo** resultado responde 200; otro
+distinto, 409. La partida de otro piloto responde 404 (como si no
+existiera) y no se toca.
+
+**Admite — body (JSON):** `{ "outcome": "landed" | "hard" | "crash" }`.
+
+```bash
+curl -X PATCH http://localhost:3000/api/matches/$MATCH_ID/outcome \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"outcome":"crash"}'
+```
+
+**Devuelve** (200):
+
+```json
+{
+	"success": true,
+	"data": { "match": { "id": "…", "outcome": "crash" } },
+	"error": null
+}
+```
+
+**Errores:** 400 (`id` que no es UUID o `outcome` desconocido), 401,
+404 (no existe o no es tuya), 409 (ya tenía otro resultado) y 503.

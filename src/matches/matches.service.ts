@@ -1,8 +1,13 @@
 import { fetchAuthUser } from '../auth/auth.service';
-import { withUserDb } from '../database/client';
+import { ApiError } from '../common/http/api-error';
+import { withAdminDb, withUserDb } from '../database/client';
 import type {
+	MatchHistoryQuery,
+	MatchHistoryResponse,
 	RecordMatchRequest,
 	RecordMatchResponse,
+	SetMatchOutcomeRequest,
+	SetMatchOutcomeResponse,
 	UnlockedTier,
 } from '../models';
 import {
@@ -12,7 +17,12 @@ import {
 	type AchievementRow,
 } from '../achievements/achievements.repository';
 import { findProfile, setLevel } from '../profiles/profiles.repository';
-import { insertMatch } from './matches.repository';
+import {
+	insertMatch,
+	listMatches,
+	setMatchOutcome,
+	summarizeMatches,
+} from './matches.repository';
 
 /**
  * Umbrales de `totalScore` por nivel (posición 0 = nivel 1). Fuente
@@ -179,4 +189,69 @@ export async function recordMatch(
 			unlocked,
 		};
 	});
+}
+
+/**
+ * `GET /api/matches` — el historial del propio piloto, de la más nueva a
+ * la más vieja, con el total y su mejor puntuación en una sola partida.
+ * Con el rol del usuario: la RLS (`matches_select_own`) ya lo deja en
+ * sus partidas.
+ */
+/**
+ * EN: Lists the bearer own match history with total and best score.
+ * ES: Lista el historial del portador con el total y la mejor puntuación.
+ * @param accessToken EN: Bearer access token of the pilot. / ES: Token de acceso del piloto.
+ * @param query EN: Validated pagination. / ES: Paginación validada.
+ * @returns EN: One page of matches plus total and best. / ES: Una página de partidas más el total y la mejor.
+ */
+export async function listMyMatches(
+	accessToken: string,
+	query: MatchHistoryQuery,
+): Promise<MatchHistoryResponse> {
+	const me = await fetchAuthUser(accessToken);
+	return withUserDb(me.id, async (db) => {
+		const [entries, summary] = await Promise.all([
+			listMatches(db, me.id, query.limit, query.offset),
+			summarizeMatches(db, me.id),
+		]);
+		return {
+			entries,
+			total: summary.total,
+			best: summary.best,
+			limit: query.limit,
+			offset: query.offset,
+		};
+	});
+}
+
+/**
+ * `PATCH /api/matches/:id/outcome` — apunta cómo acabó una partida. El
+ * juego no lo manda en el POST: lo sabe la web al acabar (evento
+ * `moonlander:match-result`) y lo apunta con el id que le llega en
+ * `moonlander:match-saved`. Con `service_role` porque la RLS no tiene
+ * política de update; el repositorio limita el cambio a las partidas
+ * del propio piloto y a una sola vez.
+ */
+/**
+ * EN: Sets how the bearer own match ended.
+ * ES: Apunta cómo acabó una partida del portador.
+ * @param accessToken EN: Bearer access token of the pilot. / ES: Token de acceso del piloto.
+ * @param matchId EN: Match id. / ES: Id de la partida.
+ * @param input EN: Validated outcome. / ES: Resultado validado.
+ * @returns EN: The match id and its outcome. / ES: El id de la partida y su resultado.
+ */
+export async function setMyMatchOutcome(
+	accessToken: string,
+	matchId: string,
+	input: SetMatchOutcomeRequest,
+): Promise<SetMatchOutcomeResponse> {
+	const me = await fetchAuthUser(accessToken);
+	const result = await withAdminDb((db) =>
+		setMatchOutcome(db, me.id, matchId, input.outcome),
+	);
+	if (result === 'missing') throw ApiError.notFound('Match not found');
+	if (result === 'conflict') {
+		throw ApiError.conflict('That match already has an outcome');
+	}
+	return { match: { id: matchId, outcome: input.outcome } };
 }

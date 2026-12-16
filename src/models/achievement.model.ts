@@ -19,6 +19,10 @@ export type AchievementMode = z.infer<typeof achievementModeSchema>;
 export const matchModeSchema = z.enum(['landing', 'race']);
 export type MatchMode = z.infer<typeof matchModeSchema>;
 
+/** Cómo acabó una partida. Gemelo del CHECK `matches_outcome_check`. */
+export const matchOutcomeSchema = z.enum(['landed', 'hard', 'crash']);
+export type MatchOutcome = z.infer<typeof matchOutcomeSchema>;
+
 const nonNegative = z.number().finite().nonnegative();
 const nonNegativeInt = z.number().int().nonnegative();
 
@@ -43,6 +47,9 @@ export const recordMatchSchema = z
 		// guarda para poder rankear por él en el leaderboard.
 		fuel: nonNegative.default(0),
 		timeMs: z.number().finite().positive(),
+		// Cómo acabó. Opcional: el juego de ahora no lo manda (lo apunta
+		// la web después con `PATCH /api/matches/:id/outcome`).
+		outcome: matchOutcomeSchema.optional(),
 	})
 	.strict();
 
