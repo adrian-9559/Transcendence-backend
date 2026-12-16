@@ -1,4 +1,5 @@
 import { createApp } from '../app';
+import { resetLookupLimit } from './auth.routes';
 import { api, apiError, data } from '../testing/api.client';
 import {
 	getSupabaseAdminClient,
@@ -2457,5 +2458,113 @@ describe('enrutado de auth', () => {
 	it('GET /api/auth/login no es un método válido y cae en el 404', async () => {
 		const res = await client.get('/api/auth/login');
 		expect(res.status).toBe(404);
+	});
+});
+
+/**
+ * EN: Covers the POST /api/auth/lookup suite.
+ * ES: Cubre la suite POST /api/auth/lookup.
+ * @param ninguno
+ * @returns EN: Nothing. / ES: Nada.
+ */
+describe('POST /api/auth/lookup', () => {
+	const listUsers = jest.fn();
+	const users = [
+		{ id: 'u1', email: 'ada@example.com', user_metadata: { name: 'Ada' } },
+		{ id: 'u2', email: 'bob@example.com', user_metadata: {} },
+	];
+
+	/**
+	 * EN: Wires the admin client mock and resets the limit before each test.
+	 * ES: Conecta el mock del cliente admin y reinicia el límite antes de cada test.
+	 * @param ninguno
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	beforeEach(() => {
+		jest.mocked(getSupabaseAdminClient).mockReturnValue({
+			auth: { admin: { listUsers } },
+		} as never);
+		listUsers.mockReset();
+		listUsers.mockResolvedValue({ data: { users }, error: null });
+		resetLookupLimit();
+	});
+
+	it('exists true para un correo registrado, sin importar mayúsculas', async () => {
+		const res = await client
+			.post('/api/auth/lookup')
+			.send({ identifier: '  ADA@Example.com ' });
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toEqual({ exists: true });
+	});
+
+	it('exists false para un correo sin cuenta', async () => {
+		const res = await client
+			.post('/api/auth/lookup')
+			.send({ identifier: 'nadie@example.com' });
+
+		expect(res.status).toBe(200);
+		expect(data(res)).toEqual({ exists: false });
+	});
+
+	it('busca por nombre de usuario cuando no lleva @', async () => {
+		const yes = await client
+			.post('/api/auth/lookup')
+			.send({ identifier: 'ada' });
+		const no = await client
+			.post('/api/auth/lookup')
+			.send({ identifier: 'bob' });
+
+		expect(data(yes)).toEqual({ exists: true });
+		expect(data(no)).toEqual({ exists: false });
+	});
+
+	it('recorre todas las páginas del proveedor', async () => {
+		const fullPage = Array.from({ length: 100 }, (_, i) => ({
+			id: `p${i}`,
+			email: `p${i}@example.com`,
+			user_metadata: {},
+		}));
+		listUsers
+			.mockResolvedValueOnce({ data: { users: fullPage }, error: null })
+			.mockResolvedValueOnce({ data: { users }, error: null });
+
+		const res = await client
+			.post('/api/auth/lookup')
+			.send({ identifier: 'bob@example.com' });
+
+		expect(data(res)).toEqual({ exists: true });
+		expect(listUsers).toHaveBeenCalledTimes(2);
+	});
+
+	it('400 sin identificador', async () => {
+		const res = await client.post('/api/auth/lookup').send({});
+
+		expect(res.status).toBe(400);
+	});
+
+	it('503 si el proveedor falla', async () => {
+		listUsers.mockResolvedValue({ data: null, error: { message: 'down' } });
+
+		const res = await client
+			.post('/api/auth/lookup')
+			.send({ identifier: 'ada@example.com' });
+
+		expect(res.status).toBe(503);
+	});
+
+	it('429 a partir de la consulta 61 del mismo minuto', async () => {
+		for (let i = 0; i < 60; i += 1) {
+			const ok = await client
+				.post('/api/auth/lookup')
+				.send({ identifier: 'ada@example.com' });
+			expect(ok.status).toBe(200);
+		}
+
+		const res = await client
+			.post('/api/auth/lookup')
+			.send({ identifier: 'ada@example.com' });
+
+		expect(res.status).toBe(429);
 	});
 });

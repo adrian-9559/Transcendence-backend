@@ -331,6 +331,8 @@ export const achievementProgress = pgTable(
 
 /** Partidas registradas por `POST /api/matches`. Una fila por llamada. */
 export const MATCH_MODES = ['landing', 'race'] as const;
+/** Cómo acabó la partida: aterrizaje, aterrizaje duro o explosión. */
+export const MATCH_OUTCOMES = ['landed', 'hard', 'crash'] as const;
 
 export const matches = pgTable(
 	'matches',
@@ -353,12 +355,21 @@ export const matches = pgTable(
 		// desbloquea ningún logro: se guarda para el leaderboard
 		// (`GET /api/leaderboard?metric=fuel`).
 		fuel: numeric('fuel').notNull().default('0'),
+		// Cómo acabó: `landed`, `hard` o `crash`. Puede ser null: las
+		// partidas de antes no lo tienen, y el juego no lo manda en el
+		// POST, lo apunta la web después con
+		// `PATCH /api/matches/:id/outcome`.
+		outcome: text('outcome'),
 		createdAt: createdAt(),
 	},
 	(t) => [
 		check(
 			'matches_mode_check',
 			sql`${t.mode} in (${sql.raw(literalList(MATCH_MODES))})`,
+		),
+		check(
+			'matches_outcome_check',
+			sql`${t.outcome} is null or ${t.outcome} in (${sql.raw(literalList(MATCH_OUTCOMES))})`,
 		),
 		// La FK hacia `auth.users` vive en la migración SQL (ver arriba).
 		// Índices del leaderboard: el agregado agrupa por piloto y el

@@ -1,0 +1,2 @@
+ALTER TABLE "matches" ADD COLUMN "outcome" text;--> statement-breakpoint
+ALTER TABLE "matches" ADD CONSTRAINT "matches_outcome_check" CHECK ("matches"."outcome" is null or "matches"."outcome" in ('landed', 'hard', 'crash'));
