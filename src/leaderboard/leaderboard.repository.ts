@@ -93,15 +93,18 @@ const AGGREGATIONS: Record<LeaderboardMetric, string> = {
  * EN: Builds the WHERE conditions joined by and.
  * ES: Construye las condiciones WHERE unidas por and.
  * @param filters EN: Resolved metric, mode, dates and scope. / ES: Métrica, modo, fechas y ámbito resueltos.
- * @param meId EN: Requesting pilot id. / ES: Id del piloto que pide.
+ * @param meId EN: Requesting pilot id, or null for a guest. / ES: Id del piloto que pide, o null para un invitado.
  * @returns EN: True when no filters apply, otherwise the conditions joined by and. / ES: True cuando no hay filtros, si no las condiciones unidas por and.
  */
-function conditions(filters: LeaderboardFilters, meId: string): SQL {
+function conditions(filters: LeaderboardFilters, meId: string | null): SQL {
 	const parts: SQL[] = [];
 	if (filters.mode !== 'all') parts.push(sql`m.mode = ${filters.mode}`);
 	if (filters.from)
 		parts.push(sql`m.created_at >= ${filters.from.toISOString()}`);
 	if (filters.to) parts.push(sql`m.created_at < ${filters.to.toISOString()}`);
+	/* Con `meId` null (invitado) las comparaciones con `null::uuid` nunca
+	   son ciertas y `friends` sale vacío; el servicio ya responde 401
+	   antes de llegar aquí. */
 	if (filters.scope === 'friends') {
 		parts.push(sql`(
 			m.user_id = ${meId}::uuid
@@ -129,10 +132,10 @@ function conditions(filters: LeaderboardFilters, meId: string): SQL {
  * EN: Builds the shared CTE that aggregates and ranks pilots.
  * ES: Construye el CTE compartido que agrupa y ordena a los pilotos.
  * @param filters EN: Resolved metric, mode, dates and scope. / ES: Métrica, modo, fechas y ámbito resueltos.
- * @param meId EN: Requesting pilot id. / ES: Id del piloto que pide.
+ * @param meId EN: Requesting pilot id, or null for a guest. / ES: Id del piloto que pide, o null para un invitado.
  * @returns EN: SQL fragment with the agg and ranked CTEs. / ES: Fragmento SQL con los CTE agg y ranked.
  */
-function rankedCte(filters: LeaderboardFilters, meId: string): SQL {
+function rankedCte(filters: LeaderboardFilters, meId: string | null): SQL {
 	const aggregation = AGGREGATIONS[filters.metric];
 	return sql`
 		with agg as (
@@ -160,7 +163,7 @@ function rankedCte(filters: LeaderboardFilters, meId: string): SQL {
  * EN: Returns one stable-ordered leaderboard page.
  * ES: Devuelve una página del ranking en orden estable.
  * @param db EN: Database handle. / ES: Conexión a la base de datos.
- * @param meId EN: Requesting pilot id. / ES: Id del piloto que pide.
+ * @param meId EN: Requesting pilot id, or null for a guest. / ES: Id del piloto que pide, o null para un invitado.
  * @param filters EN: Resolved metric, mode, dates and scope. / ES: Métrica, modo, fechas y ámbito resueltos.
  * @param limit EN: Maximum rows to return. / ES: Máximo de filas a devolver.
  * @param offset EN: Rows to skip. / ES: Filas a omitir.
@@ -168,7 +171,7 @@ function rankedCte(filters: LeaderboardFilters, meId: string): SQL {
  */
 export async function findLeaderboardPage(
 	db: Db,
-	meId: string,
+	meId: string | null,
 	filters: LeaderboardFilters,
 	limit: number,
 	offset: number,
@@ -204,13 +207,13 @@ export async function findLeaderboardPage(
  * EN: Counts how many pilots enter the ranking with these filters.
  * ES: Cuenta cuántos pilotos entran en el ranking con estos filtros.
  * @param db EN: Database handle. / ES: Conexión a la base de datos.
- * @param meId EN: Requesting pilot id. / ES: Id del piloto que pide.
+ * @param meId EN: Requesting pilot id, or null for a guest. / ES: Id del piloto que pide, o null para un invitado.
  * @param filters EN: Resolved metric, mode, dates and scope. / ES: Métrica, modo, fechas y ámbito resueltos.
  * @returns EN: Number of ranked pilots; 0 when no pilot matches the filters. / ES: Número de pilotos en el ranking; 0 cuando ningún piloto cumple los filtros.
  */
 export async function countLeaderboardPilots(
 	db: Db,
-	meId: string,
+	meId: string | null,
 	filters: LeaderboardFilters,
 ): Promise<number> {
 	try {

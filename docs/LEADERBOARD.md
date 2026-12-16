@@ -212,9 +212,11 @@ cuerpo ilegible) · `401` (sin token o caducado) · `413` (body > 100 KB)
 Authorization: Bearer <accessToken>
 ```
 
-El ranking es **público entre pilotos autenticados**: cualquier usuario
-con sesión puede verlo (no hace falta ser amigo de nadie). Sin token →
-`401`.
+El token es **opcional**. Con token, el ranking trae además tu
+posición (`me`) y admite `scope=friends`. Sin token (invitado, PLAY AS
+GUEST en la web) se sirve el ranking público con `me: null`; solo
+`scope=friends` exige sesión y sin token responde `401`. Una cabecera
+`Authorization` mal formada o un token caducado siguen dando `401`.
 
 ### 3.2 Filtros (query string)
 
@@ -369,7 +371,7 @@ rompe la respuesta.
 | Estado | `error.code`     | Cuándo                                                       |
 | ------ | ---------------- | ------------------------------------------------------------ |
 | `400`  | `BAD_REQUEST`    | `metric`/`mode`/`period`/`scope` desconocidos, `limit` fuera de 1–100, `offset` negativo, `period` junto a `from`/`to`, `from` ≥ `to`, fecha ilegible |
-| `401`  | `UNAUTHORIZED`   | Sin cabecera `Authorization`, esquema mal formado o token caducado |
+| `401`  | `UNAUTHORIZED`   | `scope=friends` sin cabecera `Authorization`, esquema mal formado o token caducado |
 | `503`  | `SERVICE_UNAVAILABLE` | La base de datos no responde                            |
 
 Un filtro desconocido **no** se ignora en silencio: `?metrick=score`
