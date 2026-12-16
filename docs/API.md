@@ -1708,6 +1708,7 @@ curl "http://localhost:3000/api/matches?limit=10&offset=0" \
 			}
 		],
 		"total": 21,
+		"landed": 12,
 		"best": 1550,
 		"limit": 10,
 		"offset": 0
@@ -1716,7 +1717,8 @@ curl "http://localhost:3000/api/matches?limit=10&offset=0" \
 }
 ```
 
-`total` cuenta todas las partidas del piloto, no solo las de la página.
+`total` cuenta todas las partidas del piloto, no solo las de la página;
+`landed`, las que acabaron en aterrizaje limpio (`outcome = landed`).
 `best` es la mejor puntuación en **una sola** partida (`null` sin
 partidas). `outcome` es `null` en las partidas sin resultado apuntado.
 

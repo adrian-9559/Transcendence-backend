@@ -43,6 +43,8 @@ export interface MatchHistoryResponse {
 	entries: MatchHistoryEntry[];
 	/** Partidas del piloto en total, no solo las de esta página. */
 	total: number;
+	/** Partidas que acabaron en aterrizaje limpio (`outcome = 'landed'`). */
+	landed: number;
 	/** Mejor puntuación en una sola partida; `null` sin partidas. */
 	best: number | null;
 	limit: number;

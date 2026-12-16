@@ -333,6 +333,7 @@ describe('GET /api/matches', () => {
 		expect(data<MatchHistoryResponse>(res)).toEqual({
 			entries: [],
 			total: 0,
+			landed: 0,
 			best: null,
 			limit: 10,
 			offset: 0,
@@ -397,6 +398,30 @@ describe('GET /api/matches', () => {
 			await client.get('/api/matches').set(AUTH),
 		);
 		expect(page.entries[0].outcome).toBe('crash');
+	});
+
+	/**
+	 * EN: Counts only clean landings in `landed`.
+	 * ES: Cuenta solo los aterrizajes limpios en `landed`.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('landed cuenta solo los aterrizajes limpios', async () => {
+		wireMe();
+		await record({
+			mode: 'landing',
+			score: 140,
+			timeMs: 5000,
+			outcome: 'landed',
+		});
+		await record({ mode: 'landing', score: 60, timeMs: 5000, outcome: 'hard' });
+		await record({ mode: 'landing', score: 0, timeMs: 2600, outcome: 'crash' });
+		await record({ mode: 'landing', score: 90, timeMs: 4000 });
+
+		const page = data<MatchHistoryResponse>(
+			await client.get('/api/matches').set(AUTH),
+		);
+		expect(page.total).toBe(4);
+		expect(page.landed).toBe(1);
 	});
 });
 

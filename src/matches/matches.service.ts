@@ -217,6 +217,7 @@ export async function listMyMatches(
 		return {
 			entries,
 			total: summary.total,
+			landed: summary.landed,
 			best: summary.best,
 			limit: query.limit,
 			offset: query.offset,

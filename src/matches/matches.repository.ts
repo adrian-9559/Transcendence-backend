@@ -127,16 +127,17 @@ export async function listMatches(
  * ES: Cuenta las partidas del piloto y busca la mejor puntuación en una sola partida.
  * @param db EN: Database handle. / ES: Conexión a la base de datos.
  * @param userId EN: Owner pilot id. / ES: Id del piloto propietario.
- * @returns EN: Total matches and best score (null without matches). / ES: Total de partidas y mejor puntuación (null sin partidas).
+ * @returns EN: Total matches, landed matches and best score (null without matches). / ES: Total de partidas, aterrizajes y mejor puntuación (null sin partidas).
  */
 export async function summarizeMatches(
 	db: Db,
 	userId: string,
-): Promise<{ total: number; best: number | null }> {
+): Promise<{ total: number; landed: number; best: number | null }> {
 	try {
 		const rows = await db
 			.select({
 				total: sql<number>`count(*)::int`,
+				landed: sql<number>`(count(*) filter (where ${matches.outcome} = 'landed'))::int`,
 				best: sql<string | null>`max(${matches.score})`,
 			})
 			.from(matches)
@@ -144,6 +145,7 @@ export async function summarizeMatches(
 		const row = rows[0];
 		return {
 			total: row?.total ?? 0,
+			landed: row?.landed ?? 0,
 			best: row?.best == null ? null : Number(row.best),
 		};
 	} catch (error) {
