@@ -214,6 +214,33 @@ export interface PasswordRecoverResponse {
 }
 
 /**
+ * Body de `POST /api/auth/lookup`: lo que la persona escribió en el
+ * primer campo del login (correo o nombre de usuario).
+ *
+ * Responde si hay una cuenta con ese correo o nombre, para que el login
+ * pida la contraseña o abra el alta. Eso deja saber qué correos están
+ * registrados, igual que ya lo hacía el alta con su 409 «This email is
+ * already registered»; por eso la ruta va con límite de peticiones.
+ */
+export const accountLookupRequestSchema = z
+	.object({
+		identifier: z
+			.string({ error: 'Identifier is required' })
+			.trim()
+			.toLowerCase()
+			.min(1, 'Identifier must not be empty')
+			.max(254, 'Identifier is too long'),
+	})
+	.strict();
+
+export type AccountLookupRequest = z.infer<typeof accountLookupRequestSchema>;
+
+/** Respuesta 200 de `POST /api/auth/lookup`. */
+export interface AccountLookupResponse {
+	exists: boolean;
+}
+
+/**
  * Body de `POST /api/auth/password/reset`. `token` es el
  * `access_token` del fragmento del enlace de recuperación
  * (`#access_token=…&type=recovery`); `newPassword` sigue la misma

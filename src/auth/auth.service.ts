@@ -15,6 +15,8 @@ import {
 	type GoogleOAuthUrlResponse,
 	type PasswordRecoverRequest,
 	type PasswordRecoverResponse,
+	type AccountLookupRequest,
+	type AccountLookupResponse,
 	type PasswordResetRequest,
 	type PasswordResetResponse,
 	type LoginErrorCode,
@@ -1040,6 +1042,40 @@ export async function getCurrentUser(accessToken: string): Promise<User> {
 	const user = await fetchAuthUser(accessToken);
 	const view = await withUserDb(user.id, (db) => findProfile(db, user.id));
 	return toPublicUser(user, view);
+}
+
+/**
+ * EN: Tells whether an account exists for an email or a username (identifier-first login).
+ * ES: Dice si hay una cuenta con ese correo o ese nombre (login por pasos).
+ * @param input EN: Lookup request with the typed identifier. / ES: Petición con lo que se escribió.
+ * @returns EN: { exists } for that email (when it has an @) or username. / ES: { exists } para ese correo (si lleva @) o nombre.
+ */
+export async function lookupAccount(
+	input: AccountLookupRequest,
+): Promise<AccountLookupResponse> {
+	const wanted = input.identifier;
+	const byEmail = wanted.includes('@');
+	const admin = getSupabaseAdminClient();
+	const perPage = 100;
+	let page = 1;
+	for (;;) {
+		const { data, error } = await admin.auth.admin.listUsers({ page, perPage });
+		if (error) {
+			logger.warn(`Account lookup failed: ${error.message}`);
+			throw ApiError.serviceUnavailable(
+				'The authentication service is unavailable',
+			);
+		}
+		const users = data.users ?? [];
+		const found = users.some((user) =>
+			byEmail
+				? (user.email ?? '').toLowerCase() === wanted
+				: metadataName(user).toLowerCase() === wanted,
+		);
+		if (found) return { exists: true };
+		if (users.length < perPage) return { exists: false };
+		page += 1;
+	}
 }
 
 /**
