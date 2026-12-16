@@ -49,7 +49,7 @@ Formato de todo el tráfico: **JSON UTF-8**.
 | 29  | `DELETE` | `/api/groups/:groupId`   | Bearer | Eliminar el grupo (solo el administrador) |
 | 30  | `GET`    | `/api/achievements`           | Bearer | Catálogo de logros con el progreso propio   |
 | 31  | `POST`   | `/api/matches`                | Bearer | Registrar una partida y sus desbloqueos     |
-| 32  | `GET`    | `/api/leaderboard`            | Bearer | Ranking de pilotos con filtros             |
+| 32  | `GET`    | `/api/leaderboard`            | Opcional | Ranking de pilotos con filtros (sin token: público, `me: null`)             |
 
 Lo que cuelgue de `/api` es el contrato versionado del producto. `/` y
 `/health` son operativos y quedan fuera de ese contrato. Si vienes del

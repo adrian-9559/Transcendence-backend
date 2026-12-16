@@ -187,12 +187,49 @@ async function status(query: string): Promise<number> {
  */
 describe('GET /api/leaderboard', () => {
 	/**
-	 * EN: Rejects requests without Authorization header.
-	 * ES: Rechaza las peticiones sin cabecera Authorization.
+	 * EN: Serves the public ranking to guests, without own position.
+	 * ES: Sirve el ranking público a invitados, sin posición propia.
 	 * @returns EN: Nothing. / ES: Nada.
 	 */
-	it('401 sin cabecera Authorization', async () => {
+	it('sin cabecera Authorization (invitado) devuelve el ranking público con me null', async () => {
+		await seedProfile(ME, 'Ada');
+		await seedProfile(BRAVO, 'Bravo');
+		await seedMatch(BRAVO, { score: 200 });
+		await seedMatch(ME, { score: 100 });
+
 		const res = await client.get('/api/leaderboard');
+		expect(res.status).toBe(200);
+		const board = data<LeaderboardResponse>(res);
+
+		expect(board.entries.map((e) => e.pilot.name)).toEqual(['Bravo', 'Ada']);
+		expect(board.entries.map((e) => e.rank)).toEqual([1, 2]);
+		expect(board.total).toBe(2);
+		expect(board.me).toBeNull();
+		expect(board.filters.scope).toBe('all');
+		expect(getUser).not.toHaveBeenCalled();
+	});
+
+	/**
+	 * EN: Rejects scope=friends for guests: without session there are no friends.
+	 * ES: Rechaza scope=friends para invitados: sin sesión no hay amigos.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('401 con scope=friends sin cabecera Authorization', async () => {
+		await seedMatch(BRAVO, { score: 200 });
+
+		const res = await client.get('/api/leaderboard?scope=friends');
+		expect(res.status).toBe(401);
+	});
+
+	/**
+	 * EN: Still rejects a malformed Authorization header.
+	 * ES: Sigue rechazando una cabecera Authorization mal formada.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('401 con cabecera Authorization mal formada', async () => {
+		const res = await client
+			.get('/api/leaderboard')
+			.set({ Authorization: 'Basic abc' });
 		expect(res.status).toBe(401);
 	});
 

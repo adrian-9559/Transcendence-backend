@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { asyncHandler } from '../common/http/async-handler';
 import { sendOk } from '../common/http/respond';
 import { parseOrThrow } from '../common/http/validate';
-import { parseBearerToken } from '../common/middleware/require-auth';
+import { parseOptionalBearerToken } from '../common/middleware/require-auth';
 import { leaderboardQuerySchema, type LeaderboardResponse } from '../models';
 import { getLeaderboard } from './leaderboard.service';
 
@@ -16,7 +16,11 @@ export const leaderboardRouter = Router();
  *
  * Query inválida (métrica desconocida, `period` junto a `from`/`to`,
  * `from` posterior a `to`, `limit` fuera de rango) → `400` con detalle
- * por campo. Sin token → `401`.
+ * por campo.
+ *
+ * Sin token (invitado) → el ranking público con `me: null`; con
+ * `scope=friends` → `401`, porque sin sesión no hay amigos. Cabecera
+ * `Authorization` mal formada o token inválido → `401`.
  */
 leaderboardRouter.get(
 	'/',
@@ -29,7 +33,7 @@ leaderboardRouter.get(
 		 * @returns EN: Nothing. / ES: Nada.
 		 */
 		async (req, res) => {
-			const token = parseBearerToken(req);
+			const token = parseOptionalBearerToken(req);
 			const query = parseOrThrow(leaderboardQuerySchema, req.query);
 			sendOk<LeaderboardResponse>(res, await getLeaderboard(token, query));
 		},

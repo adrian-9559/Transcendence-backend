@@ -46,6 +46,19 @@ export function parseBearerToken(req: Request): string {
 }
 
 /**
+ * EN: Extracts the Bearer token when there is one; null without Authorization header.
+ * ES: Extrae el token Bearer si lo hay; null sin cabecera Authorization.
+ * Para rutas que también sirven a invitados: sin cabecera no hay error,
+ * pero una cabecera mal formada sigue dando `401`.
+ * @param req EN: Express request / ES: petición de Express.
+ * @returns EN: Raw token string or null / ES: cadena del token sin procesar o null.
+ */
+export function parseOptionalBearerToken(req: Request): string | null {
+	if (!req.header('authorization')) return null;
+	return parseBearerToken(req);
+}
+
+/**
  * EN: Returns the authenticated user stored by requireAuth.
  * ES: Devuelve el usuario autenticado guardado por requireAuth.
  * @param res EN: Object holding locals with the user / ES: objeto con locals que contiene el usuario.

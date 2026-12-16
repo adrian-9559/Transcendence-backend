@@ -1,4 +1,5 @@
 import { fetchAuthUser } from '../auth/auth.service';
+import { ApiError } from '../common/http/api-error';
 import { withAdminDb } from '../database/client';
 import { toProfileView } from '../profiles/profiles.repository';
 import type {
@@ -23,6 +24,10 @@ import {
  * filtros y pide **en la misma transacción** tres lecturas con
  * `service_role` —la página, el total y la posición propia— para que
  * las tres vean el mismo estado de la base.
+ *
+ * Sin token (invitado, PLAY AS GUEST) también responde: el ranking
+ * público, sin posición propia (`me: null`). `scope=friends` sí exige
+ * sesión.
  *
  * La RLS no puede expresar un ranking (hay que leer partidas de
  * otros), así que el acceso es `withAdminDb`: el servicio justifica el
@@ -118,15 +123,19 @@ function toMe(position: {
 /**
  * EN: Returns the leaderboard page, total and own position for the pilot.
  * ES: Devuelve la página del ranking, el total y la posición propia del piloto.
- * @param accessToken EN: Bearer access token of the pilot. / ES: Token de acceso del piloto.
+ * @param accessToken EN: Bearer access token of the pilot, or null for a guest. / ES: Token de acceso del piloto, o null para un invitado.
  * @param query EN: Validated leaderboard query. / ES: Query validada del ranking.
- * @returns EN: Page entries, total and own position; me is null when the pilot has no matches. / ES: Entradas de la página, total y posición propia; me es null cuando el piloto no tiene partidas.
+ * @returns EN: Page entries, total and own position; me is null when the pilot has no matches or is a guest. / ES: Entradas de la página, total y posición propia; me es null cuando el piloto no tiene partidas o es invitado.
  */
 export async function getLeaderboard(
-	accessToken: string,
+	accessToken: string | null,
 	query: LeaderboardQuery,
 ): Promise<LeaderboardResponse> {
-	const me = await fetchAuthUser(accessToken);
+	if (accessToken === null && query.scope === 'friends') {
+		throw ApiError.unauthorized("Sign in to see your friends' ranking");
+	}
+	const me = accessToken === null ? null : await fetchAuthUser(accessToken);
+	const meId = me === null ? null : me.id;
 	const { filters, from, to } = resolveFilters(query);
 
 	/**
@@ -137,9 +146,9 @@ export async function getLeaderboard(
 	 */
 	const [rows, total, position] = await withAdminDb((db) =>
 		Promise.all([
-			findLeaderboardPage(db, me.id, filters, query.limit, query.offset),
-			countLeaderboardPilots(db, me.id, filters),
-			findMyPosition(db, me.id, filters),
+			findLeaderboardPage(db, meId, filters, query.limit, query.offset),
+			countLeaderboardPilots(db, meId, filters),
+			meId === null ? null : findMyPosition(db, meId, filters),
 		]),
 	);
 
