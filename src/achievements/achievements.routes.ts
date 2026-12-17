@@ -1,11 +1,18 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { asyncHandler } from '../common/http/async-handler';
 import { sendOk } from '../common/http/respond';
+import { parseOrThrow } from '../common/http/validate';
 import { parseBearerToken } from '../common/middleware/require-auth';
 import type { AchievementsListResponse } from '../models';
 import { listAchievements } from './achievements.service';
 
 export const achievementsRouter = Router();
+
+/** Query opcional: piloto ajeno del que ver los logros (`?userId=`). */
+const achievementsQuerySchema = z.object({
+	userId: z.string().uuid().optional(),
+});
 
 /**
  * `GET /api/achievements` — catálogo activo con el progreso del
@@ -24,7 +31,11 @@ achievementsRouter.get(
 		 */
 		async (req, res) => {
 			const token = parseBearerToken(req);
-			sendOk<AchievementsListResponse>(res, await listAchievements(token));
+			const query = parseOrThrow(achievementsQuerySchema, req.query);
+			sendOk<AchievementsListResponse>(
+				res,
+				await listAchievements(token, query.userId),
+			);
 		},
 	),
 );

@@ -9,6 +9,7 @@ import {
 	listActiveCatalog,
 	upsertProgress,
 } from './achievements.repository';
+import { findProfile } from '../profiles/profiles.repository';
 
 /**
  * `GET /api/achievements` — catálogo activo con el progreso encima.
@@ -25,20 +26,22 @@ import {
  */
 export async function listAchievements(
 	accessToken: string,
+	targetUserId?: string,
 ): Promise<AchievementsListResponse> {
 	const me = await fetchAuthUser(accessToken);
+	const targetId = targetUserId ?? me.id;
 	/**
 	 * EN: Loads catalog and progress in one user transaction.
 	 * ES: Carga catálogo y progreso en una transacción de usuario.
 	 * @param db EN: Scoped user database handle. / ES: Conexión a la base de datos del usuario.
 	 * @returns EN: Catalog entries with the pilot progress. / ES: Entradas del catálogo con el progreso del piloto.
 	 */
-	const achievements = await withUserDb(me.id, async (db) => {
+	const result = await withUserDb(targetId, async (db) => {
 		const [catalog, progress] = await Promise.all([
 			listActiveCatalog(db),
-			findProgressForUser(db, me.id),
+			findProgressForUser(db, targetId),
 		]);
-		return catalog.map(
+		const achievements = catalog.map(
 			/**
 			 * EN: Merges one catalog entry with the pilot progress.
 			 * ES: Combina una entrada del catálogo con el progreso del piloto.
@@ -61,8 +64,19 @@ export async function listAchievements(
 				};
 			},
 		);
+		const pilot =
+			targetId === me.id
+				? undefined
+				: await findProfile(db, targetId).then((view) => ({
+						id: targetId,
+						name: view.name,
+					}));
+		return { achievements, pilot };
 	});
-	return { achievements };
+	return {
+		achievements: result.achievements,
+		...(result.pilot ? { pilot: result.pilot } : {}),
+	};
 }
 
 /** Métricas que alimenta el árbitro de carrera (no `POST /api/matches`). */
@@ -70,7 +84,8 @@ export type RaceProgressMetric =
 	| 'racePlayed'
 	| 'raceWins'
 	| 'raceDraws'
-	| 'raceCleanLandings';
+	| 'raceCleanLandings'
+	| 'raceHits';
 
 /** Un nivel recién desbloqueado por la carrera, con su título para la web. */
 export interface RaceUnlock {

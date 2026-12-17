@@ -88,6 +88,20 @@ it('aterrizajes limpios y empates desbloquean ACH-012 y ACH-013', async () => {
 });
 
 /**
+ * EN: Rival contacts unlock ACH-006 and accumulate toward ACH-007.
+ * ES: Los contactos con el rival desbloquean ACH-006 y suman a ACH-007.
+ * @returns EN: Nothing. / ES: Nada.
+ */
+it('los contactos (raceHits) desbloquean ACH-006 y suman a ACH-007', async () => {
+	expect(await recordRaceProgress(ME, { raceHits: 1 })).toEqual([
+		{ code: 'ACH-006', tier: 1, title: 'Tocaorbitales' },
+	]);
+	expect(await recordRaceProgress(ME, { raceHits: 4 })).toEqual([
+		{ code: 'ACH-007', tier: 1, title: 'Machaca orbitales' },
+	]);
+});
+
+/**
  * EN: Unknown or zero deltas unlock nothing.
  * ES: Los incrementos desconocidos o a cero no desbloquean nada.
  * @returns EN: Nothing. / ES: Nada.

@@ -185,6 +185,26 @@ describe('GET /api/achievements', () => {
 	});
 
 	/**
+	 * EN: ?userId= returns another pilot progress with its pilot id.
+	 * ES: ?userId= devuelve el progreso de otro piloto con su id.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('?userId= devuelve los logros de otro piloto', async () => {
+		wireMe();
+		await testDb.sql`insert into achievement_progress (user_id, code, value)
+			values (${THEM}, 'ACH-011', '7')`;
+
+		const res = await client
+			.get(`/api/achievements?userId=${THEM}`)
+			.set(AUTH);
+
+		expect(res.status).toBe(200);
+		const body = data<AchievementsListResponse>(res);
+		expect(body.pilot?.id).toBe(THEM);
+		expect(body.achievements.find((a) => a.code === 'ACH-011')?.value).toBe(7);
+	});
+
+	/**
 	 * EN: Omits inactive achievements without breaking saved progress.
 	 * ES: Omite los logros inactivos sin romper el progreso guardado.
 	 * @returns EN: Nothing. / ES: Nada.

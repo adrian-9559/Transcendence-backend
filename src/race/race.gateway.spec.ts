@@ -1014,6 +1014,91 @@ describe('attachRaceGateway', () => {
 	});
 
 	/**
+	 * EN: A spectator receives start, rival relays and a neutral ended.
+	 * ES: Un espectador recibe start, relays del rival y un ended neutro.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('un espectador recibe la carrera sin ocupar plaza', async () => {
+		await boot();
+		const { a, b, code } = await startedPair();
+		const spectator = await authedSocket('token-guest');
+
+		const specStart = nextMessage(spectator);
+		spectator.send(JSON.stringify({ t: 'spectate', code }));
+		expect(await specStart).toEqual(
+			expect.objectContaining({ t: 'start', seed: expect.any(Number) }),
+		);
+
+		const specRival = nextMessage(spectator);
+		a.send(
+			JSON.stringify({
+				t: 'progress',
+				landings: 0,
+				x: 3,
+				y: 4,
+				state: 'flying',
+			}),
+		);
+		expect(await specRival).toEqual(
+			expect.objectContaining({ t: 'rival', x: 3, y: 4 }),
+		);
+
+		const specEnded = nextMessage(spectator);
+		a.send(JSON.stringify({ t: 'crash' }));
+		b.send(JSON.stringify({ t: 'landed' }));
+		expect(await specEnded).toEqual(
+			expect.objectContaining({ t: 'ended', result: 'draw' }),
+		);
+	});
+
+	/**
+	 * EN: Proximity to the rival counts a hit for the mover (ACH-006/007).
+	 * ES: La proximidad al rival cuenta un golpe para quien se mueve (ACH-006/007).
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('acercarse al rival cuenta un contacto en los logros', async () => {
+		const recorder = jest.fn(async () => []);
+		await boot({ recordRaceProgress: recorder });
+		const { a, b } = await startedPair();
+
+		const bRival = nextMessage(b);
+		a.send(
+			JSON.stringify({
+				t: 'progress',
+				landings: 0,
+				x: 0,
+				y: 0,
+				state: 'flying',
+			}),
+		);
+		await bRival;
+
+		b.send(
+			JSON.stringify({
+				t: 'progress',
+				landings: 0,
+				x: 1,
+				y: 0,
+				state: 'flying',
+			}),
+		);
+		// Dejar pasar el frame para que el servidor lo procese.
+		await nextMessage(a).catch(() => undefined);
+
+		const aEnded = nextMessage(a);
+		const bEnded = nextMessage(b);
+		a.send(JSON.stringify({ t: 'crash' }));
+		b.send(JSON.stringify({ t: 'landed' }));
+		await aEnded;
+		await bEnded;
+
+		expect(recorder).toHaveBeenCalledWith(
+			RIVAL,
+			expect.objectContaining({ raceWins: 1, raceHits: 1 }),
+		);
+	});
+
+	/**
 	 * EN: A malformed guest identity is rejected like a bad token.
 	 * ES: Una identidad de invitado mal formada se rechaza como un token malo.
 	 * @returns EN: Nothing. / ES: Nada.

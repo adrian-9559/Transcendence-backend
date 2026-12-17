@@ -698,3 +698,63 @@ describe('ciclo de vida', () => {
 		expect(ok(h.store.create(HOST)).code).toMatch(/^[A-Z0-9]{6}$/);
 	});
 });
+
+/**
+ * EN: Groups the bot-pairing tests.
+ * ES: Agrupa las pruebas de emparejamiento con bot.
+ * @returns EN: Nothing. / ES: Nada.
+ */
+describe('bot tras espera en cola', () => {
+	/**
+	 * EN: A player waiting over the threshold is paired with a bot.
+	 * ES: Un jugador que espera más del umbral se empareja con un bot.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('tras 15 s en cola, el servidor empareja con un bot', () => {
+		const h = harness();
+		ok(h.store.queue(HOST));
+		expect(h.store.pollBotStarts()).toEqual([]);
+
+		h.clock.t += 16_000;
+		const starts = h.store.pollBotStarts();
+		expect(starts).toHaveLength(1);
+		expect(starts[0].players[0]).toBe(HOST);
+		expect(starts[0].players[1]).toMatch(/^bot:[0-9a-f]{6}$/);
+		expect(h.store.roomOf(HOST)?.status).toBe('racing');
+		// Drenado: la segunda llamada no repite el arranque.
+		expect(h.store.pollBotStarts()).toEqual([]);
+	});
+
+	/**
+	 * EN: The bot advances on sweep and its progress is relayable.
+	 * ES: El bot avanza al barrer y su progreso es relayable.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('el bot avanza en cada sweep y expone su progreso', () => {
+		const h = harness(() => 0.5);
+		ok(h.store.queue(HOST));
+		h.clock.t += 16_000;
+		const [start] = h.store.pollBotStarts();
+		const botId = start.players[1];
+
+		h.store.sweep();
+		const progress = h.store.botProgress();
+		expect(progress).toHaveLength(1);
+		expect(progress[0]).toMatchObject({ botId, opponent: HOST });
+		expect(progress[0].x).toBeGreaterThan(0);
+
+		h.store.sweep();
+		expect(h.store.botProgress()[0].x).toBeGreaterThan(progress[0].x);
+	});
+
+	/**
+	 * EN: roomByCode resolves a room for spectators, or null.
+	 * ES: roomByCode resuelve una sala para espectadores, o null.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('roomByCode encuentra la sala o devuelve null', () => {
+		const h = startedRace();
+		expect(h.store.roomByCode(h.code)?.seed).toBe(h.seed);
+		expect(h.store.roomByCode('ZZZZZZ')).toBeNull();
+	});
+});

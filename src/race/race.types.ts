@@ -13,7 +13,8 @@ export type RaceErrorCode =
 	| 'room-not-found'
 	| 'room-full'
 	| 'already-in-room'
-	| 'not-in-room';
+	| 'not-in-room'
+	| 'rival-left';
 
 /**
  * Motivo de fin de carrera: absoluto, el mismo para los dos jugadores.
@@ -117,11 +118,17 @@ export const raceCrashFrameSchema = z
 /** Frame `ping`: sondeo de vida del cliente. */
 export const racePingFrameSchema = z.object({ t: z.literal('ping') }).strict();
 
+/** Frame `spectate`: ver una carrera en curso sin ocupar plaza. */
+export const raceSpectateFrameSchema = z
+	.object({ t: z.literal('spectate'), code: z.string().min(1).max(16) })
+	.strict();
+
 /** Unión de todos los frames que acepta el servidor tras el auth. */
 export const raceClientFrameSchema = z.discriminatedUnion('t', [
 	raceCreateFrameSchema,
 	raceJoinFrameSchema,
 	raceQueueFrameSchema,
+	raceSpectateFrameSchema,
 	raceProgressFrameSchema,
 	raceLandedFrameSchema,
 	raceCrashFrameSchema,
@@ -174,6 +181,15 @@ export interface RaceStartFrame {
 	opponent: RacePlayerInfo;
 }
 
+/** Frame servidor `queue-status`: presencia para el menú de aleatorio. */
+export interface RaceQueueStatusFrame {
+	t: 'queue-status';
+	/** Jugadores esperando en la cola aleatoria ahora mismo. */
+	waiting: number;
+	/** Jugadores distintos con socket abierto (cuenta o invitado). */
+	online: number;
+}
+
 /** Frame servidor `rival`: progreso del oponente (relaya de `progress`). */
 export interface RaceRivalFrame {
 	t: 'rival';
@@ -219,4 +235,5 @@ export type RaceServerFrame =
 	| RaceRivalFrame
 	| RaceEndedFrame
 	| RaceErrorFrame
-	| RacePongFrame;
+	| RacePongFrame
+	| RaceQueueStatusFrame;

@@ -43,6 +43,13 @@
       "when": 1797512081015,
       "tag": "0005_race_achievements",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797516627304,
+      "tag": "0006_race_hits_achievements",
+      "breakpoints": true
     }
   ]
 }

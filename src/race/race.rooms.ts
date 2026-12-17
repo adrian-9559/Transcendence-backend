@@ -14,6 +14,12 @@ export const RACE_INACTIVITY_MS = 10_000;
 export const RACE_TIMEOUT_MS = 5 * 60_000;
 /** Intervalo mínimo entre relays de `progress` al rival (4 Hz). */
 export const RACE_RELAY_INTERVAL_MS = 250;
+/** Espera máxima en cola aleatoria antes de emparejar con un bot. */
+export const RACE_BOT_WAIT_MS = 15_000;
+/** Probabilidad de que el bot aterriza en cada barrido (1 s). */
+export const RACE_BOT_LAND_CHANCE = 0.03;
+/** Avance horizontal del bot por barrido (unidades de mundo). */
+export const RACE_BOT_STEP = 0.8;
 
 const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const CODE_ATTEMPTS = 100;
@@ -57,6 +63,15 @@ export type RaceQueueOutcome =
 export interface RaceProgressDecision {
 	relay: boolean;
 	opponent: string;
+}
+
+/** Progreso sintético de un bot, para relay al humano como `rival`. */
+export interface RaceBotProgress {
+	botId: string;
+	opponent: string;
+	x: number;
+	y: number;
+	landings: number;
 }
 
 /** Vista de una sala para tests e introspección. */
@@ -105,6 +120,12 @@ export interface RaceStore {
 	roomOf(userId: string): RaceRoomView | null;
 	/** Ids actualmente en la cola aleatoria. */
 	queuedUsers(): readonly string[];
+	/** Empareja con un bot a quien lleva demasiado esperando en cola. */
+	pollBotStarts(): RaceStartInfo[];
+	/** Progreso sintético de los bots en carrera (para relay). */
+	botProgress(): RaceBotProgress[];
+	/** Vista de la sala por código (espectadores), o null. */
+	roomByCode(code: string): RaceRoomView | null;
 }
 
 interface RacePlayer {
@@ -113,6 +134,8 @@ interface RacePlayer {
 	crashed: boolean;
 	lastActivity: number;
 	lastRelayAt: number;
+	/** Posición x del bot en su descenso (solo jugadores `bot:`). */
+	botX?: number;
 }
 
 interface RaceRoom {
@@ -139,6 +162,8 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 	const rooms = new Map<string, RaceRoom>();
 	const roomByPlayer = new Map<string, string>();
 	const waiting: string[] = [];
+	const waitingSince = new Map<string, number>();
+	let pendingBotStarts: RaceStartInfo[] = [];
 
 	/**
 	 * EN: Wraps an error code as a failed result.
@@ -347,9 +372,12 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 		if (roomByPlayer.has(userId)) return fail('already-in-room');
 		if (waiting.includes(userId)) return ok({ kind: 'queued' });
 		waiting.push(userId);
+		waitingSince.set(userId, clock());
 		if (waiting.length < 2) return ok({ kind: 'queued' });
 		const [host, other] = [waiting[0], waiting[1]];
 		waiting.splice(0, 2);
+		waitingSince.delete(host);
+		waitingSince.delete(other);
 		const code = newCode();
 		const room: RaceRoom = {
 			code,
@@ -465,6 +493,7 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 		const queuedAt = waiting.indexOf(userId);
 		if (queuedAt >= 0) {
 			waiting.splice(queuedAt, 1);
+			waitingSince.delete(userId);
 			return [];
 		}
 		const code = roomByPlayer.get(userId);
@@ -488,6 +517,22 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 		const t = clock();
 		for (const room of [...rooms.values()]) {
 			if (room.status !== 'racing') continue;
+			// El bot vuela solo: avanza, refresca actividad y de vez en
+			// cuando aterriza (si el rival ya explotó, gana con landed-well).
+			const bot = room.players.find((p) => p.userId.startsWith('bot:'));
+			if (bot) {
+				bot.lastActivity = t;
+				bot.botX = (bot.botX ?? 0) + RACE_BOT_STEP;
+				if (random() < RACE_BOT_LAND_CHANCE) {
+					bot.landings += 1;
+					bot.botX = 0;
+					const rival = room.players.find((p) => p !== bot);
+					if (rival?.crashed) {
+						ends.push(endRace(room, bot.userId, 'landed-well'));
+						continue;
+					}
+				}
+			}
 			const idle = room.players.find(
 				(player) => t - player.lastActivity > inactivityMs,
 			);
@@ -503,6 +548,78 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 	}
 
 	/**
+	 * EN: Pairs long-waiting queued players with a bot (server-created session).
+	 * ES: Empareja con un bot a quienes llevan demasiado en la cola (sesión del servidor).
+	 * @returns EN: Starts created by this poll, drained for the gateway to announce. / ES: Arranques creados en esta pasada, drenados para anunciarlos.
+	 */
+	function pollBotStarts(): RaceStartInfo[] {
+		const t = clock();
+		while (waiting.length > 0) {
+			const userId = waiting[0];
+			const since = waitingSince.get(userId) ?? t;
+			if (t - since <= RACE_BOT_WAIT_MS) break;
+			waiting.shift();
+			waitingSince.delete(userId);
+			let botId = '';
+			for (let attempt = 0; attempt < 100; attempt += 1) {
+				const candidate = `bot:${Math.floor(random() * 0xffffff)
+					.toString(16)
+					.padStart(6, '0')}`;
+				if (!roomByPlayer.has(candidate)) {
+					botId = candidate;
+					break;
+				}
+			}
+			if (!botId) break;
+			const bot = makePlayer(botId);
+			bot.botX = 0;
+			const code = newCode();
+			const room: RaceRoom = {
+				code,
+				seed: newSeed(),
+				status: 'racing',
+				players: [makePlayer(userId), bot],
+				startedAt: t,
+			};
+			rooms.set(code, room);
+			roomByPlayer.set(userId, code);
+			roomByPlayer.set(botId, code);
+			pendingBotStarts.push({
+				code,
+				seed: room.seed,
+				players: [userId, botId],
+			});
+		}
+		const drained = pendingBotStarts;
+		pendingBotStarts = [];
+		return drained;
+	}
+
+	/**
+	 * EN: Synthetic progress of every racing bot, for the gateway to relay.
+	 * ES: Progreso sintético de cada bot en carrera, para relay del gateway.
+	 * @returns EN: One entry per racing bot. / ES: Una entrada por bot en carrera.
+	 */
+	function botProgress(): RaceBotProgress[] {
+		const out: RaceBotProgress[] = [];
+		for (const room of rooms.values()) {
+			if (room.status !== 'racing') continue;
+			const bot = room.players.find((p) => p.userId.startsWith('bot:'));
+			const rival = room.players.find((p) => p !== bot);
+			if (!bot || !rival) continue;
+			const x = bot.botX ?? 0;
+			out.push({
+				botId: bot.userId,
+				opponent: rival.userId,
+				x,
+				y: 6 + Math.sin(x * 0.7) * 1.5,
+				landings: bot.landings,
+			});
+		}
+		return out;
+	}
+
+	/**
 	 * EN: Returns a read-only view of the player's room, or null.
 	 * ES: Devuelve una vista de solo lectura de la sala del jugador, o null.
 	 * @param userId EN: Player identifier. / ES: Identificador del jugador.
@@ -511,6 +628,23 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 	function roomOf(userId: string): RaceRoomView | null {
 		const code = roomByPlayer.get(userId);
 		const room = code === undefined ? undefined : rooms.get(code);
+		if (!room) return null;
+		return {
+			code: room.code,
+			seed: room.seed,
+			status: room.status,
+			players: room.players.map((player) => player.userId),
+		};
+	}
+
+	/**
+	 * EN: Returns a read-only view of the room by code (spectators), or null.
+	 * ES: Devuelve la vista de la sala por código (espectadores), o null.
+	 * @param code EN: Room code as sent. / ES: Código de sala tal cual llega.
+	 * @returns EN: Room view or null. / ES: Vista de la sala o null.
+	 */
+	function roomByCode(code: string): RaceRoomView | null {
+		const room = rooms.get(code.toUpperCase());
 		if (!room) return null;
 		return {
 			code: room.code,
@@ -541,5 +675,8 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 		sweep,
 		roomOf,
 		queuedUsers,
+		pollBotStarts,
+		botProgress,
+		roomByCode,
 	};
 }

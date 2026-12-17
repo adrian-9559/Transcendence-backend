@@ -73,6 +73,8 @@ export interface AchievementWithProgress {
 
 export interface AchievementsListResponse {
 	achievements: AchievementWithProgress[];
+	/** Piloto dueño del progreso cuando se pide `?userId=` ajeno. */
+	pilot?: { id: string; name: string | null };
 }
 
 /** Un nivel recién desbloqueado: `tier` es 1-based (posición en `tiers`). */

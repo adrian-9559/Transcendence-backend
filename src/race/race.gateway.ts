@@ -29,8 +29,14 @@ interface RaceSocket extends WebSocket {
 	userId?: string;
 	token?: string;
 	guestName?: string;
+	spectatingCode?: string;
 	isAlive?: boolean;
 }
+
+/** Distancia (unidades) a la que dos naves cuentan como contacto. */
+export const RACE_HIT_RADIUS = 1.6;
+/** Enfriamiento entre contactos contados del mismo jugador (ms). */
+export const RACE_HIT_COOLDOWN_MS = 3_000;
 
 export interface RaceGatewayOptions {
 	/** Almacén inyectable para los tests; por defecto uno nuevo. */
@@ -125,6 +131,12 @@ export function attachRaceGateway(
 	const guestNames = new Map<string, string>();
 	/** Aterrizajes limpios por jugador en la carrera en curso (para ACH-012). */
 	const cleanLandingsByUser = new Map<string, number>();
+	/** Espectadores por código de sala (sin plaza: solo reciben). */
+	const spectatorsByCode = new Map<string, Set<RaceSocket>>();
+	/** Última posición conocida por jugador (para contactos ACH-006/007). */
+	const lastPosByUser = new Map<string, { x: number; y: number }>();
+	const hitsByUser = new Map<string, number>();
+	const lastHitAtByUser = new Map<string, number>();
 
 	/**
 	 * EN: Builds the wire player info for joined/start frames.
@@ -135,7 +147,9 @@ export function attachRaceGateway(
 	function playerInfo(userId: string): RacePlayerInfo {
 		return {
 			id: userId,
-			name: guestNames.get(userId) ?? 'PILOT',
+			name: userId.startsWith('bot:')
+				? 'BOT'
+				: (guestNames.get(userId) ?? 'PILOT'),
 			guest: userId.startsWith('guest:'),
 		};
 	}
@@ -178,6 +192,35 @@ export function attachRaceGateway(
 	}
 
 	/**
+	 * EN: Sends a frame to every spectator of a room code.
+	 * ES: Envía un frame a todos los espectadores de un código de sala.
+	 * @param code EN: Room code. / ES: Código de sala.
+	 * @param frame EN: Frame to serialize. / ES: Frame a serializar.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	function sendToSpectators(code: string, frame: RaceServerFrame): void {
+		const peers = spectatorsByCode.get(code);
+		if (!peers) return;
+		for (const peer of peers) sendFrame(peer, frame);
+	}
+
+	/**
+	 * EN: Broadcasts live presence (online distinct pilots + queue length).
+	 * ES: Difunde la presencia en vivo (pilotos distintos en línea + cola).
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	function broadcastQueueStatus(): void {
+		const frame: RaceServerFrame = {
+			t: 'queue-status',
+			waiting: store.queuedUsers().length,
+			online: socketsByUser.size,
+		};
+		for (const peers of socketsByUser.values()) {
+			for (const peer of peers) sendFrame(peer, frame);
+		}
+	}
+
+	/**
 	 * EN: Announces one race end to both players with relative results.
 	 * ES: Anuncia un fin de carrera a ambos jugadores con resultados relativos.
 	 *
@@ -192,7 +235,10 @@ export function attachRaceGateway(
 		for (const end of ends) {
 			for (const outcome of end.outcomes) {
 				let unlocked: RaceUnlock[] = [];
-				if (!outcome.userId.startsWith('guest:')) {
+				if (
+					!outcome.userId.startsWith('guest:') &&
+					!outcome.userId.startsWith('bot:')
+				) {
 					const cleanLandings = cleanLandingsByUser.get(outcome.userId) ?? 0;
 					try {
 						unlocked = await recordRace(outcome.userId, {
@@ -200,6 +246,7 @@ export function attachRaceGateway(
 							raceWins: outcome.result === 'win' ? 1 : 0,
 							raceDraws: outcome.result === 'draw' ? 1 : 0,
 							raceCleanLandings: cleanLandings,
+							raceHits: hitsByUser.get(outcome.userId) ?? 0,
 						});
 					} catch (error) {
 						logger.warn(
@@ -210,6 +257,9 @@ export function attachRaceGateway(
 					}
 				}
 				cleanLandingsByUser.delete(outcome.userId);
+				hitsByUser.delete(outcome.userId);
+				lastHitAtByUser.delete(outcome.userId);
+				lastPosByUser.delete(outcome.userId);
 				sendToUser(outcome.userId, {
 					t: 'ended',
 					result: outcome.result,
@@ -217,6 +267,13 @@ export function attachRaceGateway(
 					unlocked,
 				});
 			}
+			// Espectadores: fin neutro, sin resultado relativo ni logros.
+			sendToSpectators(end.code, {
+				t: 'ended',
+				result: 'draw',
+				reason: end.outcomes[0]?.reason ?? 'disconnect',
+				unlocked: [],
+			});
 		}
 	}
 
@@ -227,7 +284,11 @@ export function attachRaceGateway(
 	 * @param players EN: Host and joiner user ids. / ES: Ids del anfitrión y del segundo jugador.
 	 * @returns EN: Nothing. / ES: Nada.
 	 */
-	function sendStart(seed: number, players: [string, string]): void {
+	function sendStart(
+		seed: number,
+		players: [string, string],
+		code?: string,
+	): void {
 		const [host, joiner] = players;
 		sendToUser(host, {
 			t: 'start',
@@ -241,6 +302,14 @@ export function attachRaceGateway(
 			you: playerInfo(joiner),
 			opponent: playerInfo(host),
 		});
+		if (code) {
+			sendToSpectators(code, {
+				t: 'start',
+				seed,
+				you: playerInfo(host),
+				opponent: playerInfo(joiner),
+			});
+		}
 	}
 
 	/**
@@ -256,6 +325,14 @@ export function attachRaceGateway(
 	): Promise<void> {
 		const userId = socket.userId;
 		if (userId === undefined) return;
+		// Un espectador solo mira: sus frames de juego no cuentan ni estorban.
+		if (
+			socket.spectatingCode &&
+			frame.t !== 'spectate' &&
+			frame.t !== 'ping'
+		) {
+			return;
+		}
 		store.touch(userId);
 		switch (frame.t) {
 			case 'ping': {
@@ -289,7 +366,39 @@ export function attachRaceGateway(
 					code,
 					opponent: playerInfo(host),
 				});
-				sendStart(seed, players);
+				sendStart(seed, players, code);
+				return;
+			}
+			case 'spectate': {
+				const view = store.roomByCode(frame.code);
+				if (!view) {
+					sendError(socket, 'room-not-found');
+					return;
+				}
+				if (socket.spectatingCode) {
+					spectatorsByCode.get(socket.spectatingCode)?.delete(socket);
+				}
+				socket.spectatingCode = view.code;
+				let peers = spectatorsByCode.get(view.code);
+				if (!peers) {
+					peers = new Set();
+					spectatorsByCode.set(view.code, peers);
+				}
+				peers.add(socket);
+				if (view.status === 'racing') {
+					sendFrame(socket, {
+						t: 'start',
+						seed: view.seed,
+						you: playerInfo(view.players[0]),
+						opponent: playerInfo(view.players[1] ?? view.players[0]),
+					});
+				} else {
+					sendFrame(socket, {
+						t: 'joined',
+						code: view.code,
+						opponent: playerInfo(view.players[0]),
+					});
+				}
 				return;
 			}
 			case 'queue': {
@@ -299,9 +408,10 @@ export function attachRaceGateway(
 					return;
 				}
 				sendFrame(socket, { t: 'queued' });
+				broadcastQueueStatus();
 				if (queued.value.kind === 'matched') {
-					const { seed, players } = queued.value.start;
-					sendStart(seed, players);
+					const { code, seed, players } = queued.value.start;
+					sendStart(seed, players, code);
 				}
 				return;
 			}
@@ -311,14 +421,32 @@ export function attachRaceGateway(
 					sendError(socket, relay.code);
 					return;
 				}
+				// Contacto con el rival: si su última posición conocida está
+				// a menos del radio, cuenta un golpe (con enfriamiento).
+				const rivalPos = lastPosByUser.get(relay.value.opponent);
+				lastPosByUser.set(userId, { x: frame.x, y: frame.y });
+				if (rivalPos) {
+					const dist = Math.hypot(frame.x - rivalPos.x, frame.y - rivalPos.y);
+					const now = Date.now();
+					if (
+						dist < RACE_HIT_RADIUS &&
+						now - (lastHitAtByUser.get(userId) ?? 0) >= RACE_HIT_COOLDOWN_MS
+					) {
+						hitsByUser.set(userId, (hitsByUser.get(userId) ?? 0) + 1);
+						lastHitAtByUser.set(userId, now);
+					}
+				}
 				if (relay.value.relay) {
-					sendToUser(relay.value.opponent, {
+					const rivalFrame: RaceServerFrame = {
 						t: 'rival',
 						landings: frame.landings,
 						x: frame.x,
 						y: frame.y,
 						state: frame.state,
-					});
+					};
+					sendToUser(relay.value.opponent, rivalFrame);
+					const code = store.roomOf(userId)?.code;
+					if (code) sendToSpectators(code, rivalFrame);
 				}
 				return;
 			}
@@ -381,6 +509,7 @@ export function attachRaceGateway(
 				socketsByUser.set(guestId, peers);
 			}
 			peers.add(socket);
+			broadcastQueueStatus();
 			return;
 		}
 		try {
@@ -394,6 +523,7 @@ export function attachRaceGateway(
 				socketsByUser.set(user.id, peers);
 			}
 			peers.add(socket);
+			broadcastQueueStatus();
 		} catch {
 			sendError(socket, 'unauthorized');
 			socket.close(CLOSE_AUTH_REQUIRED, 'Invalid token');
@@ -501,16 +631,35 @@ export function attachRaceGateway(
 				 */
 				() => {
 					clearTimeout(authTimer);
+					if (socket.spectatingCode) {
+						const peers2 = spectatorsByCode.get(socket.spectatingCode);
+						peers2?.delete(socket);
+						if (peers2 && peers2.size === 0) {
+							spectatorsByCode.delete(socket.spectatingCode);
+						}
+						socket.spectatingCode = undefined;
+					}
 					const userId = socket.userId;
 					if (!userId) return;
+					const viewBefore = store.roomOf(userId);
 					const peers = socketsByUser.get(userId);
 					if (peers) {
 						peers.delete(socket);
 						if (peers.size > 0) return;
 						socketsByUser.delete(userId);
 						guestNames.delete(userId);
+						broadcastQueueStatus();
 					}
 					void sendEnds(store.disconnect(userId));
+					/* Lobby abandonado con alguien dentro: se le avisa para
+					   que vuelva al menú en vez de esperar para siempre. */
+					if (viewBefore?.status === 'lobby') {
+						for (const other of viewBefore.players) {
+							if (other !== userId) {
+								sendToUser(other, { t: 'error', code: 'rival-left' });
+							}
+						}
+					}
 				},
 			);
 			socket.on(
@@ -540,9 +689,33 @@ export function attachRaceGateway(
 		/**
 		 * EN: Sweeps inactivity and the 5-minute fallback.
 		 * ES: Barre inactividad y el fallback de 5 minutos.
+		 *
+		 * Antes de barrer: empareja con bot a quien lleva demasiado en
+		 * cola y anuncia esos arranques. Después del barrido, relaya el
+		 * progreso sintético de cada bot a su rival (y espectadores).
 		 * @returns EN: Nothing. / ES: Nada.
 		 */
-		() => void sendEnds(store.sweep()),
+		() => {
+			const starts = store.pollBotStarts();
+			for (const s of starts) {
+				sendStart(s.seed, s.players, s.code);
+			}
+			if (starts.length > 0) broadcastQueueStatus();
+			void sendEnds(store.sweep());
+			for (const bp of store.botProgress()) {
+				lastPosByUser.set(bp.botId, { x: bp.x, y: bp.y });
+				const frame: RaceServerFrame = {
+					t: 'rival',
+					landings: bp.landings,
+					x: bp.x,
+					y: bp.y,
+					state: 'flying',
+				};
+				sendToUser(bp.opponent, frame);
+				const code = store.roomOf(bp.opponent)?.code;
+				if (code) sendToSpectators(code, frame);
+			}
+		},
 		sweepIntervalMs,
 	);
 	sweeper.unref();
