@@ -1,0 +1,440 @@
+import type { Server as HttpServer } from 'node:http';
+import { WebSocket, WebSocketServer, type RawData } from 'ws';
+import { fetchAuthUser } from '../auth/auth.service';
+import { createRaceStore, type RaceEnd, type RaceStore } from './race.rooms';
+import {
+	raceAuthFrameSchema,
+	raceClientFrameSchema,
+	type RaceClientFrame,
+	type RaceErrorFrame,
+	type RaceServerFrame,
+} from './race.types';
+
+/** Cierre cuando el cliente no se autentica en plazo o el token no vale. */
+export const CLOSE_AUTH_REQUIRED = 4401;
+export const AUTH_TIMEOUT_MS = 5000;
+export const HEARTBEAT_MS = 30000;
+/** Cadencia del barrido de inactividad (10 s) y fallback (5 min). */
+export const SWEEP_INTERVAL_MS = 1000;
+
+interface RaceSocket extends WebSocket {
+	userId?: string;
+	token?: string;
+	isAlive?: boolean;
+}
+
+export interface RaceGatewayOptions {
+	/** Almacén inyectable para los tests; por defecto uno nuevo. */
+	store?: RaceStore;
+	authTimeoutMs?: number;
+	heartbeatMs?: number;
+	sweepIntervalMs?: number;
+}
+
+export interface HeartbeatSocket {
+	isAlive?: boolean;
+	ping: () => void;
+	terminate: () => void;
+}
+
+/**
+ * EN: Runs one heartbeat pass over the given sockets.
+ * ES: Ejecuta una pasada de latido sobre los sockets dados.
+ * @param clients EN: Sockets to probe with ping. / ES: Sockets a comprobar con ping.
+ * @returns EN: Nothing. / ES: Nada.
+ */
+export function heartbeatTick(clients: Set<HeartbeatSocket>): void {
+	for (const socket of clients) {
+		if (socket.isAlive === false) {
+			socket.terminate();
+			continue;
+		}
+		socket.isAlive = false;
+		socket.ping();
+	}
+}
+
+/**
+ * EN: Normalizes a ws RawData frame to text.
+ * ES: Normaliza un frame RawData de ws a texto.
+ * @param raw EN: Raw frame payload. / ES: Contenido crudo del frame.
+ * @returns EN: Text as-is for strings / UTF-8 text for buffers, arrays and views. / ES: Texto tal cual para cadenas / texto UTF-8 para buffers, arrays y vistas.
+ */
+function rawDataToString(raw: RawData): string {
+	if (typeof raw === 'string') return raw;
+	if (Buffer.isBuffer(raw)) return raw.toString('utf-8');
+	if (Array.isArray(raw)) return Buffer.concat(raw).toString('utf-8');
+	return Buffer.from(raw).toString('utf-8');
+}
+
+/**
+ * EN: Attaches the race WebSocket gateway to an existing HTTP server.
+ * ES: Conecta el gateway WebSocket de carreras a un servidor HTTP existente.
+ * @param server EN: HTTP server receiving /api/race upgrades. / ES: Servidor HTTP que recibe upgrades a /api/race.
+ * @param options EN: Store and timeout overrides. / ES: Overrides de almacén y tiempos.
+ * @returns EN: Close function and the race store. / ES: Función de cierre y el almacén de carreras.
+ */
+export function attachRaceGateway(
+	server: HttpServer,
+	options: RaceGatewayOptions = {},
+): { close: () => void; store: RaceStore } {
+	const store = options.store ?? createRaceStore();
+	const authTimeoutMs = options.authTimeoutMs ?? AUTH_TIMEOUT_MS;
+	const heartbeatMs = options.heartbeatMs ?? HEARTBEAT_MS;
+	const sweepIntervalMs = options.sweepIntervalMs ?? SWEEP_INTERVAL_MS;
+	const wss = new WebSocketServer({ server, path: '/api/race' });
+	const socketsByUser = new Map<string, Set<RaceSocket>>();
+
+	/**
+	 * EN: Sends one server frame when the socket is still open.
+	 * ES: Envía un frame de servidor si el socket sigue abierto.
+	 * @param socket EN: Target socket. / ES: Socket de destino.
+	 * @param frame EN: Frame to serialize. / ES: Frame a serializar.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	function sendFrame(socket: RaceSocket, frame: RaceServerFrame): void {
+		if (socket.readyState === WebSocket.OPEN) {
+			socket.send(JSON.stringify(frame));
+		}
+	}
+
+	/**
+	 * EN: Sends an error frame when the socket is still open.
+	 * ES: Envía un frame de error si el socket sigue abierto.
+	 * @param socket EN: Socket receiving the error. / ES: Socket que recibe el error.
+	 * @param code EN: Error code to report. / ES: Código de error a informar.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	function sendError(socket: RaceSocket, code: RaceErrorFrame['code']): void {
+		sendFrame(socket, { t: 'error', code });
+	}
+
+	/**
+	 * EN: Sends a frame to every open socket of a user.
+	 * ES: Envía un frame a todos los sockets abiertos de un usuario.
+	 * @param userId EN: Recipient user id. / ES: Id del usuario destinatario.
+	 * @param frame EN: Frame to serialize. / ES: Frame a serializar.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	function sendToUser(userId: string, frame: RaceServerFrame): void {
+		const peers = socketsByUser.get(userId);
+		if (!peers) return;
+		for (const peer of peers) sendFrame(peer, frame);
+	}
+
+	/**
+	 * EN: Announces one race end to both players with relative results.
+	 * ES: Anuncia un fin de carrera a ambos jugadores con resultados relativos.
+	 * @param ends EN: Ends produced by the arbiter. / ES: Fines producidos por el árbitro.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	function sendEnds(ends: RaceEnd[]): void {
+		for (const end of ends) {
+			for (const outcome of end.outcomes) {
+				sendToUser(outcome.userId, {
+					t: 'ended',
+					result: outcome.result,
+					reason: outcome.reason,
+				});
+			}
+		}
+	}
+
+	/**
+	 * EN: Starts the race for both players with the shared seed.
+	 * ES: Arranca la carrera para ambos jugadores con la semilla compartida.
+	 * @param seed EN: Terrain seed shared by both clients. / ES: Semilla de terreno compartida.
+	 * @param players EN: Host and joiner user ids. / ES: Ids del anfitrión y del segundo jugador.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	function sendStart(seed: number, players: [string, string]): void {
+		const [host, joiner] = players;
+		sendToUser(host, { t: 'start', seed, you: host, opponent: joiner });
+		sendToUser(joiner, { t: 'start', seed, you: joiner, opponent: host });
+	}
+
+	/**
+	 * EN: Runs one validated frame against the store and answers.
+	 * ES: Ejecuta un frame validado contra el almacén y responde.
+	 * @param socket EN: Authenticated sender socket. / ES: Socket autenticado del emisor.
+	 * @param frame EN: Parsed client frame. / ES: Frame del cliente interpretado.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	function dispatch(socket: RaceSocket, frame: RaceClientFrame): void {
+		const userId = socket.userId;
+		if (userId === undefined) return;
+		store.touch(userId);
+		switch (frame.t) {
+			case 'ping': {
+				sendFrame(socket, { t: 'pong' });
+				return;
+			}
+			case 'create': {
+				const created = store.create(userId);
+				if (!created.ok) {
+					sendError(socket, created.code);
+					return;
+				}
+				sendFrame(socket, { t: 'created', code: created.value.code });
+				return;
+			}
+			case 'join': {
+				const joined = store.join(userId, frame.code);
+				if (!joined.ok) {
+					sendError(socket, joined.code);
+					return;
+				}
+				const { code, seed, players } = joined.value;
+				const [host, joiner] = players;
+				sendToUser(host, { t: 'joined', code, opponent: joiner });
+				sendToUser(joiner, { t: 'joined', code, opponent: host });
+				sendStart(seed, players);
+				return;
+			}
+			case 'queue': {
+				const queued = store.queue(userId);
+				if (!queued.ok) {
+					sendError(socket, queued.code);
+					return;
+				}
+				sendFrame(socket, { t: 'queued' });
+				if (queued.value.kind === 'matched') {
+					const { seed, players } = queued.value.start;
+					sendStart(seed, players);
+				}
+				return;
+			}
+			case 'progress': {
+				const relay = store.progress(userId);
+				if (!relay.ok) {
+					sendError(socket, relay.code);
+					return;
+				}
+				if (relay.value.relay) {
+					sendToUser(relay.value.opponent, {
+						t: 'rival',
+						landings: frame.landings,
+						x: frame.x,
+						y: frame.y,
+						state: frame.state,
+					});
+				}
+				return;
+			}
+			case 'landed':
+			case 'crash': {
+				const ends =
+					frame.t === 'landed' ? store.landed(userId) : store.crash(userId);
+				if (!ends.ok) {
+					sendError(socket, ends.code);
+					return;
+				}
+				sendEnds(ends.value);
+				return;
+			}
+		}
+	}
+
+	/**
+	 * EN: Validates the auth frame and registers the socket.
+	 * ES: Valida el frame de auth y registra el socket.
+	 * @param socket EN: Socket pending authentication. / ES: Socket pendiente de autenticación.
+	 * @param parsed EN: Parsed frame payload. / ES: Contenido del frame interpretado.
+	 * @param authTimer EN: Timer closed after successful auth. / ES: Temporizador cancelado tras auth correcta.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	async function handleAuth(
+		socket: RaceSocket,
+		parsed: unknown,
+		authTimer: NodeJS.Timeout,
+	): Promise<void> {
+		const auth = raceAuthFrameSchema.safeParse(parsed);
+		if (!auth.success) {
+			sendError(socket, 'unauthorized');
+			socket.close(CLOSE_AUTH_REQUIRED, 'Authentication required');
+			return;
+		}
+		try {
+			const user = await fetchAuthUser(auth.data.token);
+			socket.userId = user.id;
+			socket.token = auth.data.token;
+			clearTimeout(authTimer);
+			let peers = socketsByUser.get(user.id);
+			if (!peers) {
+				peers = new Set();
+				socketsByUser.set(user.id, peers);
+			}
+			peers.add(socket);
+		} catch {
+			sendError(socket, 'unauthorized');
+			socket.close(CLOSE_AUTH_REQUIRED, 'Invalid token');
+		}
+	}
+
+	/**
+	 * EN: Parses one raw frame and routes it to auth or race dispatch.
+	 * ES: Interpreta un frame crudo y lo deriva a auth o a la despacha de carrera.
+	 * @param socket EN: Socket that sent the frame. / ES: Socket que envió el frame.
+	 * @param raw EN: Frame payload as text. / ES: Contenido del frame como texto.
+	 * @param authTimer EN: Timer closed after successful auth. / ES: Temporizador cancelado tras auth correcta.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	async function handleMessage(
+		socket: RaceSocket,
+		raw: string,
+		authTimer: NodeJS.Timeout,
+	): Promise<void> {
+		let parsed: unknown;
+		try {
+			parsed = JSON.parse(raw);
+		} catch {
+			sendError(socket, 'bad-frame');
+			return;
+		}
+		if (!socket.userId) {
+			await handleAuth(socket, parsed, authTimer);
+			return;
+		}
+		const frame = raceClientFrameSchema.safeParse(parsed);
+		if (!frame.success) {
+			sendError(socket, 'bad-frame');
+			return;
+		}
+		dispatch(socket, frame.data);
+	}
+
+	wss.on(
+		'connection',
+		/**
+		 * EN: Registers a new socket and enforces the auth timeout.
+		 * ES: Registra un socket nuevo y aplica el tiempo límite de auth.
+		 * @param socket EN: Freshly connected race socket. / ES: Socket de carrera recién conectado.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		(socket: RaceSocket) => {
+			socket.isAlive = true;
+			socket.on(
+				'pong',
+				/**
+				 * EN: Marks the socket as alive after a pong.
+				 * ES: Marca el socket como vivo tras un pong.
+				 * @returns EN: Nothing. / ES: Nada.
+				 */
+				() => {
+					socket.isAlive = true;
+				},
+			);
+
+			const authTimer = setTimeout(
+				/**
+				 * EN: Closes sockets missing the first auth frame in time.
+				 * ES: Cierra sockets sin primer frame de auth a tiempo.
+				 * @returns EN: Nothing. / ES: Nada.
+				 */
+				() => {
+					socket.close(CLOSE_AUTH_REQUIRED, 'Authentication required');
+				},
+				authTimeoutMs,
+			);
+			authTimer.unref();
+
+			// Los frames se procesan en cadena: sin ella, un `create`
+			// que llega mientras el auth aún resuelve se leería como
+			// frame de auth y cerraría la conexión.
+			let chain: Promise<void> = Promise.resolve();
+			socket.on(
+				'message',
+				/**
+				 * EN: Queues one raw frame behind the previous handlers.
+				 * ES: Encola un frame crudo detrás de los manejadores previos.
+				 * @param raw EN: Raw WebSocket frame payload. / ES: Contenido crudo del frame.
+				 * @returns EN: Nothing. / ES: Nada.
+				 */
+				(raw) => {
+					chain = chain
+						.then(() => handleMessage(socket, rawDataToString(raw), authTimer))
+						.catch(
+							/**
+							 * EN: Keeps the chain alive on unexpected errors.
+							 * ES: Mantiene viva la cadena ante errores inesperados.
+							 * @returns EN: Nothing. / ES: Nada.
+							 */
+							() => {},
+						);
+				},
+			);
+			socket.on(
+				'close',
+				/**
+				 * EN: Unregisters the socket and applies the leave rules.
+				 * ES: Da de baja el socket y aplica las reglas de salida.
+				 * @returns EN: Nothing. / ES: Nada.
+				 */
+				() => {
+					clearTimeout(authTimer);
+					const userId = socket.userId;
+					if (!userId) return;
+					const peers = socketsByUser.get(userId);
+					if (peers) {
+						peers.delete(socket);
+						if (peers.size > 0) return;
+						socketsByUser.delete(userId);
+					}
+					sendEnds(store.disconnect(userId));
+				},
+			);
+			socket.on(
+				'error',
+				/**
+				 * EN: Ignores socket errors handled later by close.
+				 * ES: Ignora errores del socket que cierra después.
+				 * @returns EN: Nothing. / ES: Nada.
+				 */
+				() => {},
+			);
+		},
+	);
+
+	const heartbeat = setInterval(
+		/**
+		 * EN: Runs the heartbeat pass over all clients.
+		 * ES: Ejecuta la pasada de latido sobre todos los clientes.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		() => heartbeatTick(wss.clients as Set<HeartbeatSocket>),
+		heartbeatMs,
+	);
+	heartbeat.unref();
+
+	const sweeper = setInterval(
+		/**
+		 * EN: Sweeps inactivity and the 5-minute fallback.
+		 * ES: Barre inactividad y el fallback de 5 minutos.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		() => sendEnds(store.sweep()),
+		sweepIntervalMs,
+	);
+	sweeper.unref();
+
+	let closed = false;
+
+	return {
+		store,
+		/**
+		 * EN: Stops timers and closes every client socket (idempotent).
+		 * ES: Detiene temporizadores y cierra cada socket cliente (idempotente).
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		close: () => {
+			if (closed) return;
+			closed = true;
+			clearInterval(heartbeat);
+			clearInterval(sweeper);
+			for (const socket of wss.clients) {
+				socket.close(1001, 'Server shutting down');
+			}
+			wss.close();
+		},
+	};
+}

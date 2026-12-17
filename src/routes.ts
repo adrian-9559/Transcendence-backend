@@ -7,6 +7,7 @@ import { friendsRouter } from './friends/friends.routes';
 import { groupsRouter } from './groups/groups.routes';
 import { leaderboardRouter } from './leaderboard/leaderboard.routes';
 import { matchesRouter } from './matches/matches.routes';
+import { raceRouter } from './race/race.routes';
 import { usersRouter } from './users/users.routes';
 
 /**
@@ -24,4 +25,5 @@ apiRouter.use('/users', usersRouter);
 apiRouter.use('/groups', groupsRouter);
 apiRouter.use('/achievements', achievementsRouter);
 apiRouter.use('/matches', matchesRouter);
+apiRouter.use('/race', raceRouter);
 apiRouter.use('/leaderboard', leaderboardRouter);

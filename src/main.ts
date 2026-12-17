@@ -4,11 +4,12 @@ import { closeDb } from './database/client';
 import { validateEnv } from './config/env.validation';
 import { createApp } from './app';
 import { attachChatGateway } from './chat/chat.gateway';
+import { attachRaceGateway } from './race/race.gateway';
 import { logger } from './common/logger';
 
 /**
- * EN: Migrates the schema and starts the API with the chat gateway.
- * ES: Migra el esquema y arranca la API con la pasarela de chat.
+ * EN: Migrates the schema and starts the API with the chat and race gateways.
+ * ES: Migra el esquema y arranca la API con las pasarelas de chat y carreras.
  * @returns EN: Nothing. / ES: Nada.
  */
 async function bootstrap(): Promise<void> {
@@ -41,16 +42,18 @@ async function bootstrap(): Promise<void> {
 		logger.log(`API listening on http://localhost:${env.PORT}`);
 	});
 	const chat = attachChatGateway(server);
+	const race = attachRaceGateway(server);
 
 	/**
-	 * EN: Closes chat, server and pool on process signals.
-	 * ES: Cierra chat, servidor y pool ante señales del proceso.
+	 * EN: Closes chat, race, server and pool on process signals.
+	 * ES: Cierra chat, carreras, servidor y pool ante señales del proceso.
 	 * @param signal EN: Received signal name. / ES: Nombre de la señal recibida.
 	 * @returns EN: Nothing. / ES: Nada.
 	 */
 	const shutdown = (signal: string) => {
 		logger.log(`${signal} received, shutting down the server`);
 		chat.close();
+		race.close();
 		server.close(() => {
 			void closeDb().finally(() => process.exit(0));
 		});

@@ -1,0 +1,175 @@
+import { z } from 'zod';
+
+/**
+ * Carrera multijugador (RACE): mensajes del WebSocket `/api/race` y
+ * tipos compartidos entre el árbitro (`race.rooms`) y la pasarela.
+ */
+
+/** Códigos de error del frame servidor `{t:"error",code}`. */
+export type RaceErrorCode =
+	| 'bad-frame'
+	| 'unauthorized'
+	| 'invalid-code'
+	| 'room-not-found'
+	| 'room-full'
+	| 'already-in-room'
+	| 'not-in-room';
+
+/**
+ * Motivo de fin de carrera: absoluto, el mismo para los dos jugadores.
+ * El resultado (`win`/`lose`/`draw`) sí es relativo a cada receptor.
+ */
+export type RaceEndReason =
+	| 'rival-crashed-you-landed'
+	| 'landed-well'
+	| 'both-crashed'
+	| 'disconnect'
+	| 'timeout';
+
+/** Resultado de un jugador en el frame `ended`, relativo al receptor. */
+export type RaceResult = 'win' | 'lose' | 'draw';
+
+/** Payload de `progress`: se relaya al rival tal cual como `rival`. */
+export interface RaceProgress {
+	landings: number;
+	x: number;
+	y: number;
+	state: string;
+}
+
+/**
+ * Frame de auth: primera y obligatoria tras conectar. Se aceptan las
+ * dos grafías —`{t:"auth"}` (coherente con el resto del protocolo de
+ * RACE) y `{type:"auth"}` (idéntica a la del chat)— para que el
+ * cliente web pueda usar cualquiera de las dos.
+ */
+export const raceAuthFrameSchema = z.union([
+	z.object({ t: z.literal('auth'), token: z.string().min(1) }).strict(),
+	z.object({ type: z.literal('auth'), token: z.string().min(1) }).strict(),
+]);
+
+/** Frame `create`: crea una sala y espera en el lobby con su código. */
+export const raceCreateFrameSchema = z
+	.object({ t: z.literal('create') })
+	.strict();
+
+/**
+ * Frame `join`: entra en la sala `code`. La validación del formato
+ * (6 alfanuméricos) la hace el árbitro para responder `invalid-code`.
+ */
+export const raceJoinFrameSchema = z
+	.object({ t: z.literal('join'), code: z.string().max(64) })
+	.strict();
+
+/** Frame `queue`: entra en la cola aleatoria de emparejamiento. */
+export const raceQueueFrameSchema = z
+	.object({ t: z.literal('queue') })
+	.strict();
+
+/** Frame `progress`: posición y progreso del emisor, para el rival. */
+export const raceProgressFrameSchema = z
+	.object({
+		t: z.literal('progress'),
+		landings: z.number().int().min(0),
+		x: z.number(),
+		y: z.number(),
+		state: z.string().max(64),
+	})
+	.strict();
+
+/** Frame `landed`: buen aterrizaje; el servidor lo cuenta. */
+export const raceLandedFrameSchema = z
+	.object({ t: z.literal('landed') })
+	.strict();
+
+/** Frame `crash`: la nave explota; el árbitro decide el final. */
+export const raceCrashFrameSchema = z
+	.object({ t: z.literal('crash') })
+	.strict();
+
+/** Frame `ping`: sondeo de vida del cliente. */
+export const racePingFrameSchema = z.object({ t: z.literal('ping') }).strict();
+
+/** Unión de todos los frames que acepta el servidor tras el auth. */
+export const raceClientFrameSchema = z.discriminatedUnion('t', [
+	raceCreateFrameSchema,
+	raceJoinFrameSchema,
+	raceQueueFrameSchema,
+	raceProgressFrameSchema,
+	raceLandedFrameSchema,
+	raceCrashFrameSchema,
+	racePingFrameSchema,
+]);
+
+export type RaceAuthFrame = z.infer<typeof raceAuthFrameSchema>;
+export type RaceClientFrame = z.infer<typeof raceClientFrameSchema>;
+export type RaceProgressFrame = z.infer<typeof raceProgressFrameSchema>;
+
+/** Respuesta de `GET /api/race/token`: el token ya validado. */
+export interface RaceTokenResponse {
+	token: string;
+}
+
+/** Frame servidor `created`: sala creada, el creador espera en lobby. */
+export interface RaceCreatedFrame {
+	t: 'created';
+	code: string;
+}
+
+/** Frame servidor `joined`: alguien entró; `opponent` es el otro id. */
+export interface RaceJoinedFrame {
+	t: 'joined';
+	code: string;
+	opponent: string;
+}
+
+/** Frame servidor `queued`: el jugador está en la cola aleatoria. */
+export interface RaceQueuedFrame {
+	t: 'queued';
+}
+
+/** Frame servidor `start`: la carrera arranca con `seed` compartida. */
+export interface RaceStartFrame {
+	t: 'start';
+	seed: number;
+	you: string;
+	opponent: string;
+}
+
+/** Frame servidor `rival`: progreso del oponente (relaya de `progress`). */
+export interface RaceRivalFrame {
+	t: 'rival';
+	landings: number;
+	x: number;
+	y: number;
+	state: string;
+}
+
+/** Frame servidor `ended`: fin de carrera, resultado relativo. */
+export interface RaceEndedFrame {
+	t: 'ended';
+	result: RaceResult;
+	reason: RaceEndReason;
+}
+
+/** Frame servidor `error`: error de protocolo o de sala. */
+export interface RaceErrorFrame {
+	t: 'error';
+	code: RaceErrorCode;
+}
+
+/** Frame servidor `pong`: respuesta al `ping` del cliente. */
+export interface RacePongFrame {
+	t: 'pong';
+}
+
+/** Unión de todos los frames que emite el servidor. */
+export type RaceServerFrame =
+	| RaceCreatedFrame
+	| RaceJoinedFrame
+	| RaceQueuedFrame
+	| RaceStartFrame
+	| RaceRivalFrame
+	| RaceEndedFrame
+	| RaceErrorFrame
+	| RacePongFrame;

@@ -1,0 +1,881 @@
+import type { Server as HttpServer } from 'node:http';
+import { createServer } from 'node:http';
+import { WebSocket } from 'ws';
+import { fetchAuthUser } from '../auth/auth.service';
+import { createRaceStore } from './race.rooms';
+import {
+	attachRaceGateway,
+	heartbeatTick,
+	CLOSE_AUTH_REQUIRED,
+	type RaceGatewayOptions,
+} from './race.gateway';
+
+jest.mock(
+	'../auth/auth.service',
+	/**
+	 * EN: Stubs the auth user fetcher.
+	 * ES: Sustituye la obtención del usuario autenticado.
+	 * @returns EN: Mocked auth service. / ES: Servicio de auth simulado.
+	 */
+	() => ({
+		fetchAuthUser: jest.fn(),
+	}),
+);
+
+const HOST = '11111111-1111-4111-8111-111111111111';
+const RIVAL = '22222222-2222-4222-8222-222222222222';
+const GUEST = '33333333-3333-4333-8333-333333333333';
+
+/**
+ * EN: Connects a WebSocket client to the given port.
+ * ES: Conecta un cliente WebSocket al puerto dado.
+ * @param port EN: Port of the test server. / ES: Puerto del servidor de prueba.
+ * @returns EN: Open WebSocket client. / ES: Cliente WebSocket abierto.
+ */
+function connect(port: number): Promise<WebSocket> {
+	return new Promise(
+		/**
+		 * EN: Resolves with the socket on open and rejects on error.
+		 * ES: Resuelve con el socket al abrir y rechaza en error.
+		 * @param resolve EN: Promise resolve function. / ES: Función resolve de la promesa.
+		 * @param reject EN: Promise reject function. / ES: Función reject de la promesa.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		(resolve, reject) => {
+			const ws = new WebSocket(`ws://localhost:${port}/api/race`);
+			ws.on(
+				'open',
+				/**
+				 * EN: Resolves with the opened socket.
+				 * ES: Resuelve con el socket abierto.
+				 * @returns EN: Nothing. / ES: Nada.
+				 */
+				() => resolve(ws),
+			);
+			ws.on('error', reject);
+		},
+	);
+}
+
+/**
+ * EN: Buffered reader so back-to-back frames are never missed: ws can
+ * emit several messages in one chunk, before an `await` re-attaches a
+ * `once` listener, so frames are queued from a persistent listener.
+ * ES: Lector con búfer para no perder frames seguidos: ws puede emitir
+ * varios mensajes en un chunk, antes de que un `await` vuelva a
+ * adjuntar un listener `once`, así que los frames se encolan desde un
+ * listener persistente.
+ */
+interface MessageBuffer {
+	queue: unknown[];
+	waiters: Array<(message: unknown) => void>;
+}
+
+const messageBuffers = new WeakMap<WebSocket, MessageBuffer>();
+
+/**
+ * EN: Waits for the next message of a socket as parsed JSON.
+ * ES: Espera el siguiente mensaje de un socket como JSON.
+ * @param ws EN: Socket to listen on. / ES: Socket a escuchar.
+ * @returns EN: Parsed message payload. / ES: Contenido del mensaje interpretado.
+ */
+function nextMessage(ws: WebSocket): Promise<unknown> {
+	let buffer = messageBuffers.get(ws);
+	if (!buffer) {
+		buffer = { queue: [], waiters: [] };
+		messageBuffers.set(ws, buffer);
+		const current = buffer;
+		ws.on(
+			'message',
+			/**
+			 * EN: Parses one message and hands it to the next waiter.
+			 * ES: Interpreta un mensaje y se lo entrega al siguiente esperador.
+			 * @param data EN: Raw message payload. / ES: Contenido crudo del mensaje.
+			 * @returns EN: Nothing. / ES: Nada.
+			 */
+			(data) => {
+				const text = Buffer.isBuffer(data)
+					? data.toString('utf-8')
+					: Buffer.from(data as ArrayBuffer).toString('utf-8');
+				const parsed: unknown = JSON.parse(text);
+				const waiter = current.waiters.shift();
+				if (waiter) waiter(parsed);
+				else current.queue.push(parsed);
+			},
+		);
+	}
+	const buffered = buffer.queue.shift();
+	if (buffered !== undefined) return Promise.resolve(buffered);
+	return new Promise(
+		/**
+		 * EN: Resolves with the next message once it arrives.
+		 * ES: Resuelve con el siguiente mensaje cuando llegue.
+		 * @param resolve EN: Promise resolve function. / ES: Función resolve de la promesa.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		(resolve) => {
+			buffer?.waiters.push(resolve);
+		},
+	);
+}
+
+/**
+ * EN: Waits for the close frame of a socket.
+ * ES: Espera el frame de cierre de un socket.
+ * @param ws EN: Socket to watch. / ES: Socket a observar.
+ * @returns EN: Close code and reason. / ES: Código y motivo de cierre.
+ */
+function nextClose(ws: WebSocket): Promise<{ code: number; reason: string }> {
+	return new Promise(
+		/**
+		 * EN: Waits for the close frame and resolves with code and reason.
+		 * ES: Espera el frame de cierre y resuelve con código y motivo.
+		 * @param resolve EN: Promise resolve function. / ES: Función resolve de la promesa.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		(resolve) => {
+			ws.once(
+				'close',
+				/**
+				 * EN: Resolves with the close code and reason.
+				 * ES: Resuelve con el código y motivo de cierre.
+				 * @param code EN: Close code. / ES: Código de cierre.
+				 * @param reason EN: Close reason buffer. / ES: Motivo de cierre en buffer.
+				 * @returns EN: Nothing. / ES: Nada.
+				 */
+				(code: number, reason: Buffer) =>
+					resolve({ code, reason: reason.toString() }),
+			);
+		},
+	);
+}
+
+/**
+ * EN: Starts an HTTP server on an ephemeral port.
+ * ES: Arranca un servidor HTTP en un puerto efímero.
+ * @returns EN: Server and its port. / ES: Servidor y su puerto.
+ */
+async function listen(): Promise<{ server: HttpServer; port: number }> {
+	const server = createServer();
+	await new Promise<void>(
+		/**
+		 * EN: Starts listening on an ephemeral port.
+		 * ES: Empieza a escuchar en un puerto efímero.
+		 * @param resolve EN: Promise resolve function. / ES: Función resolve de la promesa.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		(resolve) => server.listen(0, resolve),
+	);
+	const address = server.address();
+	if (address === null || typeof address === 'string') {
+		throw new Error('No se pudo abrir el puerto efímero');
+	}
+	return { server, port: address.port };
+}
+
+/**
+ * EN: Closes the gateway, terminates sockets and stops the server.
+ * ES: Cierra el gateway, termina sockets y detiene el servidor.
+ * @param server EN: Test HTTP server. / ES: Servidor HTTP de prueba.
+ * @param sockets EN: Open client sockets. / ES: Sockets cliente abiertos.
+ * @param closeGateway EN: Gateway close function. / ES: Función de cierre del gateway.
+ * @returns EN: Nothing. / ES: Nada.
+ */
+async function shutdown(
+	server: HttpServer,
+	sockets: WebSocket[],
+	closeGateway: () => void,
+): Promise<void> {
+	closeGateway();
+	for (const socket of sockets) {
+		try {
+			socket.terminate();
+		} catch {
+			continue;
+		}
+	}
+	await new Promise<void>(
+		/**
+		 * EN: Stops the server and resolves when closed.
+		 * ES: Detiene el servidor y resuelve al cerrar.
+		 * @param resolve EN: Promise resolve function. / ES: Función resolve de la promesa.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		(resolve) =>
+			server.close(
+				/**
+				 * EN: Resolves when the server closes.
+				 * ES: Resuelve cuando el servidor cierra.
+				 * @returns EN: Nothing. / ES: Nada.
+				 */
+				() => resolve(),
+			),
+	);
+}
+
+/**
+ * EN: Sleeps in real time for the given milliseconds.
+ * ES: Duerme en tiempo real los milisegundos dados.
+ * @param ms EN: Milliseconds to wait. / ES: Milisegundos a esperar.
+ * @returns EN: Resolved promise. / ES: Promesa resuelta.
+ */
+function sleep(ms: number): Promise<void> {
+	return new Promise(
+		/**
+		 * EN: Resolves after the timeout.
+		 * ES: Resuelve tras el tiempo de espera.
+		 * @param resolve EN: Promise resolve function. / ES: Función resolve de la promesa.
+		 * @returns EN: Nothing. / ES: Nada.
+		 */
+		(resolve) => setTimeout(resolve, ms),
+	);
+}
+
+/**
+ * EN: Polls a condition until it holds or the timeout expires.
+ * ES: Sonda una condición hasta que se cumpla o venza el tiempo.
+ * @param condition EN: Condition to poll. / ES: Condición a sondear.
+ * @param timeoutMs EN: Milliseconds before failing. / ES: Milisegundos antes de fallar.
+ * @returns EN: Resolved promise. / ES: Promesa resuelta.
+ */
+async function waitFor(
+	condition: () => boolean,
+	timeoutMs = 3000,
+): Promise<void> {
+	const start = Date.now();
+	while (!condition()) {
+		if (Date.now() - start > timeoutMs) {
+			throw new Error('La condición no se alcanzó a tiempo');
+		}
+		await sleep(10);
+	}
+}
+
+/**
+ * EN: Groups the heartbeatTick tests.
+ * ES: Agrupa las pruebas de heartbeatTick.
+ * @returns EN: Nothing. / ES: Nada.
+ */
+describe('heartbeatTick', () => {
+	/**
+	 * EN: Pings live sockets and marks them for the next round.
+	 * ES: Hace ping a sockets vivos y los marca para la siguiente ronda.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('pings live sockets and marks them for the next round', () => {
+		const socket = { isAlive: true, ping: jest.fn(), terminate: jest.fn() };
+
+		heartbeatTick(new Set([socket]));
+
+		expect(socket.ping).toHaveBeenCalled();
+		expect(socket.isAlive).toBe(false);
+		expect(socket.terminate).not.toHaveBeenCalled();
+	});
+
+	/**
+	 * EN: Terminates sockets that missed their pong.
+	 * ES: Termina sockets que perdieron su pong.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('terminates sockets that missed their pong', () => {
+		const socket = {
+			isAlive: false,
+			ping: jest.fn(),
+			terminate: jest.fn(),
+		};
+
+		heartbeatTick(new Set([socket]));
+
+		expect(socket.terminate).toHaveBeenCalled();
+		expect(socket.ping).not.toHaveBeenCalled();
+	});
+});
+
+/**
+ * EN: Groups the attachRaceGateway integration tests.
+ * ES: Agrupa las pruebas de integración de attachRaceGateway.
+ * @returns EN: Nothing. / ES: Nada.
+ */
+describe('attachRaceGateway', () => {
+	let server: HttpServer;
+	let port: number;
+	let sockets: WebSocket[];
+	let closeGateway: () => void;
+	let store: ReturnType<typeof createRaceStore>;
+
+	/**
+	 * EN: Resets auth mocks before each test.
+	 * ES: Reinicia los mocks de auth antes de cada prueba.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	beforeEach(() => {
+		jest.clearAllMocks();
+		jest.mocked(fetchAuthUser).mockImplementation(
+			/**
+			 * EN: Resolves RIVAL, GUEST or HOST depending on the token.
+			 * ES: Resuelve RIVAL, GUEST u HOST según el token.
+			 * @param token EN: Bearer token sent by the client. / ES: Token bearer enviado por el cliente.
+			 * @returns EN: Fake auth user. / ES: Usuario autenticado falso.
+			 */
+			(token: string) =>
+				Promise.resolve({
+					id:
+						token === 'token-rival'
+							? RIVAL
+							: token === 'token-guest'
+								? GUEST
+								: HOST,
+				} as never),
+		);
+		sockets = [];
+	});
+
+	/**
+	 * EN: Tears down server and sockets after each test.
+	 * ES: Desmonta servidor y sockets tras cada prueba.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	afterEach(async () => {
+		await shutdown(server, sockets, closeGateway);
+	});
+
+	/**
+	 * EN: Boots a gateway on an ephemeral port.
+	 * ES: Arranca un gateway en un puerto efímero.
+	 * @param options EN: Gateway option overrides. / ES: Overrides de opciones del gateway.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	async function boot(options: RaceGatewayOptions = {}): Promise<void> {
+		({ server, port } = await listen());
+		const gateway = attachRaceGateway(server, {
+			authTimeoutMs: 5000,
+			heartbeatMs: 60_000,
+			sweepIntervalMs: 60_000,
+			...options,
+		});
+		closeGateway = gateway.close;
+		store = gateway.store;
+	}
+
+	/**
+	 * EN: Connects a socket, authenticates it and confirms with a ping.
+	 * ES: Conecta un socket, lo autentica y confirma con un ping.
+	 * @param token EN: Bearer token for auth. / ES: Token bearer para auth.
+	 * @returns EN: Authenticated client socket. / ES: Socket cliente autenticado.
+	 */
+	async function authedSocket(token = 'token-host'): Promise<WebSocket> {
+		const ws = await connect(port);
+		sockets.push(ws);
+		// Auth y ping en el mismo tick: la cadena de mensajes garantiza el orden.
+		ws.send(JSON.stringify({ t: 'auth', token }));
+		ws.send(JSON.stringify({ t: 'ping' }));
+		expect(await nextMessage(ws)).toEqual({ t: 'pong' });
+		return ws;
+	}
+
+	/**
+	 * EN: Starts a race between two authenticated sockets via code.
+	 * ES: Arranca una carrera entre dos sockets autenticados por código.
+	 * @returns EN: Both sockets and the room code. / ES: Los dos sockets y el código de sala.
+	 */
+	async function startedPair(): Promise<{
+		a: WebSocket;
+		b: WebSocket;
+		code: string;
+	}> {
+		const a = await authedSocket('token-host');
+		const b = await authedSocket('token-rival');
+		a.send(JSON.stringify({ t: 'create' }));
+		const created = (await nextMessage(a)) as { t: string; code: string };
+		expect(created.t).toBe('created');
+		b.send(JSON.stringify({ t: 'join', code: created.code }));
+		expect(await nextMessage(a)).toEqual({
+			t: 'joined',
+			code: created.code,
+			opponent: RIVAL,
+		});
+		expect(await nextMessage(a)).toEqual({
+			t: 'start',
+			seed: expect.any(Number),
+			you: HOST,
+			opponent: RIVAL,
+		});
+		expect(await nextMessage(b)).toEqual({
+			t: 'joined',
+			code: created.code,
+			opponent: HOST,
+		});
+		expect(await nextMessage(b)).toEqual({
+			t: 'start',
+			seed: expect.any(Number),
+			you: RIVAL,
+			opponent: HOST,
+		});
+		return { a, b, code: created.code };
+	}
+
+	/**
+	 * EN: Closes when the client never authenticates.
+	 * ES: Cierra cuando el cliente nunca se autentica.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('cierra cuando el cliente no se autentica en plazo', async () => {
+		await boot({ authTimeoutMs: 150 });
+		const ws = await connect(port);
+		sockets.push(ws);
+
+		const closed = await nextClose(ws);
+		expect(closed.code).toBe(CLOSE_AUTH_REQUIRED);
+	});
+
+	/**
+	 * EN: Closes on invalid token with an error frame first.
+	 * ES: Cierra con token inválido tras un frame de error.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('cierra con token inválido tras un frame de error', async () => {
+		await boot();
+		jest.mocked(fetchAuthUser).mockRejectedValue(new Error('bad token'));
+		const ws = await connect(port);
+		sockets.push(ws);
+		const error = nextMessage(ws);
+		const closed = nextClose(ws);
+
+		ws.send(JSON.stringify({ t: 'auth', token: 'malo' }));
+
+		expect(await error).toEqual({ t: 'error', code: 'unauthorized' });
+		expect((await closed).code).toBe(CLOSE_AUTH_REQUIRED);
+	});
+
+	/**
+	 * EN: Closes when the first frame is not auth.
+	 * ES: Cierra cuando el primer frame no es auth.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('cierra cuando el primer frame no es auth', async () => {
+		await boot();
+		const ws = await connect(port);
+		sockets.push(ws);
+		const error = nextMessage(ws);
+		const closed = nextClose(ws);
+
+		ws.send(JSON.stringify({ t: 'create' }));
+
+		expect(await error).toEqual({ t: 'error', code: 'unauthorized' });
+		expect((await closed).code).toBe(CLOSE_AUTH_REQUIRED);
+	});
+
+	/**
+	 * EN: Accepts both auth frame spellings (t and type).
+	 * ES: Acepta las dos grafías del frame de auth (t y type).
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('acepta auth con t y con type', async () => {
+		await boot();
+		const ws = await connect(port);
+		sockets.push(ws);
+		ws.send(JSON.stringify({ type: 'auth', token: 'token-rival' }));
+		ws.send(JSON.stringify({ t: 'ping' }));
+
+		expect(await nextMessage(ws)).toEqual({ t: 'pong' });
+	});
+
+	/**
+	 * EN: Processes frames strictly in order after the auth frame.
+	 * ES: Procesa los frames en orden estricto tras el frame de auth.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('procesa create llegado en el mismo tick que el auth', async () => {
+		await boot();
+		const ws = await connect(port);
+		sockets.push(ws);
+
+		ws.send(JSON.stringify({ t: 'auth', token: 'token-host' }));
+		ws.send(JSON.stringify({ t: 'create' }));
+
+		const created = (await nextMessage(ws)) as { t: string; code: string };
+		expect(created).toEqual({
+			t: 'created',
+			code: expect.stringMatching(/^[A-Z0-9]{6}$/),
+		});
+	});
+
+	/**
+	 * EN: Rejects a second create from a seated player.
+	 * ES: Rechaza un segundo create de un jugador sentado.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('rechaza create duplicado con already-in-room', async () => {
+		await boot();
+		const ws = await authedSocket();
+
+		ws.send(JSON.stringify({ t: 'create' }));
+		expect(await nextMessage(ws)).toEqual(
+			expect.objectContaining({ t: 'created' }),
+		);
+
+		const error = nextMessage(ws);
+		ws.send(JSON.stringify({ t: 'create' }));
+		expect(await error).toEqual({
+			t: 'error',
+			code: 'already-in-room',
+		});
+	});
+
+	/**
+	 * EN: Answers invalid-code and room-not-found on join.
+	 * ES: Responde invalid-code y room-not-found al join.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('responde los errores de join', async () => {
+		await boot();
+		const ws = await authedSocket();
+
+		ws.send(JSON.stringify({ t: 'join', code: 'xx' }));
+		expect(await nextMessage(ws)).toEqual({
+			t: 'error',
+			code: 'invalid-code',
+		});
+
+		ws.send(JSON.stringify({ t: 'join', code: 'ZZZZ99' }));
+		expect(await nextMessage(ws)).toEqual({
+			t: 'error',
+			code: 'room-not-found',
+		});
+	});
+
+	/**
+	 * EN: Answers room-full when a third player joins a racing room.
+	 * ES: Responde room-full cuando un tercero entra a una sala en carrera.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('join a sala llena responde room-full', async () => {
+		await boot();
+		const { code } = await startedPair();
+		const guest = await authedSocket('token-guest');
+
+		guest.send(JSON.stringify({ t: 'join', code }));
+		expect(await nextMessage(guest)).toEqual({
+			t: 'error',
+			code: 'room-full',
+		});
+	});
+
+	/**
+	 * EN: The queue answers queued and starts the race when paired.
+	 * ES: La cola responde queued y arranca la carrera al emparejar.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('la cola responde queued y arranca al emparejar', async () => {
+		await boot();
+		const a = await authedSocket('token-host');
+		const b = await authedSocket('token-rival');
+
+		const aQueued = nextMessage(a);
+		a.send(JSON.stringify({ t: 'queue' }));
+		expect(await aQueued).toEqual({ t: 'queued' });
+
+		const aStart = nextMessage(a);
+		const bQueued = nextMessage(b);
+		b.send(JSON.stringify({ t: 'queue' }));
+		expect(await bQueued).toEqual({ t: 'queued' });
+		expect(await nextMessage(b)).toEqual({
+			t: 'start',
+			seed: expect.any(Number),
+			you: RIVAL,
+			opponent: HOST,
+		});
+		expect(await aStart).toEqual({
+			t: 'start',
+			seed: expect.any(Number),
+			you: HOST,
+			opponent: RIVAL,
+		});
+	});
+
+	/**
+	 * EN: Relays progress to the rival with a ~250ms throttle.
+	 * ES: Relaya el progress al rival con throttle de ~250 ms.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('relaya progress al rival con throttle de250 ms', async () => {
+		await boot();
+		const { a, b } = await startedPair();
+		const frames: unknown[] = [];
+		b.on(
+			'message',
+			/**
+			 * EN: Collects every frame arriving to the rival.
+			 * ES: Recoge cada frame que llega al rival.
+			 * @param data EN: Raw message payload. / ES: Contenido crudo del mensaje.
+			 * @returns EN: Nothing. / ES: Nada.
+			 */
+			(data) => {
+				const text = Buffer.isBuffer(data)
+					? data.toString('utf-8')
+					: Buffer.from(data as ArrayBuffer).toString('utf-8');
+				frames.push(JSON.parse(text));
+			},
+		);
+		const progress = (landings: number): string =>
+			JSON.stringify({
+				t: 'progress',
+				landings,
+				x: landings + 0.5,
+				y: -landings,
+				state: 'VOLANDO',
+			});
+
+		a.send(progress(1));
+		await waitFor(() => frames.length === 1);
+		expect(frames[0]).toEqual({
+			t: 'rival',
+			landings: 1,
+			x: 1.5,
+			y: -1,
+			state: 'VOLANDO',
+		});
+
+		a.send(progress(2));
+		await sleep(120);
+		expect(frames).toHaveLength(1);
+
+		await sleep(200);
+		a.send(progress(3));
+		await waitFor(() => frames.length === 2);
+		expect(frames[1]).toEqual({
+			t: 'rival',
+			landings: 3,
+			x: 3.5,
+			y: -3,
+			state: 'VOLANDO',
+		});
+	});
+
+	/**
+	 * EN: Progress outside a racing room answers not-in-room.
+	 * ES: Progress fuera de una carrera responde not-in-room.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('progress sin carrera responde not-in-room', async () => {
+		await boot();
+		const ws = await authedSocket();
+
+		ws.send(
+			JSON.stringify({
+				t: 'progress',
+				landings: 0,
+				x: 0,
+				y: 0,
+				state: 'VOLANDO',
+			}),
+		);
+		expect(await nextMessage(ws)).toEqual({
+			t: 'error',
+			code: 'not-in-room',
+		});
+	});
+
+	/**
+	 * EN: A double crash draws, ends both sides and closes the room.
+	 * ES: Un doble crash empata, termina a ambos y cierra la sala.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('crash doble empata y cierra la sala', async () => {
+		await boot();
+		const { a, b } = await startedPair();
+		const aEnded = nextMessage(a);
+		const bEnded = nextMessage(b);
+
+		a.send(JSON.stringify({ t: 'crash' }));
+		b.send(JSON.stringify({ t: 'crash' }));
+
+		expect(await aEnded).toEqual({
+			t: 'ended',
+			result: 'draw',
+			reason: 'both-crashed',
+		});
+		expect(await bEnded).toEqual({
+			t: 'ended',
+			result: 'draw',
+			reason: 'both-crashed',
+		});
+		expect(store.roomOf(HOST)).toBeNull();
+
+		const error = nextMessage(a);
+		a.send(
+			JSON.stringify({
+				t: 'progress',
+				landings: 0,
+				x: 0,
+				y: 0,
+				state: 'VOLANDO',
+			}),
+		);
+		expect(await error).toEqual({ t: 'error', code: 'not-in-room' });
+	});
+
+	/**
+	 * EN: The rival's landing after my crash wins with landed-well.
+	 * ES: El aterrizaje rival tras mi crash gana con landed-well.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('el aterrizaje rival tras mi crash gana la carrera', async () => {
+		await boot();
+		const { a, b } = await startedPair();
+		const aEnded = nextMessage(a);
+		const bEnded = nextMessage(b);
+
+		a.send(JSON.stringify({ t: 'crash' }));
+		b.send(JSON.stringify({ t: 'landed' }));
+
+		expect(await bEnded).toEqual({
+			t: 'ended',
+			result: 'win',
+			reason: 'landed-well',
+		});
+		expect(await aEnded).toEqual({
+			t: 'ended',
+			result: 'lose',
+			reason: 'landed-well',
+		});
+	});
+
+	/**
+	 * EN: A socket closing mid-race sends ended to the rival.
+	 * ES: Un socket que se cierra en carrera envía ended al rival.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('la desconexión durante la carrera envía ended al rival', async () => {
+		await boot();
+		const { a, b } = await startedPair();
+		const bEnded = nextMessage(b);
+
+		a.close();
+
+		expect(await bEnded).toEqual({
+			t: 'ended',
+			result: 'draw',
+			reason: 'disconnect',
+		});
+	});
+
+	/**
+	 * EN: Answers bad-frame to garbage and keeps the connection.
+	 * ES: Responde bad-frame a basura y mantiene la conexión.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('responde bad-frame a basura y mantiene la conexión', async () => {
+		await boot();
+		const ws = await authedSocket();
+
+		ws.send('esto no es json{{{');
+		expect(await nextMessage(ws)).toEqual({ t: 'error', code: 'bad-frame' });
+
+		ws.send(JSON.stringify({ t: 'ping', extra: 1 }));
+		expect(await nextMessage(ws)).toEqual({ t: 'error', code: 'bad-frame' });
+
+		// Un frame binario (Buffer) también se procesa.
+		ws.send(Buffer.from(JSON.stringify({ t: 'ping' })));
+		expect(await nextMessage(ws)).toEqual({ t: 'pong' });
+		expect(ws.readyState).toBe(WebSocket.OPEN);
+	});
+
+	/**
+	 * EN: Answers bad-frame to a non-JSON first frame, then accepts auth.
+	 * ES: Responde bad-frame a un primer frame que no es JSON y luego acepta auth.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('responde bad-frame a un primer frame que no es JSON', async () => {
+		await boot();
+		const ws = await connect(port);
+		sockets.push(ws);
+
+		ws.send('garbage');
+		expect(await nextMessage(ws)).toEqual({ t: 'error', code: 'bad-frame' });
+
+		ws.send(JSON.stringify({ t: 'auth', token: 'token-host' }));
+		ws.send(JSON.stringify({ t: 'ping' }));
+		expect(await nextMessage(ws)).toEqual({ t: 'pong' });
+	});
+
+	/**
+	 * EN: The sweep broadcasts ended when a player goes inactive.
+	 * ES: El barrido difunde ended cuando un jugador se inactiva.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('el barrido de inactividad envía ended a ambos', async () => {
+		const clock = { t: Date.now() };
+		await boot({
+			store: createRaceStore({ now: () => clock.t }),
+			sweepIntervalMs: 30,
+		});
+		const { a, b } = await startedPair();
+		const aEnded = nextMessage(a);
+		const bEnded = nextMessage(b);
+
+		clock.t += 11_000;
+
+		expect(await aEnded).toEqual({
+			t: 'ended',
+			result: 'draw',
+			reason: 'disconnect',
+		});
+		expect(await bEnded).toEqual({
+			t: 'ended',
+			result: 'draw',
+			reason: 'disconnect',
+		});
+	});
+
+	/**
+	 * EN: Keeps connections alive across heartbeats.
+	 * ES: Mantiene conexiones vivas a través de latidos.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('mantiene la conexión viva a través de los latidos', async () => {
+		await boot({ heartbeatMs: 40 });
+		const ws = await authedSocket();
+
+		await sleep(150);
+		expect(ws.readyState).toBe(WebSocket.OPEN);
+	});
+
+	/**
+	 * EN: Closing an extra tab of the same user keeps the race alive.
+	 * ES: Cerrar una pestaña extra del mismo usuario mantiene la carrera.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('cerrar una pestaña extra no termina la carrera', async () => {
+		await boot();
+		const first = await authedSocket('token-host');
+		const second = await authedSocket('token-host');
+		first.send(JSON.stringify({ t: 'create' }));
+		expect(await nextMessage(first)).toEqual(
+			expect.objectContaining({ t: 'created' }),
+		);
+
+		const closed = nextClose(second);
+		second.close();
+		await closed;
+
+		expect(store.roomOf(HOST)).toEqual(
+			expect.objectContaining({ status: 'lobby' }),
+		);
+	});
+
+	/**
+	 * EN: The gateway close function shuts clients down with 1001.
+	 * ES: La función de cierre del gateway baja a los clientes con1001.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('close() cierra los clientes con1001', async () => {
+		await boot();
+		const ws = await authedSocket();
+		const closed = nextClose(ws);
+
+		closeGateway();
+
+		expect((await closed).code).toBe(1001);
+	});
+});
