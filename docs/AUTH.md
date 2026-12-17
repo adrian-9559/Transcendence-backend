@@ -38,6 +38,28 @@ logout  →  el servidor revoca la sesión + tú borras los tokens
 
 ---
 
+## 1b. ¿Hay cuenta? — `POST /api/auth/lookup`
+
+Para el login por pasos: primero se escribe el correo (o el nombre) y
+según haya cuenta o no se pide la contraseña o se abre el alta.
+
+```ts
+const res = await fetch(`${API}/api/auth/lookup`, {
+	method: 'POST',
+	headers: { 'Content-Type': 'application/json' },
+	body: JSON.stringify({ identifier: 'ada@example.com' }),
+});
+// 200 → { success: true, data: { exists: true } }
+```
+
+- Con `@` busca por correo; sin `@`, por nombre de usuario. Sin
+  distinguir mayúsculas.
+- **Dice qué correos tienen cuenta** (lo mismo que ya dice el registro
+  con su 409). Por eso tiene límite: 60 consultas por minuto en total;
+  la 61 da **429**. 503 si Supabase no responde.
+- Va por `POST` y no por `GET` para que el correo no quede en la URL
+  (ni en los logs de acceso).
+
 ## 2. Registro — `POST /api/auth/register`
 
 **Enviar** (JSON, los tres campos obligatorios):

@@ -29,6 +29,13 @@
       "when": 1796833618772,
       "tag": "0003_talented_nekra",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797430507154,
+      "tag": "0004_match_outcome",
+      "breakpoints": true
     }
   ]
 }
