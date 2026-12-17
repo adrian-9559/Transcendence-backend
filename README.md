@@ -34,6 +34,9 @@ API en producción: <https://transcendence-backend-6pzf.onrender.com>
   usuario: nombre, correo, tema, avatar, foto y nivel en una página.
 - **[docs/CHAT.md](docs/CHAT.md)** — cómo funciona el chat (protocolo,
   persistencia, reconexión) y cómo integrarlo desde el frontend.
+- **[docs/RACE.md](docs/RACE.md)** — la carrera multijugador por dentro:
+  salas y cola aleatoria, árbitro, invitados sin cuenta, protocolo
+  WebSocket y logros ACH-010…013.
 - **[docs/API.md](docs/API.md)** — referencia ruta por ruta del contrato
   HTTP (`{ success, data, error }`) y códigos de error.
 - **[docs/Routes-API.md](docs/Routes-API.md)** — índice rápido de todas

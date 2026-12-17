@@ -1764,6 +1764,9 @@ curl -X PATCH http://localhost:3000/api/matches/$MATCH_ID/outcome \
 
 ## 41. WebSocket `/api/race` — carrera multijugador
 
+> Guía completa del subsistema (árbitro, invitados, logros,
+> problemas típicos): [docs/RACE.md](RACE.md). Aquí va el contrato.
+
 Carrera de 2 pilotos sobre el mismo terreno (misma semilla). El
 servidor es el árbitro (`src/race/race.rooms.ts`, en memoria) y habla
 por frames JSON en `ws://…/api/race`. La guía completa de la
