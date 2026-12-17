@@ -150,7 +150,18 @@ azar inyectables para tests:
   manda `start` a ambos — esa es la "sesión que crea el servidor".
   Un jugador ya en sala no puede crear/unirse a otra
   (`already-in-room`); re-encolarse es idempotente. Salir de la cola
-  es cerrar el socket.
+  es cerrar el socket. Si nadie entra en **15 s**, el barrido
+  empareja al primero con un **bot** (`bot:<hex>`): vuela solo
+  (avanza y aterriza de vez en cuando, métrica interna del almacén)
+  y su progreso sintético se relaya como el de cualquier rival.
+- **Espectadores**: `spectate` con el código de una sala viva no
+  ocupa plaza: recibe `start` (al entrar o al arrancar), cada
+  `rival` y un `ended` neutro al cerrar. Sus `progress`/`landed` se
+  ignoran en silencio.
+- **Presencia**: tras cada auth, cola, bot y desconexión se difunde
+  `{t:"queue-status",waiting,online}` (`online` = jugadores distintos
+  con socket abierto) para que el menú sepa si hay suficientes como
+  para buscar (la web bloquea ALEATORIO sin presencia: 0 en línea; con 1 solo, el bot entra a los 15 s).
 - **Semilla**: entero de 31 bits por sala, el mismo para los dos
   clientes (cada uno genera su terreno desde ahí; si el cliente
   reintenta la escena, relee la URL y conserva el terreno).
@@ -215,6 +226,8 @@ este árbitro al cerrar la sala:
 | ACH-011 | Cabeza a cabeza | `raceWins` | 1 / 5 / 15 |
 | ACH-012 | Aterrizaje de seda | `raceCleanLandings` | 1 / 10 / 25 |
 | ACH-013 | Ni contigo ni sin ti | `raceDraws` | 1 / 3 / 10 |
+| ACH-006 | Tocaorbitales | `raceHits` | 1 (recalibrado en `0006`) |
+| ACH-007 | Machaca orbitales | `raceHits` | 5 / 25 / 75 (recalibrado en `0006`) |
 
 `sendEnds` llama a `recordRaceProgress(userId, deltas)` por piloto
 **con cuenta** (jugada siempre; victoria/empate según resultado;
