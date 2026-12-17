@@ -73,7 +73,7 @@ instancias sanas.
 ## 3. Verificación
 
 ```bash
-BASE=https://transcendence-backend.onrender.com
+BASE=https://transcendence-backend-6pzf.onrender.com
 curl $BASE/health                                        # 200
 curl $BASE/health/ready                                  # 200, supabase: connected
 curl -X POST $BASE/api/auth/login \

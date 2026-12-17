@@ -301,7 +301,9 @@ política no puede referenciar una tabla que aún no existe) y después
 **todas** las políticas.
 
 Las migraciones `0001` (logros y partidas: tablas + RLS + semilla de
-9 logros con `ON CONFLICT DO NOTHING`) y `0002` (columnas de perfil:
+9 logros con `ON CONFLICT DO NOTHING`), `0005` (semilla de datos de los
+logros de carrera ACH-010…013, escrita a mano con snapshot clonado
+de la `0004`) y `0002` (columnas de perfil:
 `name`, `level`, `avatar_color`, `avatar_url` + `CHECK`s) siguen el
 mismo formato, generadas con `npm run db:generate` y revisadas a mano.
 El bucket de fotos (`avatars`) queda fuera: su SQL vive en

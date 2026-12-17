@@ -61,7 +61,7 @@ Puntos clave:
    cliente de OAuth**:
    - Tipo de aplicación: **Aplicación web**.
    - **Orígenes de JavaScript autorizados**: los orígenes del
-     frontend, p. ej. `http://localhost:3001` y el dominio de
+     frontend, p. ej. `http://localhost:5500` y el dominio de
      producción.
    - **URIs de redirección autorizados**: solo si usas el flujo
      redirect (§5): la URL de callback de Supabase,
@@ -383,7 +383,7 @@ El e2e real (botón de Google de verdad) se hace a mano: §9.
 
 - [ ] Proyecto en Google Cloud con pantalla de consentimiento
       (`openid`, `email`, `profile`) y Client ID web creado (§2.1).
-- [ ] Orígenes JS autorizados: `http://localhost:3001` (+ dominio de
+- [ ] Orígenes JS autorizados: `http://localhost:5500` (+ dominio de
       producción); si hay redirect, URI de redirección de Supabase
       (`.../auth/v1/callback`).
 - [ ] Proveedor Google **Enabled** en Supabase con Client ID + Secret

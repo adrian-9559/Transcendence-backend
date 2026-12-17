@@ -41,6 +41,8 @@ Base local: `http://localhost:3000` · Producción:
 | 30  | `GET`    | `/api/achievements`           | Bearer | Catálogo de logros con el progreso propio |
 | 31  | `POST`   | `/api/matches`                | Bearer | Registrar una partida y sus desbloqueos   |
 | 32  | `GET`    | `/api/leaderboard`            | Opcional | Ranking de pilotos con filtros (sin token: público, `me: null`)           |
+| 33  | `WS`     | `/api/race`                   | Bearer o invitado | Carrera multijugador: salas, cola y árbitro (frames JSON) |
+| 34  | `GET`    | `/api/race/token`             | Bearer | Token corto para el primer frame del WS de carrera        |
 
 ---
 
@@ -385,6 +387,30 @@ ranking completo aunque no salgas en la página.
 
 Contrato completo en [API.md](API.md) §38 y guía en
 [LEADERBOARD.md](LEADERBOARD.md) §3.
+
+---
+
+## 33. WebSocket `/api/race`
+
+Carrera de 2 pilotos sobre el mismo terreno (semilla del servidor).
+Primer frame: `{type:"auth",token}` (cuenta) o
+`{type:"auth",guest:{id,name}}` (invitado efímero, prefijo `guest:`).
+Después: `create`/`join{code}`/`queue`, `progress` (relay 250 ms),
+`landed`/`crash`. El servidor responde `created`/`joined`/`queued`/
+`start{seed,you,opponent}`/`rival`/`ended{result,reason,unlocked}`/
+`error`/`pong`. Cierre de auth: `4401`.
+
+Contrato completo y reglas del árbitro:
+[API.md](API.md) §41 y guía [RACE.md](RACE.md).
+
+---
+
+## 34. `GET /api/race/token`
+
+Valida el Bearer y lo devuelve para el primer frame del WebSocket
+(`{token}`); sin token o inválido → `401`. La web usa su puente de
+Next en el mismo origen (la cookie no viaja cross-site en
+producción); esta ruta es el contrato directo del backend.
 
 ---
 

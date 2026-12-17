@@ -747,9 +747,9 @@ ws.onmessage = (event) => {
 
 1. Levanta el backend: `npm run start:dev` en `backend/` (puerto 3000).
 2. Tu frontend ya está permitido: el `.env` local incluye
-   `http://localhost:3000`, `:3001`, `:5173` y `:8080` en `CORS_ORIGIN`.
-   El **3001** es el puerto del frontend de este proyecto
-   (`next dev -p 3001`, ver el `docs/USO.md` del repo del frontend): sin
+   `http://localhost:5500` (el del frontend en dev), `:5173` y `:8080` en `CORS_ORIGIN`.
+   El **5500** es el puerto del frontend de este proyecto
+   (`npm run dev`, ver el `docs/USO.md` del repo del frontend): sin
    él en la lista, el navegador bloquea lo que el frontend le pida al
    backend desde el cliente. Si usas otro puerto, dilo y se añade.
 3. Para probar contra producción, apunta `API` a la URL de Render.

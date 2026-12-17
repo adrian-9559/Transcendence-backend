@@ -55,14 +55,14 @@ Puntos clave:
 1. **Authentication → URL Configuration**:
    - **Site URL**: la página de callback del frontend, **con el path**
      (p. ej. `https://tu-frontend.example.com/reset-password`; en local,
-     `http://localhost:3001/reset-password`). Es el destino de los enlaces
+     `http://localhost:5500/reset-password`). Es el destino de los enlaces
      que salen **sin** `redirectTo`: los que pide el backend en
      producción llevan el suyo (§2.2), pero los del dashboard de
      Supabase y cualquier fallback usan este. Si dejas la Site URL en
      la raíz, el correo cae en `/#access_token=…` y la página de
      callback nunca se entera del token.
    - **Redirect URLs**: añade la página de callback del frontend
-     (p. ej. `http://localhost:3001/reset-password`,
+     (p. ej. `http://localhost:5500/reset-password`,
      `https://tu-frontend.example.com/reset-password`). Supabase rechaza
      cualquier `redirectTo` fuera de esta lista: es lo que impide
      usar el email para redirigir a sitios maliciosos. **Los dos**
@@ -148,10 +148,10 @@ Lo decide el servidor, no el cliente:
 | Modo             | `redirectTo` recibido        | Destino que manda Supabase                                  |
 | ---------------- | ---------------------------- | ----------------------------------------------------------- |
 | Producción       | ninguno                      | `<FRONTEND_URL>/reset-password` (o el primer `CORS_ORIGIN`)        |
-| Producción       | `http://localhost:3001/reset` | `https://tu-frontend.example.com/reset` (mismo path)         |
+| Producción       | `http://localhost:5500/reset` | `https://tu-frontend.example.com/reset` (mismo path)         |
 | Producción       | sin origen configurado **o con origen local** | nada: vale la Site URL + error en el log       |
 | Desarrollo       | ninguno                      | nada: vale la Site URL (localhost en dev)                    |
-| Desarrollo       | `http://localhost:3001/reset-password` | tal cual, localhost incluido                             |
+| Desarrollo       | `http://localhost:5500/reset-password` | tal cual, localhost incluido                             |
 
 Es decir: **en producción el enlace jamás sale hacia localhost**, sea
 cual sea lo que mande el frontend o lo que haya en el entorno: si el
@@ -160,7 +160,7 @@ cual sea lo que mande el frontend o lo que haya en el entorno: si el
 escrito en el log. El path que pida el frontend se conserva. Un
 `redirectTo` que no sea `http(s)` se ignora y se usa el callback por
 defecto. En desarrollo se respeta lo que pida el cliente (por eso
-funciona con `next dev -p 3001`).
+funciona con `next dev -p 5500`).
 
 ### 3.2. `POST /api/auth/password/reset` — fijar la nueva
 
@@ -379,7 +379,7 @@ pero el flujo documentado es el del email.
 **¿Por qué el enlace del correo me llevaba a localhost?**
 Porque el backend no mandaba `redirectTo` (o el frontend mandaba uno
 de desarrollo) y Supabase caía en su **Site URL**, que suele estar
-puesta a `http://localhost:3001`. Ahora el origen lo fija el servidor
+puesta a `http://localhost:5500`. Ahora el origen lo fija el servidor
 en producción (`FRONTEND_URL`, o el primer `CORS_ORIGIN`): el correo
 ya no puede salir hacia localhost y el path que pida el frontend se
 conserva (§3.1.1). En desarrollo localhost sigue siendo el destino
