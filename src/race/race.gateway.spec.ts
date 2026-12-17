@@ -376,6 +376,25 @@ describe('attachRaceGateway', () => {
 	}
 
 	/**
+	 * EN: Connects a socket and authenticates it as a guest (no account).
+	 * ES: Conecta un socket y lo autentica como invitado (sin cuenta).
+	 * @param id EN: Client-generated guest id. / ES: Id de invitado generado por el cliente.
+	 * @param name EN: Guest display name. / ES: Nombre visible del invitado.
+	 * @returns EN: Authenticated guest socket. / ES: Socket de invitado autenticado.
+	 */
+	async function guestSocket(
+		id: string,
+		name: string,
+	): Promise<WebSocket> {
+		const ws = await connect(port);
+		sockets.push(ws);
+		ws.send(JSON.stringify({ type: 'auth', guest: { id, name } }));
+		ws.send(JSON.stringify({ t: 'ping' }));
+		expect(await nextMessage(ws)).toEqual({ t: 'pong' });
+		return ws;
+	}
+
+	/**
 	 * EN: Starts a race between two authenticated sockets via code.
 	 * ES: Arranca una carrera entre dos sockets autenticados por código.
 	 * @returns EN: Both sockets and the room code. / ES: Los dos sockets y el código de sala.
@@ -394,24 +413,24 @@ describe('attachRaceGateway', () => {
 		expect(await nextMessage(a)).toEqual({
 			t: 'joined',
 			code: created.code,
-			opponent: RIVAL,
+			opponent: expect.objectContaining({ id: RIVAL, guest: false }),
 		});
 		expect(await nextMessage(a)).toEqual({
 			t: 'start',
 			seed: expect.any(Number),
-			you: HOST,
-			opponent: RIVAL,
+			you: expect.objectContaining({ id: HOST, guest: false }),
+			opponent: expect.objectContaining({ id: RIVAL, guest: false }),
 		});
 		expect(await nextMessage(b)).toEqual({
 			t: 'joined',
 			code: created.code,
-			opponent: HOST,
+			opponent: expect.objectContaining({ id: HOST, guest: false }),
 		});
 		expect(await nextMessage(b)).toEqual({
 			t: 'start',
 			seed: expect.any(Number),
-			you: RIVAL,
-			opponent: HOST,
+			you: expect.objectContaining({ id: RIVAL, guest: false }),
+			opponent: expect.objectContaining({ id: HOST, guest: false }),
 		});
 		return { a, b, code: created.code };
 	}
@@ -584,14 +603,14 @@ describe('attachRaceGateway', () => {
 		expect(await nextMessage(b)).toEqual({
 			t: 'start',
 			seed: expect.any(Number),
-			you: RIVAL,
-			opponent: HOST,
+			you: expect.objectContaining({ id: RIVAL, guest: false }),
+			opponent: expect.objectContaining({ id: HOST, guest: false }),
 		});
 		expect(await aStart).toEqual({
 			t: 'start',
 			seed: expect.any(Number),
-			you: HOST,
-			opponent: RIVAL,
+			you: expect.objectContaining({ id: HOST, guest: false }),
+			opponent: expect.objectContaining({ id: RIVAL, guest: false }),
 		});
 	});
 
@@ -879,6 +898,77 @@ describe('attachRaceGateway', () => {
 		closeGateway();
 
 		expect((await closed).code).toBe(1001);
+	});
+
+	/**
+	 * EN: Two guests (no account) are paired by the random queue into
+	 * a server-created session, with their display names on the wire.
+	 * ES: Dos invitados (sin cuenta) se emparejan por la cola aleatoria
+	 * en una sesión creada por el servidor, con sus nombres en los frames.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('dos invitados sin cuenta se emparejan en aleatorio', async () => {
+		await boot();
+		const a = await guestSocket('guest-a-12345678', 'Ada');
+		const b = await guestSocket('guest-b-12345678', 'Berto');
+
+		a.send(JSON.stringify({ t: 'queue' }));
+		expect(await nextMessage(a)).toEqual({ t: 'queued' });
+
+		const aStart = nextMessage(a);
+		b.send(JSON.stringify({ t: 'queue' }));
+		expect(await nextMessage(b)).toEqual({ t: 'queued' });
+		expect(await nextMessage(b)).toEqual({
+			t: 'start',
+			seed: expect.any(Number),
+			you: expect.objectContaining({
+				id: 'guest:guest-b-12345678',
+				name: 'Berto',
+				guest: true,
+			}),
+			opponent: expect.objectContaining({
+				id: 'guest:guest-a-12345678',
+				name: 'Ada',
+				guest: true,
+			}),
+		});
+		expect(await aStart).toEqual({
+			t: 'start',
+			seed: expect.any(Number),
+			you: expect.objectContaining({
+				id: 'guest:guest-a-12345678',
+				name: 'Ada',
+				guest: true,
+			}),
+			opponent: expect.objectContaining({
+				id: 'guest:guest-b-12345678',
+				name: 'Berto',
+				guest: true,
+			}),
+		});
+	});
+
+	/**
+	 * EN: A malformed guest identity is rejected like a bad token.
+	 * ES: Una identidad de invitado mal formada se rechaza como un token malo.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('una identidad de invitado inválida se rechaza', async () => {
+		await boot();
+		const ws = await connect(port);
+		sockets.push(ws);
+		const closed = nextClose(ws);
+		ws.send(
+			JSON.stringify({
+				type: 'auth',
+				guest: { id: 'bad id!', name: 'Ada' },
+			}),
+		);
+		expect(await nextMessage(ws)).toEqual({
+			t: 'error',
+			code: 'unauthorized',
+		});
+		expect((await closed).code).toBe(CLOSE_AUTH_REQUIRED);
 	});
 });
 

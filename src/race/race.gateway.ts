@@ -8,6 +8,7 @@ import {
 	raceClientFrameSchema,
 	type RaceClientFrame,
 	type RaceErrorFrame,
+	type RacePlayerInfo,
 	type RaceServerFrame,
 } from './race.types';
 
@@ -21,6 +22,7 @@ export const SWEEP_INTERVAL_MS = 1000;
 interface RaceSocket extends WebSocket {
 	userId?: string;
 	token?: string;
+	guestName?: string;
 	isAlive?: boolean;
 }
 
@@ -107,6 +109,22 @@ export function attachRaceGateway(
 	};
 	server.on('upgrade', onUpgrade);
 	const socketsByUser = new Map<string, Set<RaceSocket>>();
+	/** Nombre visible de los invitados conectados, por id de jugador. */
+	const guestNames = new Map<string, string>();
+
+	/**
+	 * EN: Builds the wire player info for joined/start frames.
+	 * ES: Arma la info de jugador para los frames joined/start.
+	 * @param userId EN: Player id (account uuid or `guest:<id>`). / ES: Id del jugador.
+	 * @returns EN: Player info with display name. / ES: Info con nombre visible.
+	 */
+	function playerInfo(userId: string): RacePlayerInfo {
+		return {
+			id: userId,
+			name: guestNames.get(userId) ?? 'PILOT',
+			guest: userId.startsWith('guest:'),
+		};
+	}
 
 	/**
 	 * EN: Sends one server frame when the socket is still open.
@@ -172,8 +190,18 @@ export function attachRaceGateway(
 	 */
 	function sendStart(seed: number, players: [string, string]): void {
 		const [host, joiner] = players;
-		sendToUser(host, { t: 'start', seed, you: host, opponent: joiner });
-		sendToUser(joiner, { t: 'start', seed, you: joiner, opponent: host });
+		sendToUser(host, {
+			t: 'start',
+			seed,
+			you: playerInfo(host),
+			opponent: playerInfo(joiner),
+		});
+		sendToUser(joiner, {
+			t: 'start',
+			seed,
+			you: playerInfo(joiner),
+			opponent: playerInfo(host),
+		});
 	}
 
 	/**
@@ -209,8 +237,16 @@ export function attachRaceGateway(
 				}
 				const { code, seed, players } = joined.value;
 				const [host, joiner] = players;
-				sendToUser(host, { t: 'joined', code, opponent: joiner });
-				sendToUser(joiner, { t: 'joined', code, opponent: host });
+				sendToUser(host, {
+					t: 'joined',
+					code,
+					opponent: playerInfo(joiner),
+				});
+				sendToUser(joiner, {
+					t: 'joined',
+					code,
+					opponent: playerInfo(host),
+				});
 				sendStart(seed, players);
 				return;
 			}
@@ -275,6 +311,28 @@ export function attachRaceGateway(
 		if (!auth.success) {
 			sendError(socket, 'unauthorized');
 			socket.close(CLOSE_AUTH_REQUIRED, 'Authentication required');
+			return;
+		}
+		/* Invitado sin cuenta: identidad efímera declarada por el
+		   cliente. Sin persistencia ni ranking: solo ocupa una plaza
+		   en la sala/cola como cualquier jugador. */
+		if ('guest' in auth.data) {
+			const guestId = `guest:${auth.data.guest.id}`;
+			const displayName =
+				auth.data.guest.name
+					.replace(/[\u0000-\u001f\u007f]/g, ' ')
+					.trim()
+					.slice(0, 24) || 'PILOTO';
+			socket.userId = guestId;
+			socket.guestName = displayName;
+			guestNames.set(guestId, displayName);
+			clearTimeout(authTimer);
+			let peers = socketsByUser.get(guestId);
+			if (!peers) {
+				peers = new Set();
+				socketsByUser.set(guestId, peers);
+			}
+			peers.add(socket);
 			return;
 		}
 		try {
@@ -402,6 +460,7 @@ export function attachRaceGateway(
 						peers.delete(socket);
 						if (peers.size > 0) return;
 						socketsByUser.delete(userId);
+						guestNames.delete(userId);
 					}
 					sendEnds(store.disconnect(userId));
 				},

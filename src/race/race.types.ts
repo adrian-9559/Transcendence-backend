@@ -38,14 +38,41 @@ export interface RaceProgress {
 }
 
 /**
+ * Identidad invitada efímera: sin cuenta. El cliente genera un id
+ * por pestaña (sessionStorage) y un nombre visible; el servidor lo
+ * usa tal cual como id de jugador con prefijo `guest:` para que
+ * jamás colisione con un id de Supabase. No persiste nada: la sala
+ * vive en memoria y muere con la conexión.
+ */
+export const raceGuestIdentitySchema = z
+	.object({
+		id: z
+			.string()
+			.min(8)
+			.max(64)
+			.regex(/^[A-Za-z0-9_-]+$/, 'guest id must be [A-Za-z0-9_-]'),
+		name: z.string().min(1).max(24),
+	})
+	.strict();
+
+export type RaceGuestIdentity = z.infer<typeof raceGuestIdentitySchema>;
+
+/**
  * Frame de auth: primera y obligatoria tras conectar. Se aceptan las
  * dos grafías —`{t:"auth"}` (coherente con el resto del protocolo de
  * RACE) y `{type:"auth"}` (idéntica a la del chat)— para que el
- * cliente web pueda usar cualquiera de las dos.
+ * cliente web pueda usar cualquiera de las dos. Con `token` (cuenta,
+ * validado contra Supabase) o con `guest` (sin cuenta, efímero).
  */
 export const raceAuthFrameSchema = z.union([
 	z.object({ t: z.literal('auth'), token: z.string().min(1) }).strict(),
 	z.object({ type: z.literal('auth'), token: z.string().min(1) }).strict(),
+	z
+		.object({ t: z.literal('auth'), guest: raceGuestIdentitySchema })
+		.strict(),
+	z
+		.object({ type: z.literal('auth'), guest: raceGuestIdentitySchema })
+		.strict(),
 ]);
 
 /** Frame `create`: crea una sala y espera en el lobby con su código. */
@@ -116,11 +143,22 @@ export interface RaceCreatedFrame {
 	code: string;
 }
 
-/** Frame servidor `joined`: alguien entró; `opponent` es el otro id. */
+/**
+ * Jugador tal como viaja en `joined`/`start`: id, nombre visible y
+ * si juega sin cuenta. El nombre de un piloto registrado lo resuelve
+ * la web desde la sesión; el del invitado viene en su auth.
+ */
+export interface RacePlayerInfo {
+	id: string;
+	name: string;
+	guest: boolean;
+}
+
+/** Frame servidor `joined`: alguien entró; `opponent` es el otro jugador. */
 export interface RaceJoinedFrame {
 	t: 'joined';
 	code: string;
-	opponent: string;
+	opponent: RacePlayerInfo;
 }
 
 /** Frame servidor `queued`: el jugador está en la cola aleatoria. */
@@ -132,8 +170,8 @@ export interface RaceQueuedFrame {
 export interface RaceStartFrame {
 	t: 'start';
 	seed: number;
-	you: string;
-	opponent: string;
+	you: RacePlayerInfo;
+	opponent: RacePlayerInfo;
 }
 
 /** Frame servidor `rival`: progreso del oponente (relaya de `progress`). */
