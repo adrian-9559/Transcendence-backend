@@ -1,7 +1,9 @@
 import type { Server as HttpServer } from 'node:http';
 import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { WebSocket } from 'ws';
 import { fetchAuthUser } from '../auth/auth.service';
+import { attachChatGateway } from '../chat/chat.gateway';
 import { createRaceStore } from './race.rooms';
 import {
 	attachRaceGateway,
@@ -877,5 +879,53 @@ describe('attachRaceGateway', () => {
 		closeGateway();
 
 		expect((await closed).code).toBe(1001);
+	});
+});
+
+describe('coexistencia con el gateway de chat (regresión)', () => {
+	/**
+	 * EN: Both gateways must accept their own upgrades on one HTTP
+	 * server. With `server`, `ws` handles every upgrade and aborts
+	 * with 400 the ones that are not its path — so chat and race broke
+	 * each other (400 on race, "Invalid frame header" on chat) and
+	 * single-gateway tests never saw it.
+	 * ES: Los dos gateways deben aceptar su upgrade en un mismo
+	 * servidor HTTP. Con `server`, `ws` atiende todos los upgrades y
+	 * aborta con 400 los que no son de su path — chat y race se
+	 * rompían el uno al otro (400 en race, "Invalid frame header" en
+	 * chat) y los tests de un solo gateway no lo veían.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('los dos gateways aceptan su upgrade en el mismo servidor', async () => {
+		const server = createServer();
+		const race = attachRaceGateway(server);
+		const chat = attachChatGateway(server);
+		await new Promise<void>((resolve) => server.listen(0, resolve));
+		const port = (server.address() as AddressInfo).port;
+
+		const open = (path: string): Promise<WebSocket> =>
+			new Promise((resolve, reject) => {
+				const ws = new WebSocket(`ws://localhost:${port}${path}`);
+				ws.once('open', () => resolve(ws));
+				ws.once('error', reject);
+			});
+
+		const [chatWs, raceWs] = await Promise.all([
+			open('/api/chat'),
+			open('/api/race'),
+		]);
+
+		/* El abort del otro gateway llegaría en el mismo tick: si
+		   tras un ciclo de esperas siguen OPEN, nadie los ha
+		   abortado. */
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(chatWs.readyState).toBe(WebSocket.OPEN);
+		expect(raceWs.readyState).toBe(WebSocket.OPEN);
+
+		chatWs.close();
+		raceWs.close();
+		chat.close();
+		race.close();
+		await new Promise<void>((resolve) => server.close(() => resolve()));
 	});
 });

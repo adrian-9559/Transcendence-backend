@@ -1,4 +1,5 @@
-import type { Server as HttpServer } from 'node:http';
+import type { IncomingMessage, Server as HttpServer } from 'node:http';
+import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
 import { fetchAuthUser } from '../auth/auth.service';
 import { logger } from '../common/logger';
@@ -157,7 +158,29 @@ export function attachChatGateway(
 	const registry = options.registry ?? createConnectionRegistry();
 	const authTimeoutMs = options.authTimeoutMs ?? AUTH_TIMEOUT_MS;
 	const heartbeatMs = options.heartbeatMs ?? HEARTBEAT_MS;
-	const wss = new WebSocketServer({ server, path: '/api/chat' });
+	const wss = new WebSocketServer({ noServer: true, path: '/api/chat' });
+
+	/**
+	 * EN: Handles only this gateway's upgrades; the rest are ignored.
+	 * ES: Atiende solo los upgrades de ESTE gateway; el resto se ignora.
+	 *
+	 * Con `server`, `ws` recibe TODOS los upgrades y `handleUpgrade`
+	 * aborta con400 los que no son de su path: con dos gateways en el
+	 * mismo servidor (chat + race), cada uno rompía la conexión del
+	 * otro —400 al race, "Invalid frame header" al chat—. Con
+	 * `noServer` el despacho es nuestro y el resto pasa de largo.
+	 */
+	const onUpgrade = (
+		req: IncomingMessage,
+		socket: Duplex,
+		head: Buffer,
+	): void => {
+		if (!wss.shouldHandle(req)) return;
+		wss.handleUpgrade(req, socket, head, (client) => {
+			wss.emit('connection', client, req);
+		});
+	};
+	server.on('upgrade', onUpgrade);
 
 	wss.on(
 		'connection',
@@ -327,6 +350,7 @@ export function attachChatGateway(
 			for (const socket of wss.clients) {
 				socket.close(1001, 'Server shutting down');
 			}
+			server.off('upgrade', onUpgrade);
 			wss.close();
 		},
 	};
