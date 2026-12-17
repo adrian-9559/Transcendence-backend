@@ -96,18 +96,17 @@ function reachedTiers(value: number, tiers: number[]): number {
 }
 
 /**
- * `recordRaceProgress` — suma el resultado de una carrera al progreso
- * del piloto y devuelve los niveles recién desbloqueados.
- *
- * Las métricas de carrera no viajan en `POST /api/matches` (las decide
- * el árbitro del WebSocket al cerrar la sala), así que no pasan por
- * `contributionFor`: aquí solo cuentan las entradas del catálogo con
- * `scope='global'` y esa `metric` (ACH-010…013), y se suman igual que
- * los globales de una partida.
- */
-/**
  * EN: Adds one race result to the pilot progress and returns new unlocks.
+ *     Race metrics never arrive in `POST /api/matches` (the WebSocket
+ *     arbiter decides them when the room closes), so they bypass
+ *     `contributionFor`: only global catalog entries with that metric
+ *     (ACH-010…013) are summed here, like match globals.
  * ES: Suma un resultado de carrera al progreso del piloto y devuelve lo desbloqueado.
+ *     Las métricas de carrera no viajan en `POST /api/matches` (las decide
+ *     el árbitro del WebSocket al cerrar la sala), así que no pasan por
+ *     `contributionFor`: aquí solo cuentan las entradas del catálogo con
+ *     `scope='global'` y esa `metric` (ACH-010…013), sumadas como los
+ *     globales de una partida.
  * @param userId EN: Pilot user id (never a guest). / ES: Id del piloto (nunca invitado).
  * @param deltas EN: Metric increments of this race. / ES: Incrementos de métrica de esta carrera.
  * @returns EN: Tiers unlocked by this call, with titles. / ES: Niveles desbloqueados con esta llamada, con títulos.

@@ -37,6 +37,8 @@ Formato de todo el tráfico: **JSON UTF-8**.
 | 17  | `POST`   | `/api/friends/:userId/accept` | Bearer | Aceptar solicitud entrante                  |
 | 18  | `DELETE` | `/api/friends/:userId`         | Bearer | Rechazar, cancelar o desfacer amistad       |
 | 19  | `WS`     | `/api/chat`                   | Bearer | Chat 1:1 en tiempo real (frames JSON)       |
+| 19b | `WS`     | `/api/race`                   | Bearer o invitado | Carrera multijugador (§41)       |
+| 19c | `GET`    | `/api/race/token`             | Bearer | Token corto para el WS de carrera (§41)     |
 | 20  | `GET`    | `/api/chat/:userId/messages`   | Bearer | Historial de la conversación                |
 | 21  | `GET`    | `/api/chat/conversations`     | Bearer | Resumen por amigo con último mensaje        |
 | 22  | `GET`    | `/api/users`                  | Bearer | Buscar usuarios por nombre o email          |
@@ -1759,3 +1761,52 @@ curl -X PATCH http://localhost:3000/api/matches/$MATCH_ID/outcome \
 
 **Errores:** 400 (`id` que no es UUID o `outcome` desconocido), 401,
 404 (no existe o no es tuya), 409 (ya tenía otro resultado) y 503.
+
+## 41. WebSocket `/api/race` — carrera multijugador
+
+Carrera de 2 pilotos sobre el mismo terreno (misma semilla). El
+servidor es el árbitro (`src/race/race.rooms.ts`, en memoria) y habla
+por frames JSON en `ws://…/api/race`. La guía completa de la
+característica (flujo web, Unity, invitados, logros) vive en el repo
+frontend: `docs/MULTIPLAYER.md`. Aquí va el contrato del cable.
+
+**Conexión.** Primer frame obligatorio en <5 s, con una de dos formas:
+
+```json
+{ "type": "auth", "token": "<access token de Supabase>" }
+{ "type": "auth", "guest": { "id": "<id de pestaña>", "name": "Ada" } }
+```
+
+Sin cuenta se entra como **invitado**: el servidor usa
+`guest:<id>` como jugador (sin persistencia: nada se guarda y no
+desbloquea logros). Token inválido o frame tardío → cierre `4401`.
+`GET /api/race/token` (Bearer) devuelve `{ token }` para quien lo
+necesite; la web usa su propio puente de Next porque la cookie no
+viaja cross-site en producción.
+
+**Cliente → servidor:** `create` (sala con código de 6) · `join`
+(`code`) · `queue` (aleatorio) · `progress` (`landings,x,y,state`,
+~4 Hz) · `landed` · `crash` · `ping`.
+
+**Servidor → cliente:** `created{code}` · `joined{code,opponent}` ·
+`queued` · `start{seed,you,opponent}` · `rival{landings,x,y,state}` ·
+`ended{result:win|lose|draw,reason,unlocked:[{code,tier,title}]}` ·
+`error{code}` · `pong`. Los jugadores viajan como
+`{id,name,guest}`.
+
+**Reglas del árbitro (resumen):** explotar es derrota si el rival
+aterrizó limpio ≥1 vez; si los dos explotan (o el rival nunca
+aterrizó), empate; desconexión/inactividad >10 s sigue el mismo árbol
+con empate directo si el rival va a 0; a los 5 min decide el conteo
+de aterrizajes limpios. El detalle está en `MULTIPLAYER.md` §1.
+
+**Logros:** al cerrar la sala, el resultado alimenta ACH-010…013
+(`racePlayed`, `raceWins`, `raceDraws`, `raceCleanLandings`) vía
+`recordRaceProgress()` solo para pilotos con cuenta; lo desbloqueado
+viaja en `ended.unlocked`. Errores de protocolo:
+`bad-frame|unauthorized|invalid-code|room-not-found|room-full|already-in-room|not-in-room`.
+
+> Ojo al desplegar: chat (`/api/chat`) y carrera (`/api/race`) comparten
+> servidor HTTP con el patrón `noServer` + guardia. Cada gateway con
+> `{server,path}` abortaría los upgrades del otro (400 / "Invalid
+> frame header"); hay test de coexistencia.
