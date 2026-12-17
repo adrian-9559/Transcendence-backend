@@ -2,6 +2,12 @@ import type { IncomingMessage, Server as HttpServer } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
 import { fetchAuthUser } from '../auth/auth.service';
+import {
+	recordRaceProgress,
+	type RaceProgressMetric,
+	type RaceUnlock,
+} from '../achievements/achievements.service';
+import { logger } from '../common/logger';
 import { createRaceStore, type RaceEnd, type RaceStore } from './race.rooms';
 import {
 	raceAuthFrameSchema,
@@ -32,6 +38,11 @@ export interface RaceGatewayOptions {
 	authTimeoutMs?: number;
 	heartbeatMs?: number;
 	sweepIntervalMs?: number;
+	/** Registro de logros de carrera inyectable para los tests. */
+	recordRaceProgress?: (
+		userId: string,
+		deltas: Partial<Record<RaceProgressMetric, number>>,
+	) => Promise<RaceUnlock[]>;
 }
 
 export interface HeartbeatSocket {
@@ -82,6 +93,7 @@ export function attachRaceGateway(
 	options: RaceGatewayOptions = {},
 ): { close: () => void; store: RaceStore } {
 	const store = options.store ?? createRaceStore();
+	const recordRace = options.recordRaceProgress ?? recordRaceProgress;
 	const authTimeoutMs = options.authTimeoutMs ?? AUTH_TIMEOUT_MS;
 	const heartbeatMs = options.heartbeatMs ?? HEARTBEAT_MS;
 	const sweepIntervalMs = options.sweepIntervalMs ?? SWEEP_INTERVAL_MS;
@@ -111,6 +123,8 @@ export function attachRaceGateway(
 	const socketsByUser = new Map<string, Set<RaceSocket>>();
 	/** Nombre visible de los invitados conectados, por id de jugador. */
 	const guestNames = new Map<string, string>();
+	/** Aterrizajes limpios por jugador en la carrera en curso (para ACH-012). */
+	const cleanLandingsByUser = new Map<string, number>();
 
 	/**
 	 * EN: Builds the wire player info for joined/start frames.
@@ -166,16 +180,41 @@ export function attachRaceGateway(
 	/**
 	 * EN: Announces one race end to both players with relative results.
 	 * ES: Anuncia un fin de carrera a ambos jugadores con resultados relativos.
+	 *
+	 * Antes de avisar, el resultado alimenta los logros del piloto
+	 * (jugada, victoria/empate y aterrizajes limpios de la carrera) y
+	 * lo desbloqueado viaja en el propio frame `ended`. Un fallo al
+	 * registrar nunca rompe la carrera: se anota y se avisa sin logros.
 	 * @param ends EN: Ends produced by the arbiter. / ES: Fines producidos por el árbitro.
 	 * @returns EN: Nothing. / ES: Nada.
 	 */
-	function sendEnds(ends: RaceEnd[]): void {
+	async function sendEnds(ends: RaceEnd[]): Promise<void> {
 		for (const end of ends) {
 			for (const outcome of end.outcomes) {
+				let unlocked: RaceUnlock[] = [];
+				if (!outcome.userId.startsWith('guest:')) {
+					const cleanLandings = cleanLandingsByUser.get(outcome.userId) ?? 0;
+					try {
+						unlocked = await recordRace(outcome.userId, {
+							racePlayed: 1,
+							raceWins: outcome.result === 'win' ? 1 : 0,
+							raceDraws: outcome.result === 'draw' ? 1 : 0,
+							raceCleanLandings: cleanLandings,
+						});
+					} catch (error) {
+						logger.warn(
+							`Race achievements could not be recorded for ${outcome.userId}: ${
+								error instanceof Error ? error.message : String(error)
+							}`,
+						);
+					}
+				}
+				cleanLandingsByUser.delete(outcome.userId);
 				sendToUser(outcome.userId, {
 					t: 'ended',
 					result: outcome.result,
 					reason: outcome.reason,
+					unlocked,
 				});
 			}
 		}
@@ -211,7 +250,10 @@ export function attachRaceGateway(
 	 * @param frame EN: Parsed client frame. / ES: Frame del cliente interpretado.
 	 * @returns EN: Nothing. / ES: Nada.
 	 */
-	function dispatch(socket: RaceSocket, frame: RaceClientFrame): void {
+	async function dispatch(
+		socket: RaceSocket,
+		frame: RaceClientFrame,
+	): Promise<void> {
 		const userId = socket.userId;
 		if (userId === undefined) return;
 		store.touch(userId);
@@ -288,7 +330,13 @@ export function attachRaceGateway(
 					sendError(socket, ends.code);
 					return;
 				}
-				sendEnds(ends.value);
+				if (frame.t === 'landed') {
+					cleanLandingsByUser.set(
+						userId,
+						(cleanLandingsByUser.get(userId) ?? 0) + 1,
+					);
+				}
+				await sendEnds(ends.value);
 				return;
 			}
 		}
@@ -381,7 +429,7 @@ export function attachRaceGateway(
 			sendError(socket, 'bad-frame');
 			return;
 		}
-		dispatch(socket, frame.data);
+		await dispatch(socket, frame.data);
 	}
 
 	wss.on(
@@ -462,7 +510,7 @@ export function attachRaceGateway(
 						socketsByUser.delete(userId);
 						guestNames.delete(userId);
 					}
-					sendEnds(store.disconnect(userId));
+					void sendEnds(store.disconnect(userId));
 				},
 			);
 			socket.on(
@@ -494,7 +542,7 @@ export function attachRaceGateway(
 		 * ES: Barre inactividad y el fallback de 5 minutos.
 		 * @returns EN: Nothing. / ES: Nada.
 		 */
-		() => sendEnds(store.sweep()),
+		() => void sendEnds(store.sweep()),
 		sweepIntervalMs,
 	);
 	sweeper.unref();

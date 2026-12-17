@@ -353,6 +353,7 @@ describe('attachRaceGateway', () => {
 			authTimeoutMs: 5000,
 			heartbeatMs: 60_000,
 			sweepIntervalMs: 60_000,
+			recordRaceProgress: jest.fn(async () => []),
 			...options,
 		});
 		closeGateway = gateway.close;
@@ -715,11 +716,13 @@ describe('attachRaceGateway', () => {
 			t: 'ended',
 			result: 'draw',
 			reason: 'both-crashed',
+			unlocked: [],
 		});
 		expect(await bEnded).toEqual({
 			t: 'ended',
 			result: 'draw',
 			reason: 'both-crashed',
+			unlocked: [],
 		});
 		expect(store.roomOf(HOST)).toBeNull();
 
@@ -754,11 +757,13 @@ describe('attachRaceGateway', () => {
 			t: 'ended',
 			result: 'win',
 			reason: 'landed-well',
+			unlocked: [],
 		});
 		expect(await aEnded).toEqual({
 			t: 'ended',
 			result: 'lose',
 			reason: 'landed-well',
+			unlocked: [],
 		});
 	});
 
@@ -778,6 +783,7 @@ describe('attachRaceGateway', () => {
 			t: 'ended',
 			result: 'draw',
 			reason: 'disconnect',
+			unlocked: [],
 		});
 	});
 
@@ -841,11 +847,13 @@ describe('attachRaceGateway', () => {
 			t: 'ended',
 			result: 'draw',
 			reason: 'disconnect',
+			unlocked: [],
 		});
 		expect(await bEnded).toEqual({
 			t: 'ended',
 			result: 'draw',
 			reason: 'disconnect',
+			unlocked: [],
 		});
 	});
 
@@ -946,6 +954,63 @@ describe('attachRaceGateway', () => {
 				guest: true,
 			}),
 		});
+	});
+
+	/**
+	 * EN: A registered winner receives the race unlocks in `ended`.
+	 * ES: Un ganador registrado recibe lo desbloqueado en `ended`.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('la victoria de un registrado lleva los logros desbloqueados', async () => {
+		const recorder = jest.fn(
+			async (
+				userId: string,
+				deltas: Partial<Record<string, number>>,
+			) =>
+				deltas.raceWins === 1
+					? [
+							{
+								code: 'ACH-011',
+								tier: 1,
+								title: 'Cabeza a cabeza',
+							},
+						]
+					: [],
+		);
+		await boot({ recordRaceProgress: recorder });
+		const { a, b } = await startedPair();
+		const aEnded = nextMessage(a);
+		const bEnded = nextMessage(b);
+
+		a.send(JSON.stringify({ t: 'crash' }));
+		b.send(JSON.stringify({ t: 'landed' }));
+
+		expect(await bEnded).toEqual({
+			t: 'ended',
+			result: 'win',
+			reason: 'landed-well',
+			unlocked: [
+				{ code: 'ACH-011', tier: 1, title: 'Cabeza a cabeza' },
+			],
+		});
+		expect(await aEnded).toEqual({
+			t: 'ended',
+			result: 'lose',
+			reason: 'landed-well',
+			unlocked: [],
+		});
+		expect(recorder).toHaveBeenCalledWith(
+			HOST,
+			expect.objectContaining({ racePlayed: 1, raceWins: 0 }),
+		);
+		expect(recorder).toHaveBeenCalledWith(
+			RIVAL,
+			expect.objectContaining({
+				racePlayed: 1,
+				raceWins: 1,
+				raceCleanLandings: 1,
+			}),
+		);
 	});
 
 	/**

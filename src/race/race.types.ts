@@ -183,11 +183,20 @@ export interface RaceRivalFrame {
 	state: string;
 }
 
+/** Un nivel de logro desbloqueado por la carrera, tal como viaja al cliente. */
+export interface RaceUnlockFrame {
+	code: string;
+	tier: number;
+	title: string;
+}
+
 /** Frame servidor `ended`: fin de carrera, resultado relativo. */
 export interface RaceEndedFrame {
 	t: 'ended';
 	result: RaceResult;
 	reason: RaceEndReason;
+	/** Logros desbloqueados con esta carrera (solo cuentas reales). */
+	unlocked?: RaceUnlockFrame[];
 }
 
 /** Frame servidor `error`: error de protocolo o de sala. */

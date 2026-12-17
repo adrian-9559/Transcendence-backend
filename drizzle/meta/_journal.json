@@ -36,6 +36,13 @@
       "when": 1797430507154,
       "tag": "0004_match_outcome",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797512081015,
+      "tag": "0005_race_achievements",
+      "breakpoints": true
     }
   ]
 }

@@ -108,7 +108,7 @@ describe('GET /api/achievements', () => {
 
 		expect(res.status).toBe(200);
 		const body = data<AchievementsListResponse>(res);
-		expect(body.achievements).toHaveLength(9);
+		expect(body.achievements).toHaveLength(13);
 		expect(body.achievements.map((a) => a.code)).toEqual([
 			'ACH-001',
 			'ACH-002',
@@ -119,6 +119,10 @@ describe('GET /api/achievements', () => {
 			'ACH-007',
 			'ACH-008',
 			'ACH-009',
+			'ACH-010',
+			'ACH-011',
+			'ACH-012',
+			'ACH-013',
 		]);
 		for (const achievement of body.achievements) {
 			expect(achievement.value).toBe(0);
@@ -195,7 +199,7 @@ describe('GET /api/achievements', () => {
 
 			expect(res.status).toBe(200);
 			const body = data<AchievementsListResponse>(res);
-			expect(body.achievements).toHaveLength(8);
+			expect(body.achievements).toHaveLength(12);
 			expect(
 				body.achievements.find((a) => a.code === 'ACH-009'),
 			).toBeUndefined();

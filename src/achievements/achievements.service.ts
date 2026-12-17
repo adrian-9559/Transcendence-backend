@@ -7,6 +7,7 @@ import type {
 import {
 	findProgressForUser,
 	listActiveCatalog,
+	upsertProgress,
 } from './achievements.repository';
 
 /**
@@ -62,4 +63,81 @@ export async function listAchievements(
 		);
 	});
 	return { achievements };
+}
+
+/** Métricas que alimenta el árbitro de carrera (no `POST /api/matches`). */
+export type RaceProgressMetric =
+	| 'racePlayed'
+	| 'raceWins'
+	| 'raceDraws'
+	| 'raceCleanLandings';
+
+/** Un nivel recién desbloqueado por la carrera, con su título para la web. */
+export interface RaceUnlock {
+	code: string;
+	tier: number;
+	title: string;
+}
+
+/**
+ * EN: Counts reached tiers for a progress value (same rule as matches).
+ * ES: Cuenta los niveles alcanzados con un valor (misma regla que en matches).
+ * @param value EN: Current progress value. / ES: Valor actual de progreso.
+ * @param tiers EN: Ascending thresholds. / ES: Umbrales ascendentes.
+ * @returns EN: Number of reached tiers. / ES: Número de niveles alcanzados.
+ */
+function reachedTiers(value: number, tiers: number[]): number {
+	let reached = 0;
+	for (const tier of tiers) {
+		if (value >= tier) reached += 1;
+		else break;
+	}
+	return reached;
+}
+
+/**
+ * `recordRaceProgress` — suma el resultado de una carrera al progreso
+ * del piloto y devuelve los niveles recién desbloqueados.
+ *
+ * Las métricas de carrera no viajan en `POST /api/matches` (las decide
+ * el árbitro del WebSocket al cerrar la sala), así que no pasan por
+ * `contributionFor`: aquí solo cuentan las entradas del catálogo con
+ * `scope='global'` y esa `metric` (ACH-010…013), y se suman igual que
+ * los globales de una partida.
+ */
+/**
+ * EN: Adds one race result to the pilot progress and returns new unlocks.
+ * ES: Suma un resultado de carrera al progreso del piloto y devuelve lo desbloqueado.
+ * @param userId EN: Pilot user id (never a guest). / ES: Id del piloto (nunca invitado).
+ * @param deltas EN: Metric increments of this race. / ES: Incrementos de métrica de esta carrera.
+ * @returns EN: Tiers unlocked by this call, with titles. / ES: Niveles desbloqueados con esta llamada, con títulos.
+ */
+export async function recordRaceProgress(
+	userId: string,
+	deltas: Partial<Record<RaceProgressMetric, number>>,
+): Promise<RaceUnlock[]> {
+	return withUserDb(userId, async (db) => {
+		const [catalog, progress] = await Promise.all([
+			listActiveCatalog(db),
+			findProgressForUser(db, userId),
+		]);
+		const unlocked: RaceUnlock[] = [];
+		for (const entry of catalog) {
+			if (entry.scope !== 'global') continue;
+			const delta = deltas[entry.metric as RaceProgressMetric];
+			if (delta === undefined || delta <= 0) continue;
+			const previous = progress.get(entry.code)?.value ?? 0;
+			const next = previous + delta;
+			await upsertProgress(db, userId, entry.code, next);
+			if (reachedTiers(next, entry.tiers) > reachedTiers(previous, entry.tiers)) {
+				unlocked.push({
+					code: entry.code,
+					tier: reachedTiers(next, entry.tiers),
+					title: entry.title,
+				});
+			}
+		}
+		unlocked.sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
+		return unlocked;
+	});
 }
