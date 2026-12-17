@@ -1,0 +1,15 @@
+node_modules
+dist
+coverage
+.nyc_output
+test
+.env
+.env.*
+*.log
+npm-debug.log*
+.git
+.gitignore
+.serena
+.playwright-mcp
+.DS_Store
+*.tmp
