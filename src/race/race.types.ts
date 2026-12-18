@@ -14,7 +14,8 @@ export type RaceErrorCode =
 	| 'room-full'
 	| 'already-in-room'
 	| 'not-in-room'
-	| 'rival-left';
+	| 'rival-left'
+	| 'server-error';
 
 /**
  * Motivo de fin de carrera: absoluto, el mismo para los dos jugadores.
@@ -66,8 +67,12 @@ export type RaceGuestIdentity = z.infer<typeof raceGuestIdentitySchema>;
  * validado contra Supabase) o con `guest` (sin cuenta, efímero).
  */
 export const raceAuthFrameSchema = z.union([
-	z.object({ t: z.literal('auth'), token: z.string().min(1) }).strict(),
-	z.object({ type: z.literal('auth'), token: z.string().min(1) }).strict(),
+	z
+		.object({ t: z.literal('auth'), token: z.string().min(1).max(8192) })
+		.strict(),
+	z
+		.object({ type: z.literal('auth'), token: z.string().min(1).max(8192) })
+		.strict(),
 	z
 		.object({ t: z.literal('auth'), guest: raceGuestIdentitySchema })
 		.strict(),
@@ -98,10 +103,15 @@ export const raceQueueFrameSchema = z
 export const raceProgressFrameSchema = z
 	.object({
 		t: z.literal('progress'),
-		landings: z.number().int().min(0),
-		x: z.number(),
-		y: z.number(),
+		landings: z.number().int().min(0).max(10_000),
+		// Coordenadas finitas y acotadas: 1e999 no cuela como posición.
+		x: z.number().finite().min(-1_000_000).max(1_000_000),
+		y: z.number().finite().min(-1_000_000).max(1_000_000),
 		state: z.string().max(64),
+		/** Motor encendido ahora (la turbina rival se despliega). */
+		thrust: z.boolean().optional(),
+		/** Inclinación de la nave en grados (espejo en el rival). */
+		angle: z.number().finite().min(-10_000).max(10_000).optional(),
 	})
 	.strict();
 
@@ -123,6 +133,9 @@ export const raceSpectateFrameSchema = z
 	.object({ t: z.literal('spectate'), code: z.string().min(1).max(16) })
 	.strict();
 
+/** Frame `ready`: mi Unity ya cargó y vuela; el servidor espera a ambos. */
+export const raceReadyFrameSchema = z.object({ t: z.literal('ready') }).strict();
+
 /** Unión de todos los frames que acepta el servidor tras el auth. */
 export const raceClientFrameSchema = z.discriminatedUnion('t', [
 	raceCreateFrameSchema,
@@ -132,6 +145,7 @@ export const raceClientFrameSchema = z.discriminatedUnion('t', [
 	raceProgressFrameSchema,
 	raceLandedFrameSchema,
 	raceCrashFrameSchema,
+	raceReadyFrameSchema,
 	racePingFrameSchema,
 ]);
 
@@ -159,6 +173,8 @@ export interface RacePlayerInfo {
 	id: string;
 	name: string;
 	guest: boolean;
+	/** Avatar del piloto con cuenta (invitado: null). */
+	avatarUrl?: string | null;
 }
 
 /** Frame servidor `joined`: alguien entró; `opponent` es el otro jugador. */
@@ -176,9 +192,16 @@ export interface RaceQueuedFrame {
 /** Frame servidor `start`: la carrera arranca con `seed` compartida. */
 export interface RaceStartFrame {
 	t: 'start';
+	/** Código de la sala (para compartirlo/espectar desde la parrilla). */
+	code: string;
 	seed: number;
 	you: RacePlayerInfo;
 	opponent: RacePlayerInfo;
+}
+
+/** Frame servidor `go`: ambos listos (o timeout de preparación); a volar. */
+export interface RaceGoFrame {
+	t: 'go';
 }
 
 /** Frame servidor `queue-status`: presencia para el menú de aleatorio. */
@@ -197,6 +220,12 @@ export interface RaceRivalFrame {
 	x: number;
 	y: number;
 	state: string;
+	/** Emisor del progreso (espectadores reciben a los dos pilotos). */
+	playerId?: string;
+	/** Motor encendido ahora: la turbina de la nave rival se despliega. */
+	thrust?: boolean;
+	/** Inclinación de la nave rival en grados. */
+	angle?: number;
 }
 
 /** Un nivel de logro desbloqueado por la carrera, tal como viaja al cliente. */
@@ -232,6 +261,7 @@ export type RaceServerFrame =
 	| RaceJoinedFrame
 	| RaceQueuedFrame
 	| RaceStartFrame
+	| RaceGoFrame
 	| RaceRivalFrame
 	| RaceEndedFrame
 	| RaceErrorFrame

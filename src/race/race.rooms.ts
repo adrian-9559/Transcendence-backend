@@ -14,12 +14,14 @@ export const RACE_INACTIVITY_MS = 10_000;
 export const RACE_TIMEOUT_MS = 5 * 60_000;
 /** Intervalo mínimo entre relays de `progress` al rival (4 Hz). */
 export const RACE_RELAY_INTERVAL_MS = 250;
-/** Espera máxima en cola aleatoria antes de emparejar con un bot. */
-export const RACE_BOT_WAIT_MS = 15_000;
-/** Probabilidad de que el bot aterriza en cada barrido (1 s). */
-export const RACE_BOT_LAND_CHANCE = 0.03;
-/** Avance horizontal del bot por barrido (unidades de mundo). */
-export const RACE_BOT_STEP = 0.8;
+/** Enfriamiento entre aterrizajes contados del mismo jugador (anti-spam). */
+export const RACE_LANDED_COOLDOWN_MS = 2_500;
+/** Espera máxima a que ambos pilotos estén listos (Unity cargado). */
+export const RACE_READY_TIMEOUT_MS = 30_000;
+/** Vida máxima de un lobby sin actividad del anfitrión (10 min). */
+export const RACE_LOBBY_TIMEOUT_MS = 10 * 60_000;
+/** Vida máxima en la cola aleatoria sin actividad (2 min). */
+export const RACE_QUEUE_TIMEOUT_MS = 2 * 60_000;
 
 const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const CODE_ATTEMPTS = 100;
@@ -39,6 +41,8 @@ export interface RaceOutcome {
 	userId: string;
 	result: RaceResult;
 	reason: RaceEndReason;
+	/** Aterrizajes autoritativos del árbitro al cerrar la sala. */
+	landings: number;
 }
 
 /** Fin de una sala: un `ended` por jugador, ya cerrada la sala. */
@@ -63,15 +67,10 @@ export type RaceQueueOutcome =
 export interface RaceProgressDecision {
 	relay: boolean;
 	opponent: string;
-}
-
-/** Progreso sintético de un bot, para relay al humano como `rival`. */
-export interface RaceBotProgress {
-	botId: string;
-	opponent: string;
-	x: number;
-	y: number;
+	/** Aterrizajes autoritativos (el reclamado por el cliente no vale). */
 	landings: number;
+	/** El emisor ya explotó: su progreso no se relaya ni cuenta. */
+	crashed: boolean;
 }
 
 /** Vista de una sala para tests e introspección. */
@@ -120,10 +119,12 @@ export interface RaceStore {
 	roomOf(userId: string): RaceRoomView | null;
 	/** Ids actualmente en la cola aleatoria. */
 	queuedUsers(): readonly string[];
-	/** Empareja con un bot a quien lleva demasiado esperando en cola. */
-	pollBotStarts(): RaceStartInfo[];
-	/** Progreso sintético de los bots en carrera (para relay). */
-	botProgress(): RaceBotProgress[];
+	/** Marca al jugador como listo (Unity cargado); `go` cuando van los dos. */
+	ready(userId: string): RaceStoreResult<{ go: boolean }>;
+	/** Usuarios a los que avisar `go` por timeout de preparación (drenado). */
+	pollReadyGo(): string[];
+	/** Cierra todas las carreras vivas (flush de apagado del servidor). */
+	closeAllRacing(): RaceEnd[];
 	/** Vista de la sala por código (espectadores), o null. */
 	roomByCode(code: string): RaceRoomView | null;
 }
@@ -134,8 +135,8 @@ interface RacePlayer {
 	crashed: boolean;
 	lastActivity: number;
 	lastRelayAt: number;
-	/** Posición x del bot en su descenso (solo jugadores `bot:`). */
-	botX?: number;
+	/** Último aterrizaje contado (enfriamiento anti-spam). */
+	lastLandedAt: number;
 }
 
 interface RaceRoom {
@@ -144,6 +145,10 @@ interface RaceRoom {
 	status: 'lobby' | 'racing';
 	players: RacePlayer[];
 	startedAt: number;
+	/** Pilotos que ya avisaron `ready` (Unity cargado y en vuelo). */
+	ready: Set<string>;
+	/** Momento del `go` (ambos listos o timeout); null = esperando. */
+	goAt: number | null;
 }
 
 /**
@@ -163,7 +168,8 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 	const roomByPlayer = new Map<string, string>();
 	const waiting: string[] = [];
 	const waitingSince = new Map<string, number>();
-	let pendingBotStarts: RaceStartInfo[] = [];
+	/** GO por timeout de preparación, pendientes de avisar por el gateway. */
+	let pendingReadyGo: string[] = [];
 
 	/**
 	 * EN: Wraps an error code as a failed result.
@@ -196,6 +202,8 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 			lastActivity: t,
 			// Relay permitido ya en el primer frame (t - (t - 250) = 250).
 			lastRelayAt: t - relayIntervalMs,
+			// Primer aterrizaje permitido sin esperar enfriamiento.
+			lastLandedAt: t - RACE_LANDED_COOLDOWN_MS,
 		};
 	}
 
@@ -269,6 +277,7 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 						? 'win'
 						: 'lose',
 			reason,
+			landings: player.landings,
 		}));
 		closeRoom(room);
 		return { code: room.code, outcomes };
@@ -284,10 +293,13 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 	function endByDisconnect(room: RaceRoom, leaverId: string): RaceEnd {
 		const [first, second] = room.players;
 		const rival = first.userId === leaverId ? second : first;
-		// Rival con aterrizajes gana; con cero, empate directo.
+		const leaver = first.userId === leaverId ? first : second;
+		// Quien se va estrellado ya perdió en el aire: gana el rival
+		// aunque no haya aterrizado. Si no, rival con aterrizajes gana;
+		// con cero, empate directo.
 		return endRace(
 			room,
-			rival.landings >= 1 ? rival.userId : null,
+			leaver.crashed || rival.landings >= 1 ? rival.userId : null,
 			'disconnect',
 		);
 	}
@@ -300,12 +312,17 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 	 */
 	function endByTimeout(room: RaceRoom): RaceEnd {
 		const [a, b] = room.players;
+		// Un jugador estrellado no gana por fallback: sigue en pie el otro.
 		const winner =
-			a.landings === b.landings
-				? null
-				: a.landings > b.landings
-					? a.userId
-					: b.userId;
+			a.crashed !== b.crashed
+				? a.crashed
+					? b.userId
+					: a.userId
+				: a.landings === b.landings
+					? null
+					: a.landings > b.landings
+						? a.userId
+						: b.userId;
 		return endRace(room, winner, 'timeout');
 	}
 
@@ -324,6 +341,8 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 			status: 'lobby',
 			players: [makePlayer(userId)],
 			startedAt: 0,
+			ready: new Set(),
+			goAt: null,
 		};
 		rooms.set(code, room);
 		roomByPlayer.set(userId, code);
@@ -354,6 +373,11 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 		room.players.push(makePlayer(userId));
 		room.status = 'racing';
 		room.startedAt = clock();
+		// El anfitrión creó la sala hace un rato: sin refrescar su
+		// actividad, el primer barrido lo declararía desconectado.
+		for (const player of room.players) {
+			player.lastActivity = room.startedAt;
+		}
 		roomByPlayer.set(userId, code);
 		return ok({
 			code,
@@ -375,16 +399,21 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 		waitingSince.set(userId, clock());
 		if (waiting.length < 2) return ok({ kind: 'queued' });
 		const [host, other] = [waiting[0], waiting[1]];
+		// Código y semilla ANTES de mutar la cola: si `newCode` lanza,
+		// nadie pierde su sitio en silencio.
+		const code = newCode();
+		const seed = newSeed();
 		waiting.splice(0, 2);
 		waitingSince.delete(host);
 		waitingSince.delete(other);
-		const code = newCode();
 		const room: RaceRoom = {
 			code,
-			seed: newSeed(),
+			seed,
 			status: 'racing',
 			players: [makePlayer(host), makePlayer(other)],
 			startedAt: clock(),
+			ready: new Set(),
+			goAt: null,
 		};
 		rooms.set(code, room);
 		roomByPlayer.set(host, code);
@@ -425,6 +454,11 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 		const { room, me, rival } = seat.value;
 		// Quien ya explotó no puede aterrizar: su telemetría posterior no cuenta.
 		if (me.crashed) return ok([]);
+		// Enfriamiento anti-spam: un descenso real dura segundos; los
+		// `landed` seguidos en el mismo instante no suman.
+		const t = clock();
+		if (t - me.lastLandedAt < RACE_LANDED_COOLDOWN_MS) return ok([]);
+		me.lastLandedAt = t;
 		me.landings += 1;
 		return rival.crashed
 			? ok([endRace(room, me.userId, 'landed-well')])
@@ -459,12 +493,19 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 		const seat = requireRacing(userId);
 		if (!seat.ok) return seat;
 		const { me, rival } = seat.value;
+		const base = {
+			opponent: rival.userId,
+			landings: me.landings,
+			crashed: me.crashed,
+		};
+		// Estrellado: su nave ya no vuela; nada de su telemetría se relaya.
+		if (me.crashed) return ok({ ...base, relay: false });
 		const t = clock();
 		if (t - me.lastRelayAt < relayIntervalMs) {
-			return ok({ relay: false, opponent: rival.userId });
+			return ok({ ...base, relay: false });
 		}
 		me.lastRelayAt = t;
-		return ok({ relay: true, opponent: rival.userId });
+		return ok({ ...base, relay: true });
 	}
 
 	/**
@@ -474,10 +515,13 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 	 * @returns EN: Nothing. / ES: Nada.
 	 */
 	function touch(userId: string): void {
+		const t = clock();
+		// En cola: el frame recibido también cuenta como actividad
+		// (sin esto, la expiración de cola lo echaría en silencio).
+		if (waiting.includes(userId)) waitingSince.set(userId, t);
 		const code = roomByPlayer.get(userId);
 		const room = code === undefined ? undefined : rooms.get(code);
 		if (!room) return;
-		const t = clock();
 		for (const player of room.players) {
 			if (player.userId === userId) player.lastActivity = t;
 		}
@@ -515,29 +559,55 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 	function sweep(): RaceEnd[] {
 		const ends: RaceEnd[] = [];
 		const t = clock();
-		for (const room of [...rooms.values()]) {
-			if (room.status !== 'racing') continue;
-			// El bot vuela solo: avanza, refresca actividad y de vez en
-			// cuando aterriza (si el rival ya explotó, gana con landed-well).
-			const bot = room.players.find((p) => p.userId.startsWith('bot:'));
-			if (bot) {
-				bot.lastActivity = t;
-				bot.botX = (bot.botX ?? 0) + RACE_BOT_STEP;
-				if (random() < RACE_BOT_LAND_CHANCE) {
-					bot.landings += 1;
-					bot.botX = 0;
-					const rival = room.players.find((p) => p !== bot);
-					if (rival?.crashed) {
-						ends.push(endRace(room, bot.userId, 'landed-well'));
-						continue;
-					}
-				}
+		// Expiración de la cola: sin actividad reciente, fuera (un
+		// fantasma en cabeza emparejaría al siguiente con un muerto).
+		for (const userId of [...waiting]) {
+			if (t - (waitingSince.get(userId) ?? t) > RACE_QUEUE_TIMEOUT_MS) {
+				waiting.splice(waiting.indexOf(userId), 1);
+				waitingSince.delete(userId);
 			}
-			const idle = room.players.find(
+		}
+		for (const room of [...rooms.values()]) {
+			if (room.status === 'lobby') {
+				// Lobby abandonado: se cierra en silencio (nadie espera).
+				const host = room.players[0];
+				if (host && t - host.lastActivity > RACE_LOBBY_TIMEOUT_MS) {
+					closeRoom(room);
+				}
+				continue;
+			}
+			if (!room.goAt) {
+				// Esperando a que ambos estén listos: manda el timeout
+				// de preparación (cargar Unity puede llevar >10 s), no
+				// la inactividad. Al vencer, GO igualmente y a volar.
+				if (t - room.startedAt > RACE_READY_TIMEOUT_MS) {
+					room.goAt = t;
+					room.startedAt = t;
+					for (const p of room.players) pendingReadyGo.push(p.userId);
+				}
+				continue;
+			}
+			const idle = room.players.filter(
 				(player) => t - player.lastActivity > inactivityMs,
 			);
-			if (idle) {
-				ends.push(endByDisconnect(room, idle.userId));
+			if (idle.length === 2) {
+				// Los dos parados: deciden los aterrizajes o empate.
+				const [a, b] = room.players;
+				ends.push(
+					endRace(
+						room,
+						a.landings === b.landings
+							? null
+							: a.landings > b.landings
+								? a.userId
+								: b.userId,
+						'disconnect',
+					),
+				);
+				continue;
+			}
+			if (idle.length === 1) {
+				ends.push(endByDisconnect(room, idle[0].userId));
 				continue;
 			}
 			if (t - room.startedAt > timeoutMs) {
@@ -548,75 +618,51 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 	}
 
 	/**
-	 * EN: Pairs long-waiting queued players with a bot (server-created session).
-	 * ES: Empareja con un bot a quienes llevan demasiado en la cola (sesión del servidor).
-	 * @returns EN: Starts created by this poll, drained for the gateway to announce. / ES: Arranques creados en esta pasada, drenados para anunciarlos.
+	 * EN: Marks a player ready (Unity loaded and flying); when both
+	 * are ready the race clock starts and `go` is due.
+	 * ES: Marca a un jugador como listo (Unity cargado y volando);
+	 * cuando van los dos arranca el reloj y toca `go`.
+	 * @param userId EN: Ready player id. / ES: Id del jugador listo.
+	 * @returns EN: Whether the race goes now, or a failure. / ES: Si la carrera sale ya, o un fallo.
 	 */
-	function pollBotStarts(): RaceStartInfo[] {
-		const t = clock();
-		while (waiting.length > 0) {
-			const userId = waiting[0];
-			const since = waitingSince.get(userId) ?? t;
-			if (t - since <= RACE_BOT_WAIT_MS) break;
-			waiting.shift();
-			waitingSince.delete(userId);
-			let botId = '';
-			for (let attempt = 0; attempt < 100; attempt += 1) {
-				const candidate = `bot:${Math.floor(random() * 0xffffff)
-					.toString(16)
-					.padStart(6, '0')}`;
-				if (!roomByPlayer.has(candidate)) {
-					botId = candidate;
-					break;
-				}
-			}
-			if (!botId) break;
-			const bot = makePlayer(botId);
-			bot.botX = 0;
-			const code = newCode();
-			const room: RaceRoom = {
-				code,
-				seed: newSeed(),
-				status: 'racing',
-				players: [makePlayer(userId), bot],
-				startedAt: t,
-			};
-			rooms.set(code, room);
-			roomByPlayer.set(userId, code);
-			roomByPlayer.set(botId, code);
-			pendingBotStarts.push({
-				code,
-				seed: room.seed,
-				players: [userId, botId],
-			});
-		}
-		const drained = pendingBotStarts;
-		pendingBotStarts = [];
+	function ready(userId: string): RaceStoreResult<{ go: boolean }> {
+		const seat = requireRacing(userId);
+		if (!seat.ok) return seat;
+		const { room } = seat.value;
+		if (room.goAt) return ok({ go: false });
+		room.ready.add(userId);
+		if (room.ready.size < room.players.length) return ok({ go: false });
+		room.goAt = clock();
+		room.startedAt = room.goAt;
+		return ok({ go: true });
+	}
+
+	/**
+	 * EN: Drains user ids that must be told `go` after a ready timeout.
+	 * ES: Drena los ids a los que avisar `go` tras el timeout de preparación.
+	 * @returns EN: User ids pending the go notice. / ES: Ids pendientes del aviso go.
+	 */
+	function pollReadyGo(): string[] {
+		const drained = pendingReadyGo;
+		pendingReadyGo = [];
 		return drained;
 	}
 
 	/**
-	 * EN: Synthetic progress of every racing bot, for the gateway to relay.
-	 * ES: Progreso sintético de cada bot en carrera, para relay del gateway.
-	 * @returns EN: One entry per racing bot. / ES: Una entrada por bot en carrera.
+	 * EN: Ends every live race as a disconnect (server shutdown flush).
+	 * ES: Termina todas las carreras vivas como desconexión (flush de apagado).
+	 * @returns EN: Every end caused, for the gateway to announce/record. / ES: Todos los fines causados, para anunciarlos/registrarlos.
 	 */
-	function botProgress(): RaceBotProgress[] {
-		const out: RaceBotProgress[] = [];
-		for (const room of rooms.values()) {
-			if (room.status !== 'racing') continue;
-			const bot = room.players.find((p) => p.userId.startsWith('bot:'));
-			const rival = room.players.find((p) => p !== bot);
-			if (!bot || !rival) continue;
-			const x = bot.botX ?? 0;
-			out.push({
-				botId: bot.userId,
-				opponent: rival.userId,
-				x,
-				y: 6 + Math.sin(x * 0.7) * 1.5,
-				landings: bot.landings,
-			});
+	function closeAllRacing(): RaceEnd[] {
+		const ends: RaceEnd[] = [];
+		for (const room of [...rooms.values()]) {
+			if (room.status === 'lobby') {
+				closeRoom(room);
+				continue;
+			}
+			ends.push(endByDisconnect(room, room.players[0].userId));
 		}
-		return out;
+		return ends;
 	}
 
 	/**
@@ -675,8 +721,9 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 		sweep,
 		roomOf,
 		queuedUsers,
-		pollBotStarts,
-		botProgress,
+		ready,
+		pollReadyGo,
+		closeAllRacing,
 		roomByCode,
 	};
 }

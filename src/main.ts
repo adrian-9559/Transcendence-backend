@@ -53,10 +53,15 @@ async function bootstrap(): Promise<void> {
 	const shutdown = (signal: string) => {
 		logger.log(`${signal} received, shutting down the server`);
 		chat.close();
-		race.close();
-		server.close(() => {
-			void closeDb().finally(() => process.exit(0));
-		});
+		// Race flush (ended + logros) antes de cerrar servidor y BD.
+		void race
+			.close()
+			.catch(() => undefined)
+			.finally(() => {
+				server.close(() => {
+					void closeDb().finally(() => process.exit(0));
+				});
+			});
 	};
 	/**
 	 * EN: Forwards SIGINT to the graceful shutdown.

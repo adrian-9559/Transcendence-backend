@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import { ApiError } from '../common/http/api-error';
 import { mapDatabaseError } from '../database/errors';
 import { achievementProgress, achievements } from '../database/schema';
@@ -134,6 +134,39 @@ export async function upsertProgress(
 			.onConflictDoUpdate({
 				target: [achievementProgress.userId, achievementProgress.code],
 				set: { value: String(value), updatedAt: new Date() },
+			});
+	} catch (error) {
+		throw mapAchievementsError(error, 'write');
+	}
+}
+
+/**
+ * EN: Atomically adds a delta to the progress value (no read-modify-write
+ * race when two finishes of the same pilot overlap).
+ * ES: Suma un delta al valor de progreso de forma atómica (sin carrera
+ * de lectura-escritura cuando dos fines del mismo piloto se solapan).
+ * @param db EN: Database handle. / ES: Conexión a la base de datos.
+ * @param userId EN: Pilot user id. / ES: Id del piloto.
+ * @param code EN: Achievement code. / ES: Código del logro.
+ * @param delta EN: Amount to add. / ES: Cantidad a sumar.
+ * @returns EN: Nothing. / ES: Nada.
+ */
+export async function incrementProgress(
+	db: Db,
+	userId: string,
+	code: string,
+	delta: number,
+): Promise<void> {
+	try {
+		await db
+			.insert(achievementProgress)
+			.values({ userId, code, value: String(delta), updatedAt: new Date() })
+			.onConflictDoUpdate({
+				target: [achievementProgress.userId, achievementProgress.code],
+				set: {
+					value: sql`${achievementProgress.value} + ${delta}`,
+					updatedAt: new Date(),
+				},
 			});
 	} catch (error) {
 		throw mapAchievementsError(error, 'write');

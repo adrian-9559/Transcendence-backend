@@ -100,6 +100,15 @@ function nextMessage(ws: WebSocket): Promise<unknown> {
 					? data.toString('utf-8')
 					: Buffer.from(data as ArrayBuffer).toString('utf-8');
 				const parsed: unknown = JSON.parse(text);
+				/* La presencia (queue-status) se descarta aquí: los tests
+				   esperan frames de protocolo en orden, no presencia. */
+				if (
+					typeof parsed === 'object' &&
+					parsed !== null &&
+					(parsed as { t?: unknown }).t === 'queue-status'
+				) {
+					return;
+				}
 				const waiter = current.waiters.shift();
 				if (waiter) waiter(parsed);
 				else current.queue.push(parsed);
@@ -186,9 +195,9 @@ async function listen(): Promise<{ server: HttpServer; port: number }> {
 async function shutdown(
 	server: HttpServer,
 	sockets: WebSocket[],
-	closeGateway: () => void,
+	closeGateway: () => Promise<void>,
 ): Promise<void> {
-	closeGateway();
+	await closeGateway();
 	for (const socket of sockets) {
 		try {
 			socket.terminate();
@@ -302,7 +311,7 @@ describe('attachRaceGateway', () => {
 	let server: HttpServer;
 	let port: number;
 	let sockets: WebSocket[];
-	let closeGateway: () => void;
+	let closeGateway: () => Promise<void>;
 	let store: ReturnType<typeof createRaceStore>;
 
 	/**
@@ -418,6 +427,7 @@ describe('attachRaceGateway', () => {
 		});
 		expect(await nextMessage(a)).toEqual({
 			t: 'start',
+			code: created.code,
 			seed: expect.any(Number),
 			you: expect.objectContaining({ id: HOST, guest: false }),
 			opponent: expect.objectContaining({ id: RIVAL, guest: false }),
@@ -429,6 +439,7 @@ describe('attachRaceGateway', () => {
 		});
 		expect(await nextMessage(b)).toEqual({
 			t: 'start',
+			code: created.code,
 			seed: expect.any(Number),
 			you: expect.objectContaining({ id: RIVAL, guest: false }),
 			opponent: expect.objectContaining({ id: HOST, guest: false }),
@@ -603,12 +614,14 @@ describe('attachRaceGateway', () => {
 		expect(await bQueued).toEqual({ t: 'queued' });
 		expect(await nextMessage(b)).toEqual({
 			t: 'start',
+			code: expect.any(String),
 			seed: expect.any(Number),
 			you: expect.objectContaining({ id: RIVAL, guest: false }),
 			opponent: expect.objectContaining({ id: HOST, guest: false }),
 		});
 		expect(await aStart).toEqual({
 			t: 'start',
+			code: expect.any(String),
 			seed: expect.any(Number),
 			you: expect.objectContaining({ id: HOST, guest: false }),
 			opponent: expect.objectContaining({ id: RIVAL, guest: false }),
@@ -652,10 +665,12 @@ describe('attachRaceGateway', () => {
 		await waitFor(() => frames.length === 1);
 		expect(frames[0]).toEqual({
 			t: 'rival',
-			landings: 1,
+			// Aterrizajes autoritativos: el cliente reclamó 1 sin landed.
+			landings: 0,
 			x: 1.5,
 			y: -1,
 			state: 'VOLANDO',
+			playerId: HOST,
 		});
 
 		a.send(progress(2));
@@ -667,10 +682,11 @@ describe('attachRaceGateway', () => {
 		await waitFor(() => frames.length === 2);
 		expect(frames[1]).toEqual({
 			t: 'rival',
-			landings: 3,
+			landings: 0,
 			x: 3.5,
 			y: -3,
 			state: 'VOLANDO',
+			playerId: HOST,
 		});
 	});
 
@@ -838,6 +854,12 @@ describe('attachRaceGateway', () => {
 			sweepIntervalMs: 30,
 		});
 		const { a, b } = await startedPair();
+		const aGo = nextMessage(a);
+		const bGo = nextMessage(b);
+		a.send(JSON.stringify({ t: 'ready' }));
+		b.send(JSON.stringify({ t: 'ready' }));
+		expect(await aGo).toEqual({ t: 'go' });
+		expect(await bGo).toEqual({ t: 'go' });
 		const aEnded = nextMessage(a);
 		const bEnded = nextMessage(b);
 
@@ -903,7 +925,7 @@ describe('attachRaceGateway', () => {
 		const ws = await authedSocket();
 		const closed = nextClose(ws);
 
-		closeGateway();
+		await closeGateway();
 
 		expect((await closed).code).toBe(1001);
 	});
@@ -928,6 +950,7 @@ describe('attachRaceGateway', () => {
 		expect(await nextMessage(b)).toEqual({ t: 'queued' });
 		expect(await nextMessage(b)).toEqual({
 			t: 'start',
+			code: expect.any(String),
 			seed: expect.any(Number),
 			you: expect.objectContaining({
 				id: 'guest:guest-b-12345678',
@@ -942,6 +965,7 @@ describe('attachRaceGateway', () => {
 		});
 		expect(await aStart).toEqual({
 			t: 'start',
+			code: expect.any(String),
 			seed: expect.any(Number),
 			you: expect.objectContaining({
 				id: 'guest:guest-a-12345678',
@@ -1049,6 +1073,141 @@ describe('attachRaceGateway', () => {
 		expect(await specEnded).toEqual(
 			expect.objectContaining({ t: 'ended', result: 'draw' }),
 		);
+	});
+
+	/**
+	 * EN: A second live guest auth with the same id is rejected (the id
+	 * rides in `start` frames, so impersonation must not be possible).
+	 * ES: Una segunda auth invitada viva con el mismo id se rechaza (el
+	 * id viaja en los frames `start`: nada de suplantación).
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('rechaza una segunda sesión invitada viva con el mismo id', async () => {
+		await boot();
+		await guestSocket('guest-dup-12345678', 'Uno');
+
+		const ws = await connect(port);
+		sockets.push(ws);
+		const error = nextMessage(ws);
+		ws.send(
+			JSON.stringify({
+				t: 'auth',
+				guest: { id: 'guest-dup-12345678', name: 'Dos' },
+			}),
+		);
+		expect(await error).toEqual({ t: 'error', code: 'unauthorized' });
+	});
+
+	/**
+	 * EN: After the race ends, the spectator socket is free to queue
+	 * for its own race on the same connection.
+	 * ES: Tras el fin, el socket espectador queda libre para encolar
+	 * su propia carrera en la misma conexión.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('el espectador queda liberado tras el ended y puede encolar', async () => {
+		await boot();
+		const { a, b, code } = await startedPair();
+		const spectator = await authedSocket('token-guest');
+
+		const specStart = nextMessage(spectator);
+		spectator.send(JSON.stringify({ t: 'spectate', code }));
+		expect(await specStart).toEqual(
+			expect.objectContaining({ t: 'start', code }),
+		);
+
+		const specEnded = nextMessage(spectator);
+		a.send(JSON.stringify({ t: 'crash' }));
+		b.send(JSON.stringify({ t: 'landed' }));
+		expect(await specEnded).toEqual(
+			expect.objectContaining({ t: 'ended', result: 'draw' }),
+		);
+
+		const queuedFrame = nextMessage(spectator);
+		spectator.send(JSON.stringify({ t: 'queue' }));
+		expect(await queuedFrame).toEqual({ t: 'queued' });
+	});
+
+	/**
+	 * EN: Human thrust and tilt ride along the rival relay so the rival
+	 * ship deploys its turbo and banks exactly like its pilot.
+	 * ES: El turbo y la inclinación humanos viajan en el relay al rival
+	 * para que su nave despliegue la turbina y se incline como su piloto.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('el relay lleva thrust y angle del rival humano', async () => {
+		await boot();
+		const { a, b } = await startedPair();
+		const rival = nextMessage(b);
+		a.send(
+			JSON.stringify({
+				t: 'progress',
+				landings: 0,
+				x: 2,
+				y: 3,
+				state: 'flying',
+				thrust: true,
+				angle: -18,
+			}),
+		);
+		expect(await rival).toEqual({
+			t: 'rival',
+			landings: 0,
+			x: 2,
+			y: 3,
+			state: 'flying',
+			playerId: HOST,
+			thrust: true,
+			angle: -18,
+		});
+	});
+
+	/**
+	 * EN: A registered pilot's display name/avatar from auth metadata
+	 * ride in playerInfo (not a generic PILOT for every account).
+	 * ES: Nombre/avatar del piloto con cuenta (de los metadatos de
+	 * auth) viajan en playerInfo (no un PILOT genérico para todos).
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('playerInfo lleva nombre y avatar de la cuenta', async () => {
+		jest.mocked(fetchAuthUser).mockImplementation(
+			/**
+			 * EN: Resolves HOST with profile metadata, RIVAL without.
+			 * ES: Resuelve HOST con metadatos de perfil y RIVAL sin ellos.
+			 * @param token EN: Bearer token. / ES: Token.
+			 * @returns EN: Fake user. / ES: Usuario falso.
+			 */
+			(token: string) =>
+				Promise.resolve(
+					token === 'token-rival'
+						? ({ id: RIVAL } as never)
+						: ({
+								id: HOST,
+								user_metadata: {
+									full_name: 'Ada Pilot',
+									avatar_url: 'https://img.example/a.png',
+								},
+							} as never),
+				),
+		);
+		await boot();
+		const a = await authedSocket('token-host');
+		const b = await authedSocket('token-rival');
+
+		a.send(JSON.stringify({ t: 'create' }));
+		const created = (await nextMessage(a)) as { code: string };
+		const joined = nextMessage(b);
+		b.send(JSON.stringify({ t: 'join', code: created.code }));
+		expect(await joined).toEqual({
+			t: 'joined',
+			code: created.code,
+			opponent: {
+				id: HOST,
+				name: 'Ada Pilot',
+				guest: false,
+				avatarUrl: 'https://img.example/a.png',
+			},
+		});
 	});
 
 	/**

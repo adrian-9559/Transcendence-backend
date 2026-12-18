@@ -6,6 +6,7 @@ import type {
 } from '../models';
 import {
 	findProgressForUser,
+	incrementProgress,
 	listActiveCatalog,
 	upsertProgress,
 } from './achievements.repository';
@@ -142,7 +143,10 @@ export async function recordRaceProgress(
 			if (delta === undefined || delta <= 0) continue;
 			const previous = progress.get(entry.code)?.value ?? 0;
 			const next = previous + delta;
-			await upsertProgress(db, userId, entry.code, next);
+			// Suma atómica en BD: dos fines solapados no se pisan el valor
+			// (el tier de este cálculo puede quedarse corto en ese caso
+			// extremo, pero el progreso nunca retrocede).
+			await incrementProgress(db, userId, entry.code, delta);
 			if (reachedTiers(next, entry.tiers) > reachedTiers(previous, entry.tiers)) {
 				unlocked.push({
 					code: entry.code,

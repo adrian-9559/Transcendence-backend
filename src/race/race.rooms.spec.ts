@@ -54,6 +54,9 @@ function startedRace(): Harness & { code: string; seed: number } {
 	const h = harness();
 	const { code } = ok(h.store.create(HOST));
 	const start = ok(h.store.join(RIVAL, code));
+	// Ambos pilotos listos: el GO fija el inicio del reloj de carrera.
+	ok(h.store.ready(HOST));
+	ok(h.store.ready(RIVAL));
 	return { ...h, code, seed: start.seed };
 }
 
@@ -305,11 +308,13 @@ describe('crash', () => {
 						userId: HOST,
 						result: 'lose',
 						reason: 'rival-crashed-you-landed',
+						landings: 0,
 					},
 					{
 						userId: RIVAL,
 						result: 'win',
 						reason: 'rival-crashed-you-landed',
+						landings: 1,
 					},
 				],
 			},
@@ -333,11 +338,13 @@ describe('crash', () => {
 				userId: HOST,
 				result: 'win',
 				reason: 'rival-crashed-you-landed',
+				landings: 1,
 			},
 			{
 				userId: RIVAL,
 				result: 'lose',
 				reason: 'rival-crashed-you-landed',
+				landings: 0,
 			},
 		]);
 	});
@@ -357,8 +364,8 @@ describe('crash', () => {
 
 		const ends = ok(h.store.landed(RIVAL));
 		expect(ends[0].outcomes).toEqual([
-			{ userId: HOST, result: 'lose', reason: 'landed-well' },
-			{ userId: RIVAL, result: 'win', reason: 'landed-well' },
+			{ userId: HOST, result: 'lose', reason: 'landed-well', landings: 0 },
+			{ userId: RIVAL, result: 'win', reason: 'landed-well', landings: 1 },
 		]);
 		expect(h.store.roomOf(RIVAL)).toBeNull();
 	});
@@ -375,8 +382,8 @@ describe('crash', () => {
 
 		const ends = ok(h.store.landed(HOST));
 		expect(ends[0].outcomes).toEqual([
-			{ userId: HOST, result: 'win', reason: 'landed-well' },
-			{ userId: RIVAL, result: 'lose', reason: 'landed-well' },
+			{ userId: HOST, result: 'win', reason: 'landed-well', landings: 1 },
+			{ userId: RIVAL, result: 'lose', reason: 'landed-well', landings: 0 },
 		]);
 	});
 
@@ -392,8 +399,8 @@ describe('crash', () => {
 		const ends = ok(h.store.crash(RIVAL));
 
 		expect(ends[0].outcomes).toEqual([
-			{ userId: HOST, result: 'draw', reason: 'both-crashed' },
-			{ userId: RIVAL, result: 'draw', reason: 'both-crashed' },
+			{ userId: HOST, result: 'draw', reason: 'both-crashed', landings: 0 },
+			{ userId: RIVAL, result: 'draw', reason: 'both-crashed', landings: 0 },
 		]);
 		expect(h.store.roomOf(HOST)).toBeNull();
 	});
@@ -411,8 +418,8 @@ describe('crash', () => {
 		// Sondeo: si el aterrizaje hubiera contado, HOST ganaría aquí.
 		const ends = h.store.disconnect(RIVAL);
 		expect(ends[0].outcomes).toEqual([
-			{ userId: HOST, result: 'draw', reason: 'disconnect' },
-			{ userId: RIVAL, result: 'draw', reason: 'disconnect' },
+			{ userId: HOST, result: 'draw', reason: 'disconnect', landings: 0 },
+			{ userId: RIVAL, result: 'draw', reason: 'disconnect', landings: 0 },
 		]);
 	});
 });
@@ -435,8 +442,8 @@ describe('disconnect', () => {
 		const ends = h.store.disconnect(HOST);
 
 		expect(ends[0].outcomes).toEqual([
-			{ userId: HOST, result: 'lose', reason: 'disconnect' },
-			{ userId: RIVAL, result: 'win', reason: 'disconnect' },
+			{ userId: HOST, result: 'lose', reason: 'disconnect', landings: 0 },
+			{ userId: RIVAL, result: 'win', reason: 'disconnect', landings: 1 },
 		]);
 	});
 
@@ -451,8 +458,8 @@ describe('disconnect', () => {
 		const ends = h.store.disconnect(HOST);
 
 		expect(ends[0].outcomes).toEqual([
-			{ userId: HOST, result: 'draw', reason: 'disconnect' },
-			{ userId: RIVAL, result: 'draw', reason: 'disconnect' },
+			{ userId: HOST, result: 'draw', reason: 'disconnect', landings: 0 },
+			{ userId: RIVAL, result: 'draw', reason: 'disconnect', landings: 0 },
 		]);
 	});
 
@@ -510,8 +517,14 @@ describe('disconnect', () => {
  */
 function timeoutEnd(hostL: number, rivalL: number): RaceEnd {
 	const h = startedRace();
-	for (let i = 0; i < hostL; i++) ok(h.store.landed(HOST));
-	for (let i = 0; i < rivalL; i++) ok(h.store.landed(RIVAL));
+	for (let i = 0; i < hostL; i++) {
+		ok(h.store.landed(HOST));
+		h.clock.t += 3_000;
+	}
+	for (let i = 0; i < rivalL; i++) {
+		ok(h.store.landed(RIVAL));
+		h.clock.t += 3_000;
+	}
 	// A4:59 toco a ambos para que la inactividad no dispare antes.
 	h.clock.t += RACE_TIMEOUT_MS - 1;
 	h.store.touch(HOST);
@@ -543,8 +556,8 @@ describe('sweep', () => {
 		const ends = h.store.sweep();
 		expect(ends).toHaveLength(1);
 		expect(ends[0].outcomes).toEqual([
-			{ userId: HOST, result: 'draw', reason: 'disconnect' },
-			{ userId: RIVAL, result: 'draw', reason: 'disconnect' },
+			{ userId: HOST, result: 'draw', reason: 'disconnect', landings: 0 },
+			{ userId: RIVAL, result: 'draw', reason: 'disconnect', landings: 0 },
 		]);
 		expect(h.store.roomOf(HOST)).toBeNull();
 	});
@@ -566,8 +579,8 @@ describe('sweep', () => {
 		// Solo RIVAL lleva11 s quieto: se va y HOST, con aterrizaje, gana.
 		expect(ends).toHaveLength(1);
 		expect(ends[0].outcomes).toEqual([
-			{ userId: HOST, result: 'win', reason: 'disconnect' },
-			{ userId: RIVAL, result: 'lose', reason: 'disconnect' },
+			{ userId: HOST, result: 'win', reason: 'disconnect', landings: 1 },
+			{ userId: RIVAL, result: 'lose', reason: 'disconnect', landings: 0 },
 		]);
 	});
 
@@ -579,14 +592,14 @@ describe('sweep', () => {
 	it('el fallback de5 min gana al de más aterrizajes', () => {
 		const hostWins = timeoutEnd(2, 1);
 		expect(hostWins.outcomes).toEqual([
-			{ userId: HOST, result: 'win', reason: 'timeout' },
-			{ userId: RIVAL, result: 'lose', reason: 'timeout' },
+			{ userId: HOST, result: 'win', reason: 'timeout', landings: 2 },
+			{ userId: RIVAL, result: 'lose', reason: 'timeout', landings: 1 },
 		]);
 
 		const rivalWins = timeoutEnd(1, 2);
 		expect(rivalWins.outcomes).toEqual([
-			{ userId: HOST, result: 'lose', reason: 'timeout' },
-			{ userId: RIVAL, result: 'win', reason: 'timeout' },
+			{ userId: HOST, result: 'lose', reason: 'timeout', landings: 1 },
+			{ userId: RIVAL, result: 'win', reason: 'timeout', landings: 2 },
 		]);
 	});
 
@@ -598,8 +611,8 @@ describe('sweep', () => {
 	it('el fallback de5 min empata con aterrizajes iguales', () => {
 		const draw = timeoutEnd(1, 1);
 		expect(draw.outcomes).toEqual([
-			{ userId: HOST, result: 'draw', reason: 'timeout' },
-			{ userId: RIVAL, result: 'draw', reason: 'timeout' },
+			{ userId: HOST, result: 'draw', reason: 'timeout', landings: 1 },
+			{ userId: RIVAL, result: 'draw', reason: 'timeout', landings: 1 },
 		]);
 	});
 });
@@ -621,6 +634,8 @@ describe('progress', () => {
 		expect(ok(h.store.progress(HOST))).toEqual({
 			relay: true,
 			opponent: RIVAL,
+			landings: 0,
+			crashed: false,
 		});
 		expect(ok(h.store.progress(HOST)).relay).toBe(false);
 
@@ -643,6 +658,8 @@ describe('progress', () => {
 		expect(ok(h.store.progress(RIVAL))).toEqual({
 			relay: true,
 			opponent: HOST,
+			landings: 0,
+			crashed: false,
 		});
 	});
 
@@ -700,61 +717,147 @@ describe('ciclo de vida', () => {
 });
 
 /**
- * EN: Groups the bot-pairing tests.
- * ES: Agrupa las pruebas de emparejamiento con bot.
+ * EN: Groups the ready-handshake and review regression tests.
+ * ES: Agrupa las pruebas del handshake ready y regresiones de la revisión.
  * @returns EN: Nothing. / ES: Nada.
  */
-describe('bot tras espera en cola', () => {
+describe('ready y regresiones', () => {
 	/**
-	 * EN: A player waiting over the threshold is paired with a bot.
-	 * ES: Un jugador que espera más del umbral se empareja con un bot.
+	 * EN: The host who waited in the lobby starts active; pre-go
+	 * inactivity does not end the race.
+	 * ES: El anfitrión que esperó en el lobby arranca activo; la
+	 * inactividad pre-GO no termina la carrera.
 	 * @returns EN: Nothing. / ES: Nada.
 	 */
-	it('tras 15 s en cola, el servidor empareja con un bot', () => {
+	it('lobby largo no entra en carrera ya inactivo', () => {
+		const h = harness();
+		const { code } = ok(h.store.create(HOST));
+		h.clock.t += 15_000;
+		ok(h.store.join(RIVAL, code));
+
+		// Pre-GO manda el timeout de preparación, no la inactividad.
+		h.clock.t += 11_000;
+		expect(h.store.sweep()).toEqual([]);
+
+		ok(h.store.ready(HOST));
+		expect(ok(h.store.ready(RIVAL))).toEqual({ go: true });
+
+		// Tras el GO, ambos quietos 11 s: empate por desconexión.
+		h.clock.t += 11_000;
+		const ends = h.store.sweep();
+		expect(ends).toHaveLength(1);
+		expect(ends[0].outcomes).toEqual([
+			{ userId: HOST, result: 'draw', reason: 'disconnect', landings: 0 },
+			{ userId: RIVAL, result: 'draw', reason: 'disconnect', landings: 0 },
+		]);
+	});
+
+	/**
+	 * EN: Ready is idempotent and go fires once, when both are in.
+	 * ES: Ready es idempotente y el go sale una vez, con los dos dentro.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('ready de uno no basta; el segundo dispara el go una vez', () => {
+		const h = harness();
+		const { code } = ok(h.store.create(HOST));
+		ok(h.store.join(RIVAL, code));
+
+		expect(ok(h.store.ready(HOST))).toEqual({ go: false });
+		expect(ok(h.store.ready(HOST))).toEqual({ go: false });
+		expect(ok(h.store.ready(RIVAL))).toEqual({ go: true });
+		expect(ok(h.store.ready(RIVAL))).toEqual({ go: false });
+	});
+
+	/**
+	 * EN: Back-to-back landed frames count once (cooldown).
+	 * ES: Los landed seguidos cuentan una vez (enfriamiento).
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('el spam de landed en el mismo instante cuenta una vez', () => {
+		const h = startedRace();
+		expect(ok(h.store.landed(HOST))).toEqual([]);
+		expect(ok(h.store.landed(HOST))).toEqual([]);
+		expect(ok(h.store.landed(HOST))).toEqual([]);
+
+		const ends = h.store.disconnect(RIVAL);
+		expect(ends[0].outcomes).toEqual([
+			{ userId: HOST, result: 'win', reason: 'disconnect', landings: 1 },
+			{ userId: RIVAL, result: 'lose', reason: 'disconnect', landings: 0 },
+		]);
+	});
+
+	/**
+	 * EN: When both go idle, landings decide instead of array order.
+	 * ES: Si los dos van inactivos, deciden los aterrizajes, no el orden.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('doble inactividad: gana quien más aterrizajes tiene', () => {
+		const h = startedRace();
+		ok(h.store.landed(HOST));
+		h.clock.t += 11_000;
+
+		const ends = h.store.sweep();
+		expect(ends[0].outcomes).toEqual([
+			{ userId: HOST, result: 'win', reason: 'disconnect', landings: 1 },
+			{ userId: RIVAL, result: 'lose', reason: 'disconnect', landings: 0 },
+		]);
+	});
+
+	/**
+	 * EN: A crashed leaver loses even if the rival never landed.
+	 * ES: Quien se va estrellado pierde aunque el rival no aterrizara.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('desconexión de un estrellado le da la victoria al rival a cero', () => {
+		const h = startedRace();
+		expect(ok(h.store.crash(HOST))).toEqual([]);
+
+		const ends = h.store.disconnect(HOST);
+		expect(ends[0].outcomes).toEqual([
+			{ userId: HOST, result: 'lose', reason: 'disconnect', landings: 0 },
+			{ userId: RIVAL, result: 'win', reason: 'disconnect', landings: 0 },
+		]);
+	});
+
+	/**
+	 * EN: A crashed player cannot win by the 5-minute fallback.
+	 * ES: Un estrellado no puede ganar por el fallback de 5 min.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('el estrellado no gana por timeout aunque tenga aterrizajes', () => {
+		const h = startedRace();
+		ok(h.store.landed(HOST));
+		expect(ok(h.store.crash(HOST))).toEqual([]);
+
+		h.clock.t += RACE_TIMEOUT_MS - 1;
+		h.store.touch(HOST);
+		h.store.touch(RIVAL);
+		h.clock.t += 2;
+		const ends = h.store.sweep();
+		expect(ends[0].outcomes).toEqual([
+			{ userId: HOST, result: 'lose', reason: 'timeout', landings: 1 },
+			{ userId: RIVAL, result: 'win', reason: 'timeout', landings: 0 },
+		]);
+	});
+
+	/**
+	 * EN: The queue and stale lobbies expire in the sweep.
+	 * ES: La cola y los lobbies viejos expiran en el barrido.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('cola y lobby expiran sin actividad', () => {
 		const h = harness();
 		ok(h.store.queue(HOST));
-		expect(h.store.pollBotStarts()).toEqual([]);
-
-		h.clock.t += 16_000;
-		const starts = h.store.pollBotStarts();
-		expect(starts).toHaveLength(1);
-		expect(starts[0].players[0]).toBe(HOST);
-		expect(starts[0].players[1]).toMatch(/^bot:[0-9a-f]{6}$/);
-		expect(h.store.roomOf(HOST)?.status).toBe('racing');
-		// Drenado: la segunda llamada no repite el arranque.
-		expect(h.store.pollBotStarts()).toEqual([]);
-	});
-
-	/**
-	 * EN: The bot advances on sweep and its progress is relayable.
-	 * ES: El bot avanza al barrer y su progreso es relayable.
-	 * @returns EN: Nothing. / ES: Nada.
-	 */
-	it('el bot avanza en cada sweep y expone su progreso', () => {
-		const h = harness(() => 0.5);
-		ok(h.store.queue(HOST));
-		h.clock.t += 16_000;
-		const [start] = h.store.pollBotStarts();
-		const botId = start.players[1];
-
+		h.clock.t += 121_000;
 		h.store.sweep();
-		const progress = h.store.botProgress();
-		expect(progress).toHaveLength(1);
-		expect(progress[0]).toMatchObject({ botId, opponent: HOST });
-		expect(progress[0].x).toBeGreaterThan(0);
+		expect(h.store.queuedUsers()).toEqual([]);
 
+		const { code } = ok(h.store.create(HOST));
+		h.clock.t += 600_001;
 		h.store.sweep();
-		expect(h.store.botProgress()[0].x).toBeGreaterThan(progress[0].x);
-	});
-
-	/**
-	 * EN: roomByCode resolves a room for spectators, or null.
-	 * ES: roomByCode resuelve una sala para espectadores, o null.
-	 * @returns EN: Nothing. / ES: Nada.
-	 */
-	it('roomByCode encuentra la sala o devuelve null', () => {
-		const h = startedRace();
-		expect(h.store.roomByCode(h.code)?.seed).toBe(h.seed);
-		expect(h.store.roomByCode('ZZZZZZ')).toBeNull();
+		expect(h.store.join(RIVAL, code)).toEqual({
+			ok: false,
+			code: 'room-not-found',
+		});
 	});
 });
