@@ -38,7 +38,7 @@ Formato de todo el tráfico: **JSON UTF-8**.
 | 18  | `DELETE` | `/api/friends/:userId`         | Bearer | Rechazar, cancelar o desfacer amistad       |
 | 19  | `WS`     | `/api/chat`                   | Bearer | Chat 1:1 en tiempo real (frames JSON)       |
 | 19b | `WS`     | `/api/race`                   | Bearer o invitado | Carrera multijugador (§41)       |
-| 19c | `GET`    | `/api/race/token`             | Bearer | Token corto para el WS de carrera (§41)     |
+| 19c | `GET`    | `/api/race/token`             | Bearer | Access token validado para el WS de carrera (§41)     |
 | 20  | `GET`    | `/api/chat/:userId/messages`   | Bearer | Historial de la conversación                |
 | 21  | `GET`    | `/api/chat/conversations`     | Bearer | Resumen por amigo con último mensaje        |
 | 22  | `GET`    | `/api/users`                  | Bearer | Buscar usuarios por nombre o email          |
@@ -1788,14 +1788,16 @@ necesite; la web usa su propio puente de Next porque la cookie no
 viaja cross-site en producción.
 
 **Cliente → servidor:** `create` (sala con código de 6) · `join`
-(`code`) · `queue` (aleatorio) · `progress` (`landings,x,y,state`,
-~4 Hz) · `landed` · `crash` · `ping`.
+(`code`) · `queue` (aleatorio) · `progress`
+(`landings,x,y,state,thrust?,angle?`, ~4 Hz) · `landed` · `crash` ·
+`ready` (Unity listo) · `spectate` (`code`) · `ping`.
 
 **Servidor → cliente:** `created{code}` · `joined{code,opponent}` ·
-`queued` · `start{seed,you,opponent}` · `rival{landings,x,y,state}` ·
+`queued` · `start{code,seed,you,opponent}` · `go` (ambos listos) ·
+`rival{landings,x,y,state,playerId,thrust?,angle?}` ·
 `ended{result:win|lose|draw,reason,unlocked:[{code,tier,title}]}` ·
-`error{code}` · `pong`. Los jugadores viajan como
-`{id,name,guest}`.
+`queue-status{waiting,online}` · `error{code}` · `pong`. Los
+jugadores viajan como `{id,name,guest,avatarUrl}`.
 
 **Reglas del árbitro (resumen):** explotar es derrota si el rival
 aterrizó limpio ≥1 vez; si los dos explotan (o el rival nunca
@@ -1804,10 +1806,10 @@ con empate directo si el rival va a 0; a los 5 min decide el conteo
 de aterrizajes limpios. El detalle está en `MULTIPLAYER.md` §1.
 
 **Logros:** al cerrar la sala, el resultado alimenta ACH-010…013
-(`racePlayed`, `raceWins`, `raceDraws`, `raceCleanLandings`) vía
+(`racePlayed`, `raceWins`, `raceDraws`, `raceCleanLandings`, `raceHits` ACH-006/007) vía
 `recordRaceProgress()` solo para pilotos con cuenta; lo desbloqueado
 viaja en `ended.unlocked`. Errores de protocolo:
-`bad-frame|unauthorized|invalid-code|room-not-found|room-full|already-in-room|not-in-room`.
+`bad-frame|unauthorized|invalid-code|room-not-found|room-full|already-in-room|not-in-room|rival-left|server-error`.
 
 > Ojo al desplegar: chat (`/api/chat`) y carrera (`/api/race`) comparten
 > servidor HTTP con el patrón `noServer` + guardia. Cada gateway con

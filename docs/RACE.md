@@ -49,8 +49,8 @@ navegador ──HTTP upgrade /api/race──▶ Express + ws (mismo :3000)
    relativo con lo desbloqueado (§6).
 6. Un barrido cada **1 s** expulsa a los inactivos (>10 s sin frames
    válidos) y aplica el fallback a los 5 min. En apagado
-   (`SIGTERM`/`SIGINT`) se cierran los sockets con `1001` tras cerrar
-   las salas.
+   (`SIGTERM`/`SIGINT`) se cierran las salas vivas y se descarga el
+   `ended`/logros de cada piloto **antes** de cerrar sockets y BD.
 
 **Dónde vive cada cosa:**
 
@@ -82,8 +82,10 @@ navegador ──HTTP upgrade /api/race──▶ Express + ws (mismo :3000)
   (carrera 400, chat "Invalid frame header"). Hay test de
   coexistencia: no volver a `{server}` sin guardia.
 - **Heartbeat cada 30 s** (ping/pong del servidor), igual que el chat.
-  El cliente además manda su `ping` cada 25 s; la inactividad que
-  cuenta para el árbitro es *cualquier* frame válido, no solo el ping.
+  El cliente además manda su `ping` cada **5 s** (menos que la ventana
+  de inactividad de 10 s: pausar el juego no pierde la carrera); la
+  inactividad que cuenta para el árbitro es *cualquier* frame válido,
+  no solo el ping.
 
 ---
 
@@ -121,7 +123,8 @@ efímera y el servidor la acepta tal cual, con dos saneos:
 - `id`: 8–64 caracteres `[A-Za-z0-9_-]` (si no, `unauthorized`).
   El jugador queda como `guest:<id>`, un espacio de nombres que jamás
   colisiona con un UUID de Supabase.
-- `name`: sin caracteres de control, recortado a 24; vacío →
+- `name`: 1–24 caracteres (el esquema rechaza fuera de rango);
+  controles fuera y espacios recortados, vacío resultante →
   `PILOTO`. Es el nombre visible en el lobby.
 
 El invitado ocupa plaza y juega igual (aleatorio incluido), pero **no
@@ -150,18 +153,18 @@ azar inyectables para tests:
   manda `start` a ambos — esa es la "sesión que crea el servidor".
   Un jugador ya en sala no puede crear/unirse a otra
   (`already-in-room`); re-encolarse es idempotente. Salir de la cola
-  es cerrar el socket. Si nadie entra en **15 s**, el barrido
-  empareja al primero con un **bot** (`bot:<hex>`): vuela solo
-  (avanza y aterriza de vez en cuando, métrica interna del almacén)
-  y su progreso sintético se relaya como el de cualquier rival.
+  es cerrar el socket. **No hay rivales sintéticos**: la cola espera
+  a un humano (expira a los 2 min sin actividad; los lobbies, a los
+  10 min).
 - **Espectadores**: `spectate` con el código de una sala viva no
   ocupa plaza: recibe `start` (al entrar o al arrancar), cada
   `rival` y un `ended` neutro al cerrar. Sus `progress`/`landed` se
   ignoran en silencio.
-- **Presencia**: tras cada auth, cola, bot y desconexión se difunde
-  `{t:"queue-status",waiting,online}` (`online` = jugadores distintos
-  con socket abierto) para que el menú sepa si hay suficientes como
-  para buscar (la web bloquea ALEATORIO sin presencia: 0 en línea; con 1 solo, el bot entra a los 15 s).
+- **Presencia**: tras cada auth, cola y desconexión se difunde
+  `{t:"queue-status",waiting,online}` cuando cambia (`online` =
+  jugadores distintos con socket abierto **sin contar espectadores**)
+  para que el menú sepa si hay alguien esperando (la web bloquea
+  ALEATORIO sin presencia: 0 en línea).
 - **Semilla**: entero de 31 bits por sala, el mismo para los dos
   clientes (cada uno genera su terreno desde ahí; si el cliente
   reintenta la escena, relee la URL y conserva el terreno).
@@ -177,14 +180,17 @@ frame desconocido: no cierra la conexión) y `unauthorized`.
 
 | Cliente → servidor | Cuándo |
 |---|---|
-| `progress {landings,x,y,state}` | Telemetría ~4 Hz; se relaya al rival como `rival` con throttle de 250 ms por jugador (si no, se descarta en silencio) |
-| `landed` | Aterrizaje limpio (la web lo manda al ver el `success` de Unity) |
+| `progress {landings,x,y,state,thrust?,angle?}` | Telemetría ~4 Hz; se relaya al rival como `rival` (con los aterrizajes **autoritativos** del árbitro y `playerId`) con throttle de 250 ms por jugador (si no, se descarta en silencio) |
+| `landed` | Aterrizaje limpio (la web lo manda al ver el `success` de Unity); el árbitro aplica enfriamiento anti-spam |
 | `crash` | Explosión al aterrizar |
+| `ready` | Unity cargó y vuela: el servidor arranca el reloj y manda `go` a los dos cuando van ambos (timeout de preparación: 30 s) |
+| `spectate` | Mirar una sala por código sin ocupar plaza |
 | `ping` | Latido del cliente (respuesta `pong`) |
 
 | Servidor → cliente | Campos |
 |---|---|
-| `rival {landings,x,y,state}` | Tal cual llegó el `progress` del rival |
+| `rival {landings,x,y,state,playerId,thrust?,angle?}` | El `progress` del rival (aterrizajes autoritativos; los espectadores reciben a los dos pilotos identificados) |
+| `go` | Ambos listos: a volar (el reloj de 5 min y la inactividad cuentan desde aquí) |
 | `ended {result,reason,unlocked}` | Fin de la sala: resultado **relativo al receptor**, motivo absoluto y logros desbloqueados (§6) |
 
 Cada frame válido refresca la actividad del jugador (también el
@@ -205,11 +211,12 @@ Al primer `crash` de P:
    rival aterriza limpio → gana el rival (`landed-well`); si el rival
    también explota → **empate** (`both-crashed`).
 
-Desconexión o inactividad >10 s: mismo árbol que el crash, pero si el
-rival lleva 0 aterrizajes es empate directo (`disconnect`). A los
-5 min sin decisión: gana quien tenga más aterrizajes limpios; igual →
-empate (`timeout`). El conteo de aterrizajes solo decide ese fallback:
-explotar siempre pierde si el rival dejó al menos uno bueno.
+Desconexión o inactividad >10 s: quien se va estrellado pierde
+siempre; si no, mismo árbol que el crash (rival a 0 → empate
+directo, `disconnect`). Si **los dos** van inactivos a la vez,
+deciden los aterrizajes (o empate). A los 5 min sin decisión: gana
+quien tenga más aterrizajes limpios — un estrellado no gana por
+fallback —; igual → empate (`timeout`).
 
 ---
 
