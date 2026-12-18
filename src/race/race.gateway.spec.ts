@@ -1268,6 +1268,42 @@ describe('attachRaceGateway', () => {
 	});
 
 	/**
+	 * EN: Rematch flow over the wire: first ask notifies the rival,
+	 * their ask starts a fresh race for both.
+	 * ES: Revancha por el cable: la primera petición avisa al rival
+	 * y la suya arranca una carrera nueva para los dos.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('la revancha avisa al rival y arranca la siguiente carrera', async () => {
+		await boot();
+		const { a, b } = await startedPair();
+
+		const aEnded = nextMessage(a);
+		const bEnded = nextMessage(b);
+		a.send(JSON.stringify({ t: 'crash' }));
+		b.send(JSON.stringify({ t: 'crash' }));
+		expect(await aEnded).toEqual(expect.objectContaining({ t: 'ended' }));
+		expect(await bEnded).toEqual(expect.objectContaining({ t: 'ended' }));
+
+		const bOffer = nextMessage(b);
+		a.send(JSON.stringify({ t: 'rematch' }));
+		expect(await bOffer).toEqual({
+			t: 'rematch-offer',
+			opponent: expect.objectContaining({ id: HOST }),
+		});
+
+		const aStart = nextMessage(a);
+		const bStart = nextMessage(b);
+		b.send(JSON.stringify({ t: 'rematch' }));
+		expect(await aStart).toEqual(
+			expect.objectContaining({ t: 'start', code: expect.any(String) }),
+		);
+		expect(await bStart).toEqual(
+			expect.objectContaining({ t: 'start', code: expect.any(String) }),
+		);
+	});
+
+	/**
 	 * EN: Proximity to the rival counts a hit for the mover (ACH-006/007).
 	 * ES: La proximidad al rival cuenta un golpe para quien se mueve (ACH-006/007).
 	 * @returns EN: Nothing. / ES: Nada.

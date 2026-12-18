@@ -139,6 +139,11 @@ export const raceReadyFrameSchema = z.object({ t: z.literal('ready') }).strict()
 /** Frame `leave`: salida explícita de plaza/cola/espectación. */
 export const raceLeaveFrameSchema = z.object({ t: z.literal('leave') }).strict();
 
+/** Frame `rematch`: jugar otra vez con el mismo rival recién terminado. */
+export const raceRematchFrameSchema = z
+	.object({ t: z.literal('rematch') })
+	.strict();
+
 /** Unión de todos los frames que acepta el servidor tras el auth. */
 export const raceClientFrameSchema = z.discriminatedUnion('t', [
 	raceCreateFrameSchema,
@@ -150,6 +155,7 @@ export const raceClientFrameSchema = z.discriminatedUnion('t', [
 	raceCrashFrameSchema,
 	raceReadyFrameSchema,
 	raceLeaveFrameSchema,
+	raceRematchFrameSchema,
 	racePingFrameSchema,
 ]);
 
@@ -206,6 +212,13 @@ export interface RaceStartFrame {
 /** Frame servidor `go`: ambos listos (o timeout de preparación); a volar. */
 export interface RaceGoFrame {
 	t: 'go';
+}
+
+/** Frame servidor `rematch-offer`: tu ex rival quiere revancha ya. */
+export interface RaceRematchOfferFrame {
+	t: 'rematch-offer';
+	/** Quien propone, visto como tu rival. */
+	opponent: RacePlayerInfo;
 }
 
 /** Frame servidor `queue-status`: presencia para el menú de aleatorio. */
@@ -266,6 +279,7 @@ export type RaceServerFrame =
 	| RaceQueuedFrame
 	| RaceStartFrame
 	| RaceGoFrame
+	| RaceRematchOfferFrame
 	| RaceRivalFrame
 	| RaceEndedFrame
 	| RaceErrorFrame

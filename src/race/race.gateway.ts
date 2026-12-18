@@ -582,6 +582,24 @@ export function attachRaceGateway(
 				broadcastQueueStatus();
 				return;
 			}
+			case 'rematch': {
+				const outcome = store.rematch(userId);
+				if (!outcome.ok) {
+					sendError(socket, outcome.code);
+					return;
+				}
+				if (outcome.value.kind === 'offered') {
+					// El rival ve la propuesta en su pantalla de fin.
+					sendToUser(outcome.value.opponent, {
+						t: 'rematch-offer',
+						opponent: playerInfo(userId),
+					});
+					return;
+				}
+				const { code, seed, players } = outcome.value.start;
+				sendStart(seed, players, code);
+				return;
+			}
 			case 'ready': {
 				const ready = store.ready(userId);
 				if (!ready.ok) {

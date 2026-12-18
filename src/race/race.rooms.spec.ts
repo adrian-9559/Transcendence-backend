@@ -315,6 +315,63 @@ describe('queue', () => {
 	});
 });
 
+describe('rematch', () => {
+	/**
+	 * EN: Rematch: first ask offers, the rival's ask starts a new
+	 * race with the same pair; consumed afterwards.
+	 * ES: Revancha: el primero ofrece, el rival la acepta y arranca
+	 * otra carrera con la misma pareja; consumida después.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('la revancha necesita a los dos y crea la sala nueva', () => {
+		const h = startedRace();
+		ok(h.store.crash(HOST));
+		ok(h.store.crash(RIVAL));
+
+		expect(ok(h.store.rematch(HOST))).toEqual({
+			kind: 'offered',
+			opponent: RIVAL,
+		});
+		expect(h.store.roomOf(HOST)).toBeNull();
+
+		const matched = ok(h.store.rematch(RIVAL));
+		expect(matched.kind).toBe('matched');
+		if (matched.kind === 'matched') {
+			expect(matched.start.players).toEqual([HOST, RIVAL]);
+			expect(matched.start.code).toMatch(/^[A-Z0-9]{6}$/);
+		}
+		expect(h.store.roomOf(HOST)?.status).toBe('racing');
+		// Ya sentados: otra petición es already-in-room.
+		expect(h.store.rematch(HOST)).toEqual({
+			ok: false,
+			code: 'already-in-room',
+		});
+	});
+
+	/**
+	 * EN: No rematch without a just-finished race, and offers expire.
+	 * ES: Sin carrera recién terminada no hay revancha, y la oferta caduca.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('sin pareja terminada no hay revancha y la oferta caduca', () => {
+		const h = startedRace();
+		expect(h.store.rematch(GUEST)).toEqual({
+			ok: false,
+			code: 'not-in-room',
+		});
+		ok(h.store.crash(HOST));
+		ok(h.store.crash(RIVAL));
+		ok(h.store.rematch(HOST));
+
+		h.clock.t += 31_000;
+		h.store.sweep();
+		expect(h.store.rematch(RIVAL)).toEqual({
+			ok: false,
+			code: 'not-in-room',
+		});
+	});
+});
+
 /**
  * EN: Groups the crash arbiter matrix tests.
  * ES: Agrupa la matriz de pruebas del árbitro de crashes.

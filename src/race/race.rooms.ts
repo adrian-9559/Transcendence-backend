@@ -22,6 +22,8 @@ export const RACE_READY_TIMEOUT_MS = 30_000;
 export const RACE_LOBBY_TIMEOUT_MS = 10 * 60_000;
 /** Vida máxima en la cola aleatoria sin actividad (2 min). */
 export const RACE_QUEUE_TIMEOUT_MS = 2 * 60_000;
+/** Ventana para aceptar una revancha tras terminar la carrera. */
+export const RACE_REMATCH_TTL_MS = 30_000;
 
 const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const CODE_ATTEMPTS = 100;
@@ -62,6 +64,11 @@ export interface RaceStartInfo {
 /** Resultado de `queue`: en cola o emparejado ya con rival. */
 export type RaceQueueOutcome =
 	{ kind: 'queued' } | { kind: 'matched'; start: RaceStartInfo };
+
+/** Resultado de `rematch`: oferta registrada o sala nueva con el rival. */
+export type RaceRematchOutcome =
+	| { kind: 'offered'; opponent: string }
+	| { kind: 'matched'; start: RaceStartInfo };
 
 /** Decisión de relay de `progress` y a quién mandar el `rival`. */
 export interface RaceProgressDecision {
@@ -121,6 +128,8 @@ export interface RaceStore {
 	queuedUsers(): readonly string[];
 	/** Sale de la cola si está (idempotente); no toca salas. */
 	dequeue(userId: string): void;
+	/** Pide revancha con el rival de la última carrera terminada. */
+	rematch(userId: string): RaceStoreResult<RaceRematchOutcome>;
 	/** Marca al jugador como listo (Unity cargado); `go` cuando van los dos. */
 	ready(userId: string): RaceStoreResult<{ go: boolean }>;
 	/** Usuarios a los que avisar `go` por timeout de preparación (drenado). */
@@ -172,6 +181,14 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 	const waitingSince = new Map<string, number>();
 	/** GO por timeout de preparación, pendientes de avisar por el gateway. */
 	let pendingReadyGo: string[] = [];
+	/**
+	 * Parejas recién terminadas que pueden pedirse revancha:
+	 * clave ordenada de los dos ids, con quién ya la pidió.
+	 */
+	const rematchPairs = new Map<
+		string,
+		{ players: [string, string]; offers: Set<string>; expiresAt: number }
+	>();
 
 	/**
 	 * EN: Wraps an error code as a failed result.
@@ -235,6 +252,31 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 	}
 
 	/**
+	 * EN: Key for an unordered player pair (rematch records).
+	 * ES: Clave de una pareja sin orden (registros de revancha).
+	 * @param a EN: First player id. / ES: Id del primer jugador.
+	 * @param b EN: Second player id. / ES: Id del segundo jugador.
+	 * @returns EN: Stable pair key. / ES: Clave de pareja estable.
+	 */
+	function pairKey(a: string, b: string): string {
+		return a < b ? `${a}\n${b}` : `${b}\n${a}`;
+	}
+
+	/**
+	 * EN: Forgets every pending rematch offer involving the player
+	 * (they took another path: create/join/queue).
+	 * ES: Olvida las ofertas de revancha pendientes del jugador
+	 * (tomó otro camino: crear/unirse/cola).
+	 * @param userId EN: Player moving on. / ES: Jugador que sigue otro camino.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	function clearRematchFor(userId: string): void {
+		for (const [key, record] of rematchPairs) {
+			if (record.players.includes(userId)) rematchPairs.delete(key);
+		}
+	}
+
+	/**
 	 * EN: Removes a room and both player mappings.
 	 * ES: Elimina una sala y los dos mapeos de jugadores.
 	 * @param room EN: Room to close. / ES: Sala a cerrar.
@@ -271,6 +313,16 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 			reason,
 			landings: player.landings,
 		}));
+		// La pareja queda pedible en revancha hasta que expire: los dos
+		// botones de revancha de la pantalla de fin la consumen.
+		if (room.players.length === 2) {
+			const [p0, p1] = room.players;
+			rematchPairs.set(pairKey(p0.userId, p1.userId), {
+				players: [p0.userId, p1.userId],
+				offers: new Set(),
+				expiresAt: clock() + RACE_REMATCH_TTL_MS,
+			});
+		}
 		closeRoom(room);
 		return { code: room.code, outcomes };
 	}
@@ -330,6 +382,7 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 		// Estar solo en la cola no es estar en una sala: crear una sala
 		// lo saca de la cola en vez de fallarle "ya estás en una sala".
 		dequeue(userId);
+		clearRematchFor(userId);
 		const room: RaceRoom = {
 			code,
 			seed: newSeed(),
@@ -367,6 +420,7 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 		}
 		// Solo-en-cola: unirse lo saca de la cola (no es "ya en sala").
 		dequeue(userId);
+		clearRematchFor(userId);
 		room.players.push(makePlayer(userId));
 		room.status = 'racing';
 		room.startedAt = clock();
@@ -403,6 +457,9 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 		waiting.splice(0, 2);
 		waitingSince.delete(host);
 		waitingSince.delete(other);
+		// Emparejar con otro rival cancela cualquier revancha pendiente.
+		clearRematchFor(host);
+		clearRematchFor(other);
 		const room: RaceRoom = {
 			code,
 			seed,
@@ -564,6 +621,10 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 				waitingSince.delete(userId);
 			}
 		}
+		// Revancha sin aceptar a tiempo: se olvida sin más.
+		for (const [key, record] of rematchPairs) {
+			if (record.expiresAt <= t) rematchPairs.delete(key);
+		}
 		for (const room of [...rooms.values()]) {
 			if (room.status === 'lobby') {
 				// Lobby abandonado: se cierra en silencio (nadie espera).
@@ -612,6 +673,66 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 			}
 		}
 		return ends;
+	}
+
+	/**
+	 * EN: Asks for a rematch with the rival of the last finished race.
+	 * First ask registers the offer; the rival's ask creates the new
+	 * room (fresh seed, same pair).
+	 * ES: Pide revancha con el rival de la última carrera terminada.
+	 * La primera petición registra la oferta; la del rival crea la sala nueva.
+	 * @param userId EN: Asking player id. / ES: Id del jugador que pide.
+	 * @returns EN: Offer registered or a matched start, or a failure. / ES: Oferta registrada o arranque emparejado, o un fallo.
+	 */
+	function rematch(userId: string): RaceStoreResult<RaceRematchOutcome> {
+		if (roomByPlayer.has(userId) || waiting.includes(userId)) {
+			return fail('already-in-room');
+		}
+		const t = clock();
+		let found: { key: string; players: [string, string]; offers: Set<string> } | null =
+			null;
+		for (const [key, record] of rematchPairs) {
+			if (record.expiresAt <= t) {
+				rematchPairs.delete(key);
+				continue;
+			}
+			if (record.players.includes(userId)) {
+				found = { key, players: record.players, offers: record.offers };
+				break;
+			}
+		}
+		if (!found) return fail('not-in-room');
+		const opponent =
+			found.players[0] === userId ? found.players[1] : found.players[0];
+		found.offers.add(userId);
+		// Cada petición renueva la ventana del otro lado.
+		const record = rematchPairs.get(found.key);
+		if (record) record.expiresAt = t + RACE_REMATCH_TTL_MS;
+		if (found.offers.size < 2) return ok({ kind: 'offered', opponent });
+		if (roomByPlayer.has(opponent) || waiting.includes(opponent)) {
+			// El rival ya se metió en otra historia: oferta muerta.
+			rematchPairs.delete(found.key);
+			return fail('not-in-room');
+		}
+		const code = newCode();
+		const seed = newSeed();
+		rematchPairs.delete(found.key);
+		const room: RaceRoom = {
+			code,
+			seed,
+			status: 'racing',
+			players: [makePlayer(found.players[0]), makePlayer(found.players[1])],
+			startedAt: t,
+			ready: new Set(),
+			goAt: null,
+		};
+		rooms.set(code, room);
+		roomByPlayer.set(found.players[0], code);
+		roomByPlayer.set(found.players[1], code);
+		return ok({
+			kind: 'matched',
+			start: { code, seed, players: found.players },
+		});
 	}
 
 	/**
@@ -731,6 +852,7 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 		roomOf,
 		queuedUsers,
 		dequeue,
+		rematch,
 		ready,
 		pollReadyGo,
 		closeAllRacing,
