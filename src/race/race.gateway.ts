@@ -444,7 +444,7 @@ export function attachRaceGateway(
 				// mismo socket: sus frames de juego quedarían mudos
 				// conservando la plaza hasta el timeout. Estar solo en
 				// la cola no bloquea: espectar lo saca de la cola.
-				if (store.roomOf(userId)) {
+				if (store.roomOf(userId) && !store.releaseStaleLobby(userId)) {
 					sendError(socket, 'already-in-room');
 					return;
 				}

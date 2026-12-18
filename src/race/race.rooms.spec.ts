@@ -89,27 +89,48 @@ describe('create', () => {
 	});
 
 	/**
-	 * EN: Rejects a player already seated or queued.
-	 * ES: Rechaza a un jugador ya sentado o en cola.
+	 * EN: A stale own empty lobby never blocks searching again:
+	 * creating again closes it, queueing closes it, and only a
+	 * racing seat still rejects.
+	 * ES: Un lobby propio vacío nunca bloquea volver a buscar:
+	 * crear otra vez lo cierra, encolar lo cierra, y solo una
+	 * plaza en carrera sigue rechazando.
 	 * @returns EN: Nothing. / ES: Nada.
 	 */
-	it('rechaza al jugador ya sentado en una sala', () => {
+	it('un lobby propio vacío no bloquea al volver a buscar', () => {
 		const h = harness();
-		ok(h.store.create(HOST));
+		const first = ok(h.store.create(HOST));
 
-		expect(h.store.create(HOST)).toEqual({
+		// Crear otra vez: el lobby anterior se cierra, no hay error.
+		const second = ok(h.store.create(HOST));
+		expect(second.code).toMatch(/^[A-Z0-9]{6}$/);
+		expect(h.store.join(RIVAL, first.code)).toEqual({
 			ok: false,
-			code: 'already-in-room',
+			code: 'room-not-found',
 		});
-		expect(h.store.queue(HOST)).toEqual({
+
+		// Encolar desde el lobby propio: lo cierra y encola.
+		expect(ok(h.store.queue(HOST))).toEqual({ kind: 'queued' });
+		expect(h.store.join(RIVAL, second.code)).toEqual({
 			ok: false,
-			code: 'already-in-room',
+			code: 'room-not-found',
 		});
-		ok(h.store.queue(RIVAL));
-		// Solo en cola no es "ya en una sala": crear lo des-encola.
-		expect(ok(h.store.create(RIVAL)).code).toMatch(/^[A-Z0-9]{6}$/);
+
+		// Solo-en-cola no es "ya en sala": crear lo des-encola.
+		expect(ok(h.store.create(HOST)).code).toMatch(/^[A-Z0-9]{6}$/);
 		expect(h.store.queuedUsers()).toEqual([]);
-		expect(h.store.join(RIVAL, 'ABC123')).toEqual({
+		// Y unirse a la sala de otro desde el lobby propio funciona.
+		const rivalRoom = ok(h.store.create(RIVAL));
+		const joined = ok(h.store.join(HOST, rivalRoom.code));
+		expect(joined.players).toEqual([RIVAL, HOST]);
+
+		// En carrera sí se rechaza volver a buscar.
+		const race = startedRace();
+		expect(race.store.queue(HOST)).toEqual({
+			ok: false,
+			code: 'already-in-room',
+		});
+		expect(race.store.create(HOST)).toEqual({
 			ok: false,
 			code: 'already-in-room',
 		});

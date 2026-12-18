@@ -534,11 +534,11 @@ describe('attachRaceGateway', () => {
 	});
 
 	/**
-	 * EN: Rejects a second create from a seated player.
-	 * ES: Rechaza un segundo create de un jugador sentado.
+	 * EN: A second create replaces the stale own lobby (no error).
+	 * ES: Un segundo create sustituye el lobby propio vacío (sin error).
 	 * @returns EN: Nothing. / ES: Nada.
 	 */
-	it('rechaza create duplicado con already-in-room', async () => {
+	it('un segundo create sustituye su lobby vacío sin error', async () => {
 		await boot();
 		const ws = await authedSocket();
 
@@ -547,12 +547,13 @@ describe('attachRaceGateway', () => {
 			expect.objectContaining({ t: 'created' }),
 		);
 
-		const error = nextMessage(ws);
+		const created = nextMessage(ws);
 		ws.send(JSON.stringify({ t: 'create' }));
-		expect(await error).toEqual({
-			t: 'error',
-			code: 'already-in-room',
+		expect(await created).toEqual({
+			t: 'created',
+			code: expect.any(String),
 		});
+		expect(store.roomOf(HOST)?.status).toBe('lobby');
 	});
 
 	/**

@@ -128,6 +128,8 @@ export interface RaceStore {
 	queuedUsers(): readonly string[];
 	/** Sale de la cola si está (idempotente); no toca salas. */
 	dequeue(userId: string): void;
+	/** Cierra el lobby vacío propio si lo hay (plaza zombi recuperable). */
+	releaseStaleLobby(userId: string): boolean;
 	/** Pide revancha con el rival de la última carrera terminada. */
 	rematch(userId: string): RaceStoreResult<RaceRematchOutcome>;
 	/** Marca al jugador como listo (Unity cargado); `go` cuando van los dos. */
@@ -377,7 +379,11 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 	 * @returns EN: New room code or an already-in-room failure. / ES: Código de sala nuevo o fallo already-in-room.
 	 */
 	function create(userId: string): RaceStoreResult<{ code: string }> {
-		if (roomByPlayer.has(userId)) return fail('already-in-room');
+		// Un lobby propio vacío de una salida anterior no es "estar en
+		// una sala": se cierra y se crea la nueva.
+		if (roomByPlayer.has(userId) && !releaseStaleLobby(userId)) {
+			return fail('already-in-room');
+		}
 		const code = newCode();
 		// Estar solo en la cola no es estar en una sala: crear una sala
 		// lo saca de la cola en vez de fallarle "ya estás en una sala".
@@ -408,7 +414,6 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 		userId: string,
 		rawCode: string,
 	): RaceStoreResult<RaceStartInfo> {
-		if (roomByPlayer.has(userId)) return fail('already-in-room');
 		const code = rawCode.toUpperCase();
 		if (code.length !== RACE_CODE_LENGTH || !/^[A-Z0-9]+$/.test(code)) {
 			return fail('invalid-code');
@@ -417,6 +422,13 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 		if (!room) return fail('room-not-found');
 		if (room.status !== 'lobby' || room.players.length >= 2) {
 			return fail('room-full');
+		}
+		// Unirse a la propia sala es ya estar en ella (nada que liberar).
+		if (roomByPlayer.get(userId) === code) {
+			return fail('already-in-room');
+		}
+		if (roomByPlayer.has(userId) && !releaseStaleLobby(userId)) {
+			return fail('already-in-room');
 		}
 		// Solo-en-cola: unirse lo saca de la cola (no es "ya en sala").
 		dequeue(userId);
@@ -444,7 +456,9 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 	 * @returns EN: Queued marker or the matched start info. / ES: Marcador de en cola o la info del empareje.
 	 */
 	function queue(userId: string): RaceStoreResult<RaceQueueOutcome> {
-		if (roomByPlayer.has(userId)) return fail('already-in-room');
+		if (roomByPlayer.has(userId) && !releaseStaleLobby(userId)) {
+			return fail('already-in-room');
+		}
 		if (waiting.includes(userId)) return ok({ kind: 'queued' });
 		waiting.push(userId);
 		waitingSince.set(userId, clock());
@@ -685,6 +699,7 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 	 * @returns EN: Offer registered or a matched start, or a failure. / ES: Oferta registrada o arranque emparejado, o un fallo.
 	 */
 	function rematch(userId: string): RaceStoreResult<RaceRematchOutcome> {
+		releaseStaleLobby(userId);
 		if (roomByPlayer.has(userId) || waiting.includes(userId)) {
 			return fail('already-in-room');
 		}
@@ -839,6 +854,30 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 		waitingSince.delete(userId);
 	}
 
+	/**
+	 * EN: Closes the user's own empty lobby when present (a zombie seat
+	 * from an exit whose socket close raced a reconnect).
+	 * ES: Cierra el lobby vacío propio si lo hay (plaza zombi de una
+	 * salida cuyo cierre de socket cruzó con una reconexión).
+	 * @param userId EN: Player id. / ES: Id del jugador.
+	 * @returns EN: True when a stale lobby was closed. / ES: Verdadero si se cerró uno.
+	 */
+	function releaseStaleLobby(userId: string): boolean {
+		const code = roomByPlayer.get(userId);
+		if (code === undefined) return false;
+		const room = rooms.get(code);
+		if (
+			room &&
+			room.status === 'lobby' &&
+			room.players.length === 1 &&
+			room.players[0].userId === userId
+		) {
+			closeRoom(room);
+			return true;
+		}
+		return false;
+	}
+
 	return {
 		create,
 		join,
@@ -852,6 +891,7 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 		roomOf,
 		queuedUsers,
 		dequeue,
+		releaseStaleLobby,
 		rematch,
 		ready,
 		pollReadyGo,
