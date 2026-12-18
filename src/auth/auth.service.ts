@@ -10,7 +10,6 @@ import {
 	sessionSchema,
 	userSchema,
 	type DeleteAccountResponse,
-	type GoogleCodeExchangeRequest,
 	type GoogleLoginRequest,
 	type GoogleLoginResponse,
 	type GoogleOAuthUrlResponse,
@@ -164,111 +163,6 @@ export async function loginWithGoogle(
 		user: toPublicUser(result.data.user, view),
 		session: toSession(result.data.session),
 	};
-}
-
-/** Cuánto se espera al endpoint de tokens de Google (ms). */
-const GOOGLE_TOKEN_EXCHANGE_TIMEOUT_MS = 10_000;
-
-/**
- * Orígenes en desarrollo donde el frontend puede recibir el callback
- * de Google (Docker HTTPS del padre y `next dev` clásico). En
- * producción mandan `FRONTEND_URL`/`CORS_ORIGIN`; estos solo se suman.
- */
-const GOOGLE_EXCHANGE_DEV_ORIGINS = [
-	'http://localhost:5500',
-	'https://localhost:8443',
-	'http://127.0.0.1:5500',
-	'https://127.0.0.1:8443',
-];
-
-/**
- * EN: Reports whether a redirect URI may be redeemed here: our callback path on a configured (or dev) origin.
- * ES: Dice si un redirect URI puede canjearse aquí: nuestro callback en un origen configurado (o de desarrollo).
- * @param redirectUri EN: The redirect URI sent at authorize time. / ES: El redirect URI usado al autorizar.
- * @returns EN: True when the origin is allowed and the path is the callback. / ES: True si el origen está permitido y la ruta es el callback.
- */
-function isAllowedGoogleExchangeRedirectUri(redirectUri: string): boolean {
-	let url: URL;
-
-	try {
-		url = new URL(redirectUri);
-	} catch {
-		return false;
-	}
-
-	if (url.pathname !== '/api/auth/google/callback') return false;
-
-	const env = validateEnv();
-	const allowed = new Set(GOOGLE_EXCHANGE_DEV_ORIGINS);
-
-	for (const configured of [env.FRONTEND_URL, ...env.CORS_ORIGIN]) {
-		if (!configured) continue;
-		try {
-			allowed.add(new URL(configured).origin);
-		} catch {
-			// Una variable mal formada no amplía la lista: se ignora.
-		}
-	}
-
-	return allowed.has(url.origin);
-}
-
-/**
- * EN: Exchanges a redirect-flow Google code for a session via an idToken.
- * ES: Canjea un `code` del flujo redirect de Google por una sesión vía idToken.
- * @param input EN: The authorization code and the exact redirect URI used. / ES: El code de autorización y el redirect URI exacto empleado.
- * @returns EN: Public user and session pair, like `loginWithGoogle`. / ES: Usuario público y sesión, igual que `loginWithGoogle`.
- */
-export async function loginWithGoogleCode(
-	input: GoogleCodeExchangeRequest,
-): Promise<GoogleLoginResponse> {
-	const { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET } = validateEnv();
-
-	if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET) {
-		throw ApiError.serviceUnavailable(
-			'Google sign-in is not configured on the server',
-		);
-	}
-
-	if (!isAllowedGoogleExchangeRedirectUri(input.redirectUri)) {
-		throw ApiError.badRequest('redirectUri is not an allowed Google callback');
-	}
-
-	let response: Response;
-
-	try {
-		response = await fetch('https://oauth2.googleapis.com/token', {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-			body: new URLSearchParams({
-				grant_type: 'authorization_code',
-				code: input.code,
-				client_id: GOOGLE_CLIENT_ID,
-				client_secret: GOOGLE_CLIENT_SECRET,
-				redirect_uri: input.redirectUri,
-			}),
-			signal: AbortSignal.timeout(GOOGLE_TOKEN_EXCHANGE_TIMEOUT_MS),
-		});
-	} catch (error) {
-		logger.warn(`Google code exchange did not respond: ${String(error)}`);
-		throw ApiError.serviceUnavailable('Google sign-in is unavailable');
-	}
-
-	if (!response.ok) {
-		logger.warn(
-			`Google code exchange rejected the code (HTTP ${response.status})`,
-		);
-		throw ApiError.unauthorized('Google sign-in code exchange failed');
-	}
-
-	const payload = (await response.json()) as Record<string, unknown>;
-	const idToken = typeof payload.id_token === 'string' ? payload.id_token : '';
-
-	if (!idToken) {
-		throw ApiError.unauthorized('Google sign-in code exchange failed');
-	}
-
-	return loginWithGoogle({ idToken });
 }
 
 /** Códigos de Supabase que significan "ese correo ya tiene cuenta". */

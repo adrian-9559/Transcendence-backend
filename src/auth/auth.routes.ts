@@ -10,7 +10,6 @@ import {
 } from '../common/middleware/require-auth';
 import {
 	accountLookupRequestSchema,
-	googleCodeExchangeRequestSchema,
 	googleLoginRequestSchema,
 	loginRequestSchema,
 	logoutRequestSchema,
@@ -38,7 +37,6 @@ import {
 	getSettings,
 	login,
 	loginWithGoogle,
-	loginWithGoogleCode,
 	logout,
 	lookupAccount,
 	register,
@@ -182,33 +180,6 @@ authRouter.post(
 		async (req, res) => {
 			const input = parseOrThrow(googleLoginRequestSchema, req.body);
 			sendOk<GoogleLoginResponse>(res, await loginWithGoogle(input));
-		},
-	),
-);
-
-/**
- * `POST /api/auth/google/exchange`
- * Body: `{ code, redirectUri }` del flujo redirect (sin popup). El
- * backend canjea el `code` de Google por un `idToken` con el client
- * secret y sigue el mismo camino que `POST /api/auth/google`.
- * Responde 200 con `{ user, session }`; 400 si el `redirectUri` no es
- * nuestro callback en un origen permitido, 401 si Google rechaza el
- * `code` (caducado o ya canjeado), 503 si faltan las variables de
- * Google en el servidor.
- */
-authRouter.post(
-	'/google/exchange',
-	asyncHandler(
-		/**
-		 * EN: Handles POST /api/auth/google/exchange by redeeming a Google authorization code for a session.
-		 * ES: Gestiona POST /api/auth/google/exchange canjeando un code de Google por una sesión.
-		 * @param req EN: Express request carrying the code and redirect URI. / ES: Petición Express con el code y el redirect URI.
-		 * @param res EN: Express response used to send the result. / ES: Respuesta Express usada para enviar el resultado.
-		 * @returns EN: Nothing; the result is sent through the response. / ES: Nada; el resultado se envía por la respuesta.
-		 */
-		async (req, res) => {
-			const input = parseOrThrow(googleCodeExchangeRequestSchema, req.body);
-			sendOk<GoogleLoginResponse>(res, await loginWithGoogleCode(input));
 		},
 	),
 );

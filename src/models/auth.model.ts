@@ -172,37 +172,6 @@ export interface GoogleLoginResponse {
 	session: import('./session.model').Session;
 }
 
-/**
- * Body de `POST /api/auth/google/exchange` (flujo redirect, sin popup).
- *
- * El frontend redirige a Google con
- * `redirect_uri = <web>/api/auth/google/callback`; Google vuelve allí
- * con un `code` de un solo uso y el frontend lo reenvía aquí junto al
- * `redirect_uri` EXACTO usado, porque Google exige que coincidan al
- * canjear. El backend cambia el `code` por un `idToken` (con el client
- * secret, que solo vive en el servidor) y sigue el mismo camino que
- * `POST /api/auth/google`: `signInWithIdToken` + fusión de cuentas.
- */
-export const googleCodeExchangeRequestSchema = z
-	.object({
-		code: z
-			.string({ error: 'code is required' })
-			.trim()
-			.min(1, 'code must not be empty')
-			.max(4096, 'code is too long'),
-		redirectUri: z
-			.string({ error: 'redirectUri is required' })
-			.trim()
-			.min(1, 'redirectUri must not be empty')
-			.max(2048, 'redirectUri is too long')
-			.pipe(z.url({ error: 'redirectUri must be a valid URL' })),
-	})
-	.strict();
-
-export type GoogleCodeExchangeRequest = z.infer<
-	typeof googleCodeExchangeRequestSchema
->;
-
 /** Respuesta 200 de `GET /api/auth/google/url`: URL de consentimiento. */
 export interface GoogleOAuthUrlResponse {
 	url: string;
