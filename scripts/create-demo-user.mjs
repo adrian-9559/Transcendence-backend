@@ -39,7 +39,9 @@ const SERVICE_ROLE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
 const DB_URL = (process.env.SUPABASE_DB_URL || '').trim();
 
 const LOGIN_URL = (
-	process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:5500'
+	process.env.FRONTEND_URL ||
+	process.env.NEXT_PUBLIC_SITE_URL ||
+	'http://localhost:5500'
 ).replace(/\/$/, '');
 
 function fail(message, code = 2) {
