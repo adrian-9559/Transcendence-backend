@@ -23,6 +23,8 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist ./dist
 # Migraciones Drizzle: obligatorias en runtime (ver src/database/migrate.ts).
 COPY --from=build /app/drizzle ./drizzle
+# Scripts operativos (p. ej. crear el usuario demo con `make demo`).
+COPY scripts ./scripts
 RUN addgroup -S app && adduser -S app -G app && chown -R app:app /app
 USER app
 EXPOSE 3000
