@@ -25,6 +25,11 @@ Formato de todo el tráfico: **JSON UTF-8**.
 | 5   | `POST`   | `/api/auth/login`             | —      | Autenticar con email o nombre y obtener sesión |
 | 6   | `GET`    | `/api/auth/me`                | Bearer | Perfil del portador del token               |
 | 7   | `POST`   | `/api/auth/logout`            | Bearer | Revocar la sesión en Supabase               |
+| 7b  | `POST`   | `/api/auth/lookup`            | —      | ¿Existe cuenta con ese correo o nombre? |
+| 7c  | `POST`   | `/api/auth/google`            | —      | Entrar con Google (idToken de GIS)          |
+| 7d  | `GET`    | `/api/auth/google/url`        | —      | URL de consentimiento (flujo redirect)      |
+| 7e  | `POST`   | `/api/auth/password/recover`  | —      | Enviar email de recuperación (siempre 200)  |
+| 7f  | `POST`   | `/api/auth/password/reset`    | —      | Fijar contraseña nueva con el token del enlace |
 | 8   | `DELETE` | `/api/auth/account`           | Bearer | Borrar la cuenta (irreversible)             |
 | 9   | `GET`    | `/api/auth/settings`          | Bearer | Leer los ajustes guardados                  |
 | 10  | `PATCH`  | `/api/auth/settings`          | Bearer | Guardar theme y/o avatar (con color)        |
@@ -1815,3 +1820,47 @@ viaja en `ended.unlocked`. Errores de protocolo:
 > servidor HTTP con el patrón `noServer` + guardia. Cada gateway con
 > `{server,path}` abortaría los upgrades del otro (400 / "Invalid
 > frame header"); hay test de coexistencia.
+
+---
+
+## 42. Auth con Google, lookup y recuperación
+
+Complemento de §6–§8. El detalle de proveedores y configuración vive
+en [`GOOGLE_AUTH.md`](GOOGLE_AUTH.md) y
+[`PASSWORD_RECOVERY.md`](PASSWORD_RECOVERY.md); aquí queda el contrato.
+
+### 42.1 `POST /api/auth/lookup`
+
+Body `{ identifier }` (correo o nombre, 1–254). Responde 200
+`{ exists }` para que el login en dos pasos pida la contraseña o abra
+el alta. Lleva límite de peticiones (429) porque revela si una cuenta
+existe.
+
+### 42.2 `POST /api/auth/google`
+
+Body `{ idToken, name? }` (el `credential` de Google Identity
+Services). Responde 200 `{ user, session }` igual que el login.
+401 si el token de Google no vale; 503 si el proveedor no está
+activado en Supabase. El `name` opcional fija el nombre visible en la
+primera entrada.
+
+### 42.3 `GET /api/auth/google/url?redirectTo=<url>`
+
+Flujo redirect clásico: responde 200 `{ url }` de consentimiento.
+El frontend redirige allí y Supabase devuelve al `redirectTo` con la
+sesión. Sin `redirectTo` se usa la Site URL del proyecto.
+
+### 42.4 `POST /api/auth/password/recover`
+
+Body `{ email, redirectTo? }`. Responde **siempre 200**
+`{ sent: true }`, exista o no la cuenta (anti-enumeración). 429 con
+rate limit; 503 si el proveedor de email no responde. El
+`redirectTo` debe estar en las Redirect URLs de Supabase.
+
+### 42.5 `POST /api/auth/password/reset`
+
+Body `{ token, newPassword }`: el token es el `access_token` del
+fragmento `#access_token=…&type=recovery` del enlace, y la contraseña
+nueva sigue la política del registro. Responde 200 `{ reset: true }`
+y revoca además todas las demás sesiones del usuario. 401 si el
+token no vale o caducó.

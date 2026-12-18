@@ -62,5 +62,7 @@ API en producción: <https://transcendence-backend-6pzf.onrender.com>
   migraciones y cómo se escriben repositorios y tests.
 - **[docs/SUPABASE.md](docs/SUPABASE.md)** — conexión, env vars, política
   de keys y troubleshooting de la base de datos.
+- **[docs/ENV.md](docs/ENV.md)** — contrato completo de variables de
+  entorno: cuáles son obligatorias, defectos y qué pasa si falta cada una.
 - La operativa de submódulos (punteros, clonado) está en la
   [guía de equipo del padre](https://github.com/adrian-9559/Transcendence/blob/main/docs/GUIA-EQUIPO.md).
