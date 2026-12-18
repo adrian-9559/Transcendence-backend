@@ -41,6 +41,16 @@ const envSchema = z.object({
 		.optional()
 		.default('')
 		.transform((v) => v.replace(/\/+$/, '')),
+	// Google OAuth en modo redirect (sin popup): el `code` que devuelve
+	// Google se canjea aquí mismo en
+	// https://oauth2.googleapis.com/token, lo que exige el client
+	// secret del mismo cliente OAuth que usa el frontend
+	// (`NEXT_PUBLIC_GOOGLE_CLIENT_ID` allí = `GOOGLE_CLIENT_ID` aquí).
+	// Opcionales a propósito: sin ellas el endpoint de canje responde
+	// 503 «not configured» y el resto de la API ni se entera. El secret
+	// vive SOLO en el servidor; jamás en el bundle del navegador.
+	GOOGLE_CLIENT_ID: z.string().trim().optional().default(''),
+	GOOGLE_CLIENT_SECRET: z.string().optional().default(''),
 });
 
 export type Env = z.infer<typeof envSchema>;

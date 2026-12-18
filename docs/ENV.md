@@ -26,9 +26,22 @@ dice qué variable falla). Copia de trabajo comentada en `.env.example`
 | --- | --- |
 | `TEST_USER_EMAIL` / `TEST_USER_PASSWORD` | Usuario real de Supabase que usa el e2e de login (`test/auth.e2e-spec.ts`). Sin ellas, ese test se salta. Nunca commitearlas. |
 
-Google OAuth **no** requiere variables nuevas: se activa en el
-Dashboard de Supabase (Authentication → Providers → Google) y el
-frontend manda el `idToken`. Ver `GOOGLE_AUTH.md`.
+Google OAuth (flujo redirect, sin popup) requiere dos variables
+nuevas en el servidor, del mismo cliente OAuth que usa el frontend
+(`NEXT_PUBLIC_GOOGLE_CLIENT_ID` allí):
+
+| Variable | Valor |
+| --- | --- |
+| `GOOGLE_CLIENT_ID` | Client ID del cliente OAuth web de Google Cloud Console |
+| `GOOGLE_CLIENT_SECRET` | Client secret del mismo cliente (solo servidor; en Render hay que declararla y redesplegar) |
+
+Con ellas, `POST /api/auth/google/exchange` canjea el `code` del
+callback por un `idToken` y abre la sesión igual que el login; sin
+alguna de las dos responde 503. El proveedor de Google en Supabase
+sigue haciendo falta para `signInWithIdToken`. En Google Cloud
+Console hay que registrar además el redirect URI del frontend
+(`https://<dominio>/api/auth/google/callback` y el de `localhost`
+en desarrollo). Ver `GOOGLE_AUTH.md`.
 
 ## Por entorno
 
