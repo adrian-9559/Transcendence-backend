@@ -1211,6 +1211,63 @@ describe('attachRaceGateway', () => {
 	});
 
 	/**
+	 * EN: Explicit leave frees the queue/lobby seat immediately, so
+	 * queue → exit → friends (create) works even if presence reconnects.
+	 * ES: El leave explícito libera la plaza de cola/lobby al momento,
+	 * así que cola → salir → amigos (crear) funciona aunque la
+	 * presencia reconecte.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('leave libera la cola y el lobby para crear otra sala', async () => {
+		await boot();
+		const ws = await authedSocket();
+
+		const queuedFrame = nextMessage(ws);
+		ws.send(JSON.stringify({ t: 'queue' }));
+		expect(await queuedFrame).toEqual({ t: 'queued' });
+
+		ws.send(JSON.stringify({ t: 'leave' }));
+		const createdFrame = nextMessage(ws);
+		ws.send(JSON.stringify({ t: 'create' }));
+		expect(await createdFrame).toEqual({
+			t: 'created',
+			code: expect.any(String),
+		});
+		expect(store.queuedUsers()).toEqual([]);
+		expect(store.roomOf(HOST)?.status).toBe('lobby');
+
+		ws.send(JSON.stringify({ t: 'leave' }));
+		const created2 = nextMessage(ws);
+		ws.send(JSON.stringify({ t: 'create' }));
+		expect(await created2).toEqual({
+			t: 'created',
+			code: expect.any(String),
+		});
+	});
+
+	/**
+	 * EN: A spectator leaving frees its socket to queue afterwards.
+	 * ES: Un espectador que sale libera su socket para encolar después.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('leave de espectador libera el socket para encolar', async () => {
+		await boot();
+		const { code } = await startedPair();
+		const spectator = await authedSocket('token-guest');
+
+		const specStart = nextMessage(spectator);
+		spectator.send(JSON.stringify({ t: 'spectate', code }));
+		expect(await specStart).toEqual(
+			expect.objectContaining({ t: 'start', code }),
+		);
+
+		spectator.send(JSON.stringify({ t: 'leave' }));
+		const queuedFrame = nextMessage(spectator);
+		spectator.send(JSON.stringify({ t: 'queue' }));
+		expect(await queuedFrame).toEqual({ t: 'queued' });
+	});
+
+	/**
 	 * EN: Proximity to the rival counts a hit for the mover (ACH-006/007).
 	 * ES: La proximidad al rival cuenta un golpe para quien se mueve (ACH-006/007).
 	 * @returns EN: Nothing. / ES: Nada.

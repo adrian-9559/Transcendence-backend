@@ -398,6 +398,7 @@ export function attachRaceGateway(
 		if (
 			socket.spectatingCode &&
 			frame.t !== 'spectate' &&
+			frame.t !== 'leave' &&
 			frame.t !== 'ping'
 		) {
 			return;
@@ -439,13 +440,11 @@ export function attachRaceGateway(
 				return;
 			}
 			case 'spectate': {
-				// Un piloto sentado/en cola no especta otra sala con el
+				// Un piloto sentado en una sala no especta otra con el
 				// mismo socket: sus frames de juego quedarían mudos
-				// conservando la plaza hasta el timeout.
-				if (
-					store.roomOf(userId) ||
-					store.queuedUsers().includes(userId)
-				) {
+				// conservando la plaza hasta el timeout. Estar solo en
+				// la cola no bloquea: espectar lo saca de la cola.
+				if (store.roomOf(userId)) {
 					sendError(socket, 'already-in-room');
 					return;
 				}
@@ -454,6 +453,7 @@ export function attachRaceGateway(
 					sendError(socket, 'room-not-found');
 					return;
 				}
+				store.dequeue(userId);
 				if (socket.spectatingCode) {
 					const oldPeers = spectatorsByCode.get(socket.spectatingCode);
 					oldPeers?.delete(socket);
@@ -562,6 +562,24 @@ export function attachRaceGateway(
 					const code = store.roomOf(userId)?.code;
 					if (code) sendToSpectators(code, rivalFrame);
 				}
+				return;
+			}
+			case 'leave': {
+				// Salida explícita: libera plaza/cola/espectación YA, sin
+				// depender de cuándo se procese el cierre del socket
+				// (la presencia puede reconectar antes y, con el cierre
+				// tardío, la plaza quedaría ocupada para siempre).
+				if (socket.spectatingCode) {
+					const peers = spectatorsByCode.get(socket.spectatingCode);
+					peers?.delete(socket);
+					if (peers && peers.size === 0) {
+						spectatorsByCode.delete(socket.spectatingCode);
+					}
+					socket.spectatingCode = undefined;
+				}
+				const ends = store.disconnect(userId);
+				await sendEnds(ends);
+				broadcastQueueStatus();
 				return;
 			}
 			case 'ready': {

@@ -136,6 +136,9 @@ export const raceSpectateFrameSchema = z
 /** Frame `ready`: mi Unity ya cargó y vuela; el servidor espera a ambos. */
 export const raceReadyFrameSchema = z.object({ t: z.literal('ready') }).strict();
 
+/** Frame `leave`: salida explícita de plaza/cola/espectación. */
+export const raceLeaveFrameSchema = z.object({ t: z.literal('leave') }).strict();
+
 /** Unión de todos los frames que acepta el servidor tras el auth. */
 export const raceClientFrameSchema = z.discriminatedUnion('t', [
 	raceCreateFrameSchema,
@@ -146,6 +149,7 @@ export const raceClientFrameSchema = z.discriminatedUnion('t', [
 	raceLandedFrameSchema,
 	raceCrashFrameSchema,
 	raceReadyFrameSchema,
+	raceLeaveFrameSchema,
 	racePingFrameSchema,
 ]);
 

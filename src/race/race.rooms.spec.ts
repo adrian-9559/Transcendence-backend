@@ -93,7 +93,7 @@ describe('create', () => {
 	 * ES: Rechaza a un jugador ya sentado o en cola.
 	 * @returns EN: Nothing. / ES: Nada.
 	 */
-	it('rechaza al jugador ya sentado o en cola', () => {
+	it('rechaza al jugador ya sentado en una sala', () => {
 		const h = harness();
 		ok(h.store.create(HOST));
 
@@ -106,10 +106,9 @@ describe('create', () => {
 			code: 'already-in-room',
 		});
 		ok(h.store.queue(RIVAL));
-		expect(h.store.create(RIVAL)).toEqual({
-			ok: false,
-			code: 'already-in-room',
-		});
+		// Solo en cola no es "ya en una sala": crear lo des-encola.
+		expect(ok(h.store.create(RIVAL)).code).toMatch(/^[A-Z0-9]{6}$/);
+		expect(h.store.queuedUsers()).toEqual([]);
 		expect(h.store.join(RIVAL, 'ABC123')).toEqual({
 			ok: false,
 			code: 'already-in-room',
@@ -280,6 +279,39 @@ describe('queue', () => {
 			start: expect.objectContaining({ players: [GUEST, fourth] }),
 		});
 		expect(h.store.queuedUsers()).toEqual([]);
+	});
+
+	/**
+	 * EN: Creating a room while only queued dequeues instead of
+	 * failing already-in-room (queue → exit → friends flow).
+	 * ES: Crear una sala estando solo en cola sale de la cola en vez
+	 * de fallar already-in-room (flujo cola → salir → amigos).
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('crear una sala encolado sale de la cola y crea', () => {
+		const h = harness();
+		ok(h.store.queue(HOST));
+
+		const created = ok(h.store.create(HOST));
+		expect(created.code).toMatch(/^[A-Z0-9]{6}$/);
+		expect(h.store.queuedUsers()).toEqual([]);
+		expect(h.store.roomOf(HOST)?.status).toBe('lobby');
+	});
+
+	/**
+	 * EN: Joining a room while only queued dequeues and seats.
+	 * ES: Unirse a una sala estando solo en cola lo sienta y lo des-encola.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	it('unirse encolado sale de la cola y se sienta', () => {
+		const h = harness();
+		const { code } = ok(h.store.create(RIVAL));
+		ok(h.store.queue(HOST));
+
+		const start = ok(h.store.join(HOST, code));
+		expect(start.players).toEqual([RIVAL, HOST]);
+		expect(h.store.queuedUsers()).toEqual([]);
+		expect(h.store.roomOf(HOST)?.status).toBe('racing');
 	});
 });
 

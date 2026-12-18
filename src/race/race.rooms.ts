@@ -119,6 +119,8 @@ export interface RaceStore {
 	roomOf(userId: string): RaceRoomView | null;
 	/** Ids actualmente en la cola aleatoria. */
 	queuedUsers(): readonly string[];
+	/** Sale de la cola si está (idempotente); no toca salas. */
+	dequeue(userId: string): void;
 	/** Marca al jugador como listo (Unity cargado); `go` cuando van los dos. */
 	ready(userId: string): RaceStoreResult<{ go: boolean }>;
 	/** Usuarios a los que avisar `go` por timeout de preparación (drenado). */
@@ -233,16 +235,6 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 	}
 
 	/**
-	 * EN: Checks whether the player already occupies a seat or the queue.
-	 * ES: Comprueba si el jugador ya ocupa una plaza o la cola.
-	 * @param userId EN: Player identifier. / ES: Identificador del jugador.
-	 * @returns EN: True when seated or queued. / ES: Verdadero si está sentado o en cola.
-	 */
-	function seated(userId: string): boolean {
-		return roomByPlayer.has(userId) || waiting.includes(userId);
-	}
-
-	/**
 	 * EN: Removes a room and both player mappings.
 	 * ES: Elimina una sala y los dos mapeos de jugadores.
 	 * @param room EN: Room to close. / ES: Sala a cerrar.
@@ -333,8 +325,11 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 	 * @returns EN: New room code or an already-in-room failure. / ES: Código de sala nuevo o fallo already-in-room.
 	 */
 	function create(userId: string): RaceStoreResult<{ code: string }> {
-		if (seated(userId)) return fail('already-in-room');
+		if (roomByPlayer.has(userId)) return fail('already-in-room');
 		const code = newCode();
+		// Estar solo en la cola no es estar en una sala: crear una sala
+		// lo saca de la cola en vez de fallarle "ya estás en una sala".
+		dequeue(userId);
 		const room: RaceRoom = {
 			code,
 			seed: newSeed(),
@@ -360,7 +355,7 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 		userId: string,
 		rawCode: string,
 	): RaceStoreResult<RaceStartInfo> {
-		if (seated(userId)) return fail('already-in-room');
+		if (roomByPlayer.has(userId)) return fail('already-in-room');
 		const code = rawCode.toUpperCase();
 		if (code.length !== RACE_CODE_LENGTH || !/^[A-Z0-9]+$/.test(code)) {
 			return fail('invalid-code');
@@ -370,6 +365,8 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 		if (room.status !== 'lobby' || room.players.length >= 2) {
 			return fail('room-full');
 		}
+		// Solo-en-cola: unirse lo saca de la cola (no es "ya en sala").
+		dequeue(userId);
 		room.players.push(makePlayer(userId));
 		room.status = 'racing';
 		room.startedAt = clock();
@@ -709,6 +706,18 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 		return [...waiting];
 	}
 
+	/**
+	 * EN: Removes the user from the random queue when present.
+	 * ES: Saca al usuario de la cola aleatoria si está.
+	 * @param userId EN: Player leaving the queue. / ES: Jugador que sale de la cola.
+	 * @returns EN: Nothing. / ES: Nada.
+	 */
+	function dequeue(userId: string): void {
+		const at = waiting.indexOf(userId);
+		if (at >= 0) waiting.splice(at, 1);
+		waitingSince.delete(userId);
+	}
+
 	return {
 		create,
 		join,
@@ -721,6 +730,7 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 		sweep,
 		roomOf,
 		queuedUsers,
+		dequeue,
 		ready,
 		pollReadyGo,
 		closeAllRacing,
