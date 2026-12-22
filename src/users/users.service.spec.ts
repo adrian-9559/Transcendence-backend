@@ -114,6 +114,82 @@ describe('users.service', () => {
 			]);
 		});
 
+		it('matches by the visible profile name when it differs from auth metadata', async () => {
+			// El nombre que se ve en las listas es profiles.name, que
+			// puede ser otro distinto del de Auth tras editar el
+			// perfil: buscar por él tiene que encontrar al usuario
+			// (es como se vuelve a buscar a un amigo borrado).
+			await testDb.sql`insert into profiles (user_id, name)
+				values (${THEM}, 'irene')`;
+			wireDirectory([
+				{ id: ME, email: 'ada@example.com', name: 'Ada Lovelace' },
+				{ id: THEM, email: 'grace@example.com', name: 'Grace Hopper' },
+			]);
+
+			const byProfileName = await searchUsers('token', {
+				search: 'irene',
+				limit: 20,
+			});
+			expect(byProfileName.users.map((user) => user.email)).toEqual([
+				'grace@example.com',
+			]);
+			expect(byProfileName.users[0]).toMatchObject({ name: 'irene' });
+
+			// Y el de Auth sigue funcionando.
+			const byMetadataName = await searchUsers('token', {
+				search: 'hopper',
+				limit: 20,
+			});
+			expect(byMetadataName.users.map((user) => user.email)).toEqual([
+				'grace@example.com',
+			]);
+		});
+
+		it('pages past the first directory page until the limit is met', async () => {
+			// La primera página no trae coincidencias y la segunda sí:
+			// la búsqueda no se puede quedar en la primera.
+			getUser.mockResolvedValue({
+				data: { user: { ...supabaseUserFixture, id: ME } },
+				error: null,
+			});
+			listUsers
+				.mockResolvedValueOnce({
+					data: {
+						users: Array.from({ length: 100 }, (_, i) => ({
+							...supabaseUserFixture,
+							id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+							email: `user${i}@example.com`,
+							user_metadata: { name: `User ${i}` },
+						})),
+					},
+					error: null,
+				})
+				.mockResolvedValueOnce({
+					data: {
+						users: [
+							authUser(THEM, 'grace@example.com', 'Grace Hopper'),
+						],
+					},
+					error: null,
+				});
+			jest.mocked(getSupabaseClient).mockReturnValue({
+				auth: { getUser },
+			} as never);
+			jest.mocked(getSupabaseAdminClient).mockReturnValue({
+				auth: { admin: { listUsers } },
+			} as never);
+
+			const result = await searchUsers('token', {
+				search: 'grace',
+				limit: 20,
+			});
+
+			expect(listUsers).toHaveBeenCalledTimes(2);
+			expect(result.users.map((user) => user.email)).toEqual([
+				'grace@example.com',
+			]);
+		});
+
 		it('caps at limit (input already validated upstream)', async () => {
 			wireDirectory([
 				{ id: THEM, email: 'grace@example.com', name: 'Grace' },
