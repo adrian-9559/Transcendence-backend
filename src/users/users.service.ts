@@ -7,9 +7,11 @@ import {
 } from '../auth/auth.service';
 import { getSupabaseAdminClient } from '../supabase/supabase.client';
 import { withAdminDb } from '../database/client';
+import type { User as SupabaseUser } from '@supabase/supabase-js';
 import {
 	emptyProfileView,
 	findProfilesMany,
+	type ProfileView,
 } from '../profiles/profiles.repository';
 import type {
 	PublicUser,
@@ -22,10 +24,15 @@ import type {
  * `GET /api/users?search=&limit=` — descubre usuarios por nombre o
  * email para poder añadirlos como amigos.
  *
- * El nombre vive en el `user_metadata` de Auth (con copia de lectura
- * en `profiles.name`), así que se pagina `admin.listUsers` y se filtra
- * en memoria. Vale para salir del paso; si la base crece, lo correcto
- * es buscar sobre `profiles.name` con un índice trigram.
+ * Se pagina `admin.listUsers` (todas las páginas hasta reunir el
+ * límite) y se filtra en memoria contra TRES textos: el
+ * `user_metadata` de Auth, `profiles.name` y el email. El de perfiles
+ * es imprescindible: es el nombre visible y puede diferir del de
+ * Auth (quien edita su perfil pone ahí otro nombre), así que buscar
+ * solo en Auth no encontraba a quien ibas a buscar por cómo se le ve
+ * —la forma natural de volver a añadir a un amigo que borraste—.
+ * Vale para salir del paso; si la base crece, lo correcto es buscar
+ * sobre `profiles.name` con un índice trigram.
  */
 const LIST_PAGE_SIZE = 100;
 
@@ -42,35 +49,53 @@ export async function searchUsers(
 ): Promise<UserSearchResponse> {
 	const me = await fetchAuthUser(accessToken);
 	const admin = getSupabaseAdminClient();
+	const needle = query.search.toLowerCase();
 
-	const { data, error } = await admin.auth.admin.listUsers({
-		page: 1,
-		perPage: LIST_PAGE_SIZE,
-	});
-	if (error) {
-		logger.warn(`User search listing failed: ${error.message}`);
-		throw ApiError.serviceUnavailable(
-			'The authentication service is unavailable',
+	// Una página de Auth por vuelta, con sus perfiles ya leídos: el
+	// nombre visible (profiles.name) forma parte del texto buscable
+	// y la vista hace falta igualmente para responder, así que se
+	// guarda junto al usuario encontrado.
+	const found: { user: SupabaseUser; view: ProfileView }[] = [];
+	for (let pageNumber = 1; found.length < query.limit; pageNumber++) {
+		const { data, error } = await admin.auth.admin.listUsers({
+			page: pageNumber,
+			perPage: LIST_PAGE_SIZE,
+		});
+		if (error) {
+			logger.warn(`User search listing failed: ${error.message}`);
+			throw ApiError.serviceUnavailable(
+				'The authentication service is unavailable',
+			);
+		}
+
+		const batch = data.users ?? [];
+		if (batch.length === 0) break;
+
+		const viewsById = await withAdminDb((db) =>
+			findProfilesMany(
+				db,
+				batch.map((user) => user.id),
+			),
 		);
+
+		for (const user of batch) {
+			if (user.id === me.id) continue;
+			const profileName = viewsById.get(user.id)?.name ?? '';
+			const haystack =
+				`${metadataName(user)} ${profileName} ${user.email ?? ''}`.toLowerCase();
+			if (!haystack.includes(needle)) continue;
+
+			found.push({
+				user,
+				view: viewsById.get(user.id) ?? emptyProfileView(),
+			});
+			if (found.length >= query.limit) break;
+		}
+
+		if (batch.length < LIST_PAGE_SIZE) break;
 	}
 
-	const needle = query.search.toLowerCase();
-	const matches = (data.users ?? []).filter((user) => {
-		if (user.id === me.id) return false;
-		const haystack = `${metadataName(user)} ${user.email ?? ''}`.toLowerCase();
-		return haystack.includes(needle);
-	});
-
-	const page = matches.slice(0, query.limit);
-	const viewsById = await withAdminDb((db) =>
-		findProfilesMany(
-			db,
-			page.map((user) => user.id),
-		),
-	);
-	const users: User[] = page.map((user) => {
-		return toPublicUser(user, viewsById.get(user.id) ?? emptyProfileView());
-	});
+	const users: User[] = found.map(({ user, view }) => toPublicUser(user, view));
 	return { users };
 }
 
@@ -97,12 +122,15 @@ export async function getPublicPilot(
 }
 
 /**
- * EN: Reads the display name from auth metadata.
- * ES: Lee el nombre visible de los metadatos de auth.
+ * EN: Reads the display names from auth metadata (name and full_name, the latter from OAuth providers).
+ * ES: Lee los nombres visibles de los metadatos de auth (name y full_name, este último de proveedores OAuth).
  * @param user EN: Auth user carrying user_metadata. / ES: Usuario de auth con user_metadata.
- * @returns EN: Display name or empty string. / ES: Nombre visible o cadena vacía.
+ * @returns EN: Display names or empty string. / ES: Nombres visibles o cadena vacía.
  */
 function metadataName(user: { user_metadata: unknown }): string {
 	const metadata = user.user_metadata as Record<string, unknown> | null;
-	return typeof metadata?.name === 'string' ? metadata.name : '';
+	const parts = [metadata?.name, metadata?.full_name].filter(
+		(part): part is string => typeof part === 'string' && part.length > 0,
+	);
+	return parts.join(' ');
 }
