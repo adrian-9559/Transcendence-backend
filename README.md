@@ -66,3 +66,13 @@ API en producción: <https://transcendence-backend-6pzf.onrender.com>
   entorno: cuáles son obligatorias, defectos y qué pasa si falta cada una.
 - La operativa de submódulos (punteros, clonado) está en la
   [guía de equipo del padre](https://github.com/adrian-9559/Transcendence/blob/main/docs/GUIA-EQUIPO.md).
+
+## Licencia
+
+El código de este repo está bajo la **licencia MIT** (ver
+[`LICENSE`](LICENSE), © 2026 idiaz-ca, adiescr, agarcia,
+simgarci), la misma en los tres repos del proyecto. Las
+dependencias npm conservan sus propias licencias
+(`package.json` / `package-lock.json`); el mapa completo de
+terceros del proyecto está en la ficha de licencias del
+frontend (`frontend/docs/LICENCIAS.md` en el repo padre).
