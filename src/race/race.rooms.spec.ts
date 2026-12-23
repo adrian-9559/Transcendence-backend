@@ -734,11 +734,11 @@ describe('sweep', () => {
  */
 describe('progress', () => {
 	/**
-	 * EN: Relays the first progress and filters the next 250ms.
-	 * ES: Relaya el primer progress y filtra los siguientes250 ms.
+	 * EN: Relays the first progress and filters the next 100ms.
+	 * ES: Relaya el primer progress y filtra los siguientes100 ms.
 	 * @returns EN: Nothing. / ES: Nada.
 	 */
-	it('relaya el primer progress y filtra durante250 ms', () => {
+	it('relaya el primer progress y filtra durante100 ms', () => {
 		const h = startedRace();
 
 		expect(ok(h.store.progress(HOST))).toEqual({
