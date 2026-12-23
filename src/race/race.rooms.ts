@@ -12,8 +12,8 @@ export const RACE_CODE_LENGTH = 6;
 export const RACE_INACTIVITY_MS = 10_000;
 /** Duración máxima de una carrera antes del fallback por aterrizajes. */
 export const RACE_TIMEOUT_MS = 5 * 60_000;
-/** Intervalo mínimo entre relays de `progress` al rival (4 Hz). */
-export const RACE_RELAY_INTERVAL_MS = 250;
+/** Intervalo mínimo entre relays de `progress` al rival (10 Hz). */
+export const RACE_RELAY_INTERVAL_MS = 100;
 /** Enfriamiento entre aterrizajes contados del mismo jugador (anti-spam). */
 export const RACE_LANDED_COOLDOWN_MS = 2_500;
 /** Espera máxima a que ambos pilotos estén listos (Unity cargado). */
@@ -98,7 +98,7 @@ export interface RaceStoreOptions {
 	inactivityMs?: number;
 	/** Umbral de fallback; por defecto 5 min. */
 	timeoutMs?: number;
-	/** Intervalo mínimo de relay; por defecto 250 ms. */
+	/** Intervalo mínimo de relay; por defecto 100 ms. */
 	relayIntervalMs?: number;
 }
 
@@ -221,7 +221,7 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 			landings: 0,
 			crashed: false,
 			lastActivity: t,
-			// Relay permitido ya en el primer frame (t - (t - 250) = 250).
+			// Relay permitido ya en el primer frame (t - (t - RACE_RELAY_INTERVAL_MS) = intervalo).
 			lastRelayAt: t - relayIntervalMs,
 			// Primer aterrizaje permitido sin esperar enfriamiento.
 			lastLandedAt: t - RACE_LANDED_COOLDOWN_MS,
@@ -552,8 +552,8 @@ export function createRaceStore(options: RaceStoreOptions = {}): RaceStore {
 	}
 
 	/**
-	 * EN: Decides whether this progress relays to the rival (4 Hz cap).
-	 * ES: Decide si este progress se relaya al rival (tope de4 Hz).
+	 * EN: Decides whether this progress relays to the rival (10 Hz cap).
+	 * ES: Decide si este progress se relaya al rival (tope de 10 Hz).
 	 * @param userId EN: Progressing player id. / ES: Id del jugador que manda progreso.
 	 * @returns EN: Relay decision with the rival id or a failure. / ES: Decisión de relay con el id del rival o un fallo.
 	 */
