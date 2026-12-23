@@ -630,11 +630,11 @@ describe('attachRaceGateway', () => {
 	});
 
 	/**
-	 * EN: Relays progress to the rival with a ~250ms throttle.
-	 * ES: Relaya el progress al rival con throttle de ~250 ms.
+	 * EN: Relays progress to the rival with a ~100ms throttle.
+	 * ES: Relaya el progress al rival con throttle de ~100 ms.
 	 * @returns EN: Nothing. / ES: Nada.
 	 */
-	it('relaya progress al rival con throttle de250 ms', async () => {
+	it('relaya progress al rival con throttle de100 ms', async () => {
 		await boot();
 		const { a, b } = await startedPair();
 		const frames: unknown[] = [];
@@ -675,10 +675,10 @@ describe('attachRaceGateway', () => {
 		});
 
 		a.send(progress(2));
-		await sleep(120);
+		await sleep(30);
 		expect(frames).toHaveLength(1);
 
-		await sleep(200);
+		await sleep(120);
 		a.send(progress(3));
 		await waitFor(() => frames.length === 2);
 		expect(frames[1]).toEqual({
